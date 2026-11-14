@@ -1,6 +1,8 @@
 import unittest
 
-import base64\n\nfrom constant import _decode_telegram_token\nfrom fib_strategy import calculate_fib_levels, detect_bullish_sweep, detect_bullish_sweeps
+import base64
+
+from constant import _decode_telegram_token\nfrom fib_strategy import calculate_fib_levels, detect_bullish_sweep, detect_bullish_sweeps
 
 class TelegramTokenDecodeTests(unittest.TestCase):
     def test_decodes_base64_bot_token(self):
