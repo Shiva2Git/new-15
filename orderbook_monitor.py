@@ -131,6 +131,15 @@ class OrderBookMonitor:
                 logger.exception("Order-book WebSocket connection failed")
             time.sleep(5)
 
+    def stop(self):
+        self.connected = False
+        self.subscribed_tokens.clear()
+        try:
+            if self.ws:
+                self.ws.close_connection()
+        except Exception as exc:
+            self.last_error = str(exc)
+
     def snapshot(self):
         with self._lock:
             return [dict(value) for value in self.latest.values()]
@@ -152,7 +161,12 @@ def get_orderbook_status():
 
 def evaluate_orderbook_alerts():
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (clock_time(9, 20) <= now.time() <= clock_time(15, 30)):
+    if now.weekday() >= 5 or now.time() > clock_time(15, 30):
+        with _manager_lock:
+            if _manager is not None:
+                _manager.stop()
+        return {"checked": 0, "alerts": 0}
+    if now.time() < clock_time(9, 20):
         return {"checked": 0, "alerts": 0}
     manager = start_orderbook_websocket()
     checked = alerts = 0
@@ -171,17 +185,25 @@ def evaluate_orderbook_alerts():
         if depth_age > 15 or ltp_age > 10:
             continue
         below = [b for b in bids if 0 < ltp - b["price"] <= 0.30]
-        above = [b for b in bids if b["price"] >= ltp]
+        above = [b for b in bids if b["price"] > ltp]
         below_qty = sum(b["quantity"] for b in below)
         below_orders = sum(b["orders"] for b in below)
         above_qty = sum(b["quantity"] for b in above)
         checked += 1
         save_orderbook_snapshot(row, ltp, below_qty, below_orders, above_qty)
-        if below_qty < 5000 or len(below) < 2:
+        near_support_signal = below_qty >= 5000 and len(below) >= 2
+        above_ltp_signal = above_qty >= 1000 and len(above) >= 1
+        if not near_support_signal and not above_ltp_signal:
             continue
+        signal_types = []
+        if near_support_signal:
+            signal_types.append("NEAR_PRICE_BID_CLUSTER")
+        if above_ltp_signal:
+            signal_types.append("BID_ABOVE_LTP")
         alert = {"symbol": row["symbol"], "ltp": ltp, "below_qty": below_qty,
                  "below_orders": below_orders, "below_levels": below,
                  "above_qty": above_qty, "above_levels": above,
+                 "signal_type": " + ".join(signal_types),
                  "observed_at": now.isoformat(timespec="seconds")}
         if not claim_orderbook_alert(alert, cooldown_seconds=300):
             continue
