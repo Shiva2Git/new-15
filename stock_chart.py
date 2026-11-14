@@ -100,6 +100,7 @@ def fetch_selected_stock_candles(symbol, trade_date):
 def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
     if frame is None or frame.empty:
         raise ValueError("No 15-minute candles are available for this stock and date.")
+
     low = float(impulse_low)
     high = float(impulse_high)
     if high <= low:
@@ -107,15 +108,27 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
 
     frame = frame.copy().sort_values("timestamp").reset_index(drop=True)
     for column in ("open", "high", "low", "close", "volume"):
-        frame[column] = pd.to_numeric(frame.get(column, 0), errors="coerce").fillna(0)
+        if column not in frame.columns:
+            frame[column] = 0
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    frame = frame.dropna(subset=["timestamp", "open", "high", "low", "close"])
+    if frame.empty:
+        raise ValueError("The candle provider returned invalid OHLC data.")
+
     last = frame.iloc[-1]
     last_close = float(last["close"])
     price_range = high - low
-    padding = max(price_range * 0.12, (high + low) * 0.0008, 0.05)
-    y_min = min(float(frame["low"].min()), low) - padding
-    y_max = max(float(frame["high"].max()), high) + padding
+    levels = {ratio: high - price_range * ratio for ratio in CHART_LEVELS}
+    candle_min = float(frame["low"].min())
+    candle_max = float(frame["high"].max())
+    visible_min = min(candle_min, min(levels.values()))
+    visible_max = max(candle_max, max(levels.values()))
+    padding = max((visible_max - visible_min) * 0.07, abs(last_close) * 0.001, 0.05)
+    y_min = visible_min - padding
+    y_max = visible_max + padding
+
     volume_colors = [
-        "#16a34a" if close >= open_price else "#ef4444"
+        "#16a34a" if float(close) >= float(open_price) else "#ef4444"
         for open_price, close in zip(frame["open"], frame["close"])
     ]
 
@@ -123,9 +136,10 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
         rows=2,
         cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.035,
-        row_heights=[0.79, 0.21],
+        vertical_spacing=0.025,
+        row_heights=[0.80, 0.20],
     )
+
     figure.add_trace(
         go.Candlestick(
             x=frame["timestamp"],
@@ -134,141 +148,126 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
             low=frame["low"],
             close=frame["close"],
             name="15m candles",
-            increasing_line_color="#16c784",
-            decreasing_line_color="#ea3943",
-            increasing_fillcolor="#16c784",
-            decreasing_fillcolor="#ea3943",
-            whiskerwidth=0.55,
+            increasing_line_color="#16a34a",
+            decreasing_line_color="#ef4444",
+            increasing_fillcolor="#16a34a",
+            decreasing_fillcolor="#ef4444",
+            whiskerwidth=0.45,
             customdata=frame[["volume"]].to_numpy(),
             hovertemplate=(
                 "<b>%{x|%d %b %Y %H:%M} IST</b><br>"
-                "OPEN  ₹%{open:,.2f}<br>"
-                "HIGH  ₹%{high:,.2f}<br>"
-                "LOW   ₹%{low:,.2f}<br>"
-                "CLOSE ₹%{close:,.2f}<br>"
-                "VOLUME %{customdata[0]:,.0f}<extra></extra>"
+                "Open: ₹%{open:,.2f}<br>"
+                "High: ₹%{high:,.2f}<br>"
+                "Low: ₹%{low:,.2f}<br>"
+                "Close: ₹%{close:,.2f}<br>"
+                "Volume: %{customdata[0]:,.0f}<extra></extra>"
             ),
         ),
         row=1,
         col=1,
     )
+
     figure.add_trace(
         go.Bar(
             x=frame["timestamp"],
-            y=frame["volume"],
+            y=frame["volume"].fillna(0),
             marker_color=volume_colors,
-            name="Volume",
             opacity=0.72,
-            hovertemplate="<b>%{x|%H:%M} IST</b><br>Volume: %{y:,.0f}<extra></extra>",
+            name="Volume",
+            hovertemplate="%{x|%H:%M} IST<br>Volume: %{y:,.0f}<extra></extra>",
         ),
         row=2,
         col=1,
     )
 
     for ratio in CHART_LEVELS:
-        price = high - price_range * ratio
+        price = levels[ratio]
         watched = ratio in FIB_LEVELS
         color = LEVEL_COLORS[ratio]
-        label = f"{ratio:.3f}" if watched else f"{ratio:g}"
         figure.add_hline(
             y=price,
-            line={"color": color, "width": 2 if watched else 1, "dash": "solid" if watched else "dot"},
-            opacity=1 if watched else 0.48,
-            row=1,
-            col=1,
-        )
-        figure.add_annotation(
-            x=1.005,
-            xref="paper",
-            y=price,
-            yref="y",
-            text=f"<b>{label}</b> · ₹{price:,.2f}",
-            showarrow=False,
-            xanchor="left",
-            align="left",
-            font={"color": color, "size": 11 if watched else 9},
-            bgcolor="rgba(11,17,32,0.94)",
-            bordercolor=color if watched else "rgba(148,163,184,0.20)",
-            borderwidth=1 if watched else 0,
-            borderpad=3,
+            line={
+                "color": color,
+                "width": 1.8 if watched else 1,
+                "dash": "solid" if watched else "dot",
+            },
+            opacity=0.95 if watched else 0.5,
+            annotation_text=f"{ratio:.3f}  ₹{price:,.2f}" if watched else None,
+            annotation_position="top left",
+            annotation_font={"color": color, "size": 10},
             row=1,
             col=1,
         )
 
     figure.add_hline(
         y=last_close,
-        line={"color": "#f59e0b", "width": 1.5, "dash": "dash"},
-        annotation_text=f"LAST ₹{last_close:,.2f}",
-        annotation_position="top left",
+        line={"color": "#f59e0b", "width": 1.4, "dash": "dash"},
+        annotation_text=f"LAST  ₹{last_close:,.2f}",
+        annotation_position="bottom left",
+        annotation_font={"color": "#fbbf24", "size": 11},
         row=1,
         col=1,
     )
-    figure.add_hline(y=high, line={"color": "#94a3b8", "width": 1, "dash": "dash"}, opacity=0.65, row=1, col=1)
-    figure.add_hline(y=low, line={"color": "#94a3b8", "width": 1, "dash": "dash"}, opacity=0.65, row=1, col=1)
 
     figure.update_layout(
         title={
-            "text": f"<b>{symbol}</b> · 15-minute price action · {trade_date:%d %b %Y}",
-            "x": 0.015,
+            "text": f"<b>{symbol}</b>  ·  15-minute candles  ·  {trade_date:%d %b %Y}",
+            "x": 0.01,
             "xanchor": "left",
-            "font": {"size": 20, "color": "#f8fafc"},
+            "font": {"size": 19, "color": "#f8fafc"},
         },
-        template="plotly_dark",
-        height=900,
+        height=720,
         autosize=True,
-        margin={"l": 24, "r": 178, "t": 76, "b": 52},
-        uirevision=f"{symbol}-{trade_date}",
+        template="plotly_dark",
         paper_bgcolor="#0b1220",
         plot_bgcolor="#0f172a",
+        margin={"l": 16, "r": 28, "t": 58, "b": 24},
+        uirevision=f"{symbol}-{trade_date}",
         hovermode="x unified",
-        hoverdistance=30,
-        spikedistance=-1,
         hoverlabel={"bgcolor": "#172338", "font": {"color": "#f8fafc", "size": 12}},
-        legend={"orientation": "h", "y": 1.02, "x": 0.02, "font": {"size": 11}},
+        legend={"orientation": "h", "y": 1.02, "x": 0.01},
         xaxis_rangeslider_visible=False,
-        bargap=0.12,
+        bargap=0.10,
         dragmode="pan",
-        modebar={"orientation": "v", "bgcolor": "rgba(15,23,42,0.75)", "color": "#cbd5e1", "activecolor": "#22c55e"},
-        font={"family": "Arial", "color": "#e2e8f0"},
+        font={"family": "Arial", "size": 12, "color": "#e2e8f0"},
     )
+
     figure.update_xaxes(
         showgrid=True,
-        gridcolor="rgba(148,163,184,0.09)",
-        rangeslider_visible=False,
+        gridcolor="rgba(148,163,184,0.10)",
         showspikes=True,
         spikemode="across",
         spikesnap="cursor",
         spikethickness=1,
         spikecolor="#94a3b8",
         tickformat="%H:%M",
-        tickfont={"size": 12, "color": "#cbd5e1"},
+        tickfont={"size": 11, "color": "#cbd5e1"},
+        rangeslider_visible=False,
     )
     figure.update_xaxes(title_text="Time (IST)", row=2, col=1)
     figure.update_yaxes(
         title_text="Price (₹)",
         range=[y_min, y_max],
         tickformat=",.2f",
-        tickfont={"size": 13, "color": "#e2e8f0"},
-        title_font={"size": 12},
         side="right",
         showspikes=True,
         spikemode="across",
         spikesnap="cursor",
         showgrid=True,
-        gridcolor="rgba(100,116,139,0.20)",
+        gridcolor="rgba(148,163,184,0.12)",
         zeroline=False,
+        tickfont={"size": 12, "color": "#e2e8f0"},
         row=1,
         col=1,
     )
     figure.update_yaxes(
         title_text="Volume",
         tickformat="~s",
-        tickfont={"size": 10, "color": "#94a3b8"},
-        title_font={"size": 11},
         side="right",
         showgrid=True,
-        gridcolor="rgba(100,116,139,0.14)",
+        gridcolor="rgba(148,163,184,0.10)",
         zeroline=False,
+        tickfont={"size": 10, "color": "#94a3b8"},
         row=2,
         col=1,
     )
