@@ -72,3 +72,20 @@ APScheduler runs inside the Streamlit Python process. The scheduler only runs wh
 The opening-universe scan is still Yahoo Finance based; the follow-up Fibonacci monitor uses Angel One historical candles. The selected-stock dashboard chart uses Angel One when configured and Yahoo Finance as a view-only fallback. The monitor makes one historical request per selected stock at a controlled rate, so total run time grows with watchlist size. API throttling, network delays, broker maintenance, incomplete candle publication or credential/session expiry can still cause a missed check. Review the dashboard's Telegram alert status and errors.
 
 This app is an alert-only research tool. It does not place trades. A Fibonacci sweep/reclaim is a technical setup, not a guarantee of continuation or a recommendation to buy.
+
+## Live buy-order pressure scanner
+
+- Dedicated page: **Live Buy-Order Pressure**.
+- Uses Angel One SmartAPI WebSocket V2 for NSE cash market (exchange type 1).
+- Subscribes to DEPTH mode 4 for 20 aggregated bid/ask levels and LTP mode 1 for latest traded price. DEPTH packets do not carry LTP, so both streams are combined by symbol/token.
+- Starts automatically from the in-process APScheduler at 09:20 AM IST on weekdays and evaluates snapshots every 5 seconds until 3:30 PM.
+- Select stocks from today's saved opening-momentum watchlist on the dedicated page; selected symbols are stored in SQLite.
+- Recalculates the ₹0.30 below-LTP window from the latest received LTP every five-second evaluation. Visible bid levels above LTP are tracked separately.
+- Default Telegram alert conditions: at least 5,000 aggregate bid shares across at least two levels within ₹0.30 below LTP, OR at least 1,000 aggregate bid shares across one or more levels above LTP. Per-stock alert cooldown: 5 minutes.
+- Stores five-second order-book snapshots and alert history in SQLite; old snapshots are pruned daily.
+- Angel One DEPTH mode permits at most 50 NSE cash tokens per WebSocket subscription. The scanner refuses to silently truncate larger selections.
+- SmartAPI WebSocket prices are supplied in paise and converted to rupees before comparisons.
+- Market depth is aggregated displayed liquidity. It does not reveal each investor's complete order queue or confirm execution; orders can be modified or cancelled. Alerts are research signals, not trade instructions.
+- WebSocket and APScheduler run inside the Streamlit process. Keep the app process awake for unattended operation; Streamlit Cloud sleep/restarts can interrupt monitoring. For dependable production use, run a persistent worker.
+
+The scanner is alert-only and never places orders.
