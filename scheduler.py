@@ -39,7 +39,7 @@ def scheduled_orderbook_monitor():
     now = datetime.now(IST)
     if now.weekday() >= 5:
         return
-    if now.time() < time(9, 20):
+    if now.time() < time(9, 30):
         return
     try:
         result = evaluate_orderbook_alerts()
