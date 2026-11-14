@@ -1,38 +1,33 @@
-import io
 import logging
+from pathlib import Path
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import requests
 import yfinance as yf
 
 IST = ZoneInfo("Asia/Kolkata")
-NIFTY_500_URL = "https://www.niftyindices.com/Index_Constituent/ind_nifty500list.csv"
+UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty500.csv"
 MIN_PRICE = 50.0
 MAX_PRICE = 3000.0
 MIN_GAIN_PCT = 3.5
 logger = logging.getLogger(__name__)
 
 def load_nifty500():
-    response = requests.get(
-        NIFTY_500_URL,
-        headers={"User-Agent": "Mozilla/5.0", "Accept": "text/csv,*/*"},
-        timeout=20
-    )
-    response.raise_for_status()
-    frame = pd.read_csv(io.BytesIO(response.content))
-    symbol_col = next((c for c in frame.columns if c.strip().upper() == "SYMBOL"), None)
-    name_col = next((c for c in frame.columns if c.strip().upper() in {"COMPANY NAME", "NAME OF COMPANY"}), None)
-    series_col = next((c for c in frame.columns if c.strip().upper() == "SERIES"), None)
-    if not symbol_col:
-        raise ValueError("Nifty 500 CSV does not contain a SYMBOL column")
-    if not series_col:
-        raise ValueError("Nifty 500 constituent file does not contain a SERIES column; refusing to scan unknown series.")
-    frame = frame.dropna(subset=[symbol_col, series_col])
+    if not UNIVERSE_FILE.exists():
+        raise FileNotFoundError(f"Required stock universe file not found: {UNIVERSE_FILE}")
+    frame = pd.read_csv(UNIVERSE_FILE)
+    frame.columns = [str(column).strip().upper() for column in frame.columns]
+    symbol_col = "SYMBOL" if "SYMBOL" in frame.columns else None
+    series_col = "SERIES" if "SERIES" in frame.columns else None
+    name_col = next((c for c in ("NAME OF COMPANY", "COMPANY NAME") if c in frame.columns), None)
+    if not symbol_col or not series_col:
+        raise ValueError("nifty500.csv must contain SYMBOL and SERIES columns")
+    frame = frame.dropna(subset=[symbol_col, series_col]).copy()
     frame[series_col] = frame[series_col].astype(str).str.strip().str.upper()
     frame = frame[frame[series_col] == "EQ"].copy()
     frame["symbol"] = frame[symbol_col].astype(str).str.strip().str.upper()
+    frame = frame[frame["symbol"] != ""]
     frame["ticker"] = frame["symbol"] + ".NS"
     frame["company"] = frame[name_col].fillna("").astype(str) if name_col else ""
     return frame[["symbol", "ticker", "company"]].drop_duplicates("symbol").to_dict("records")
