@@ -1,22 +1,11 @@
-import os
-
 import requests
 
-def _setting(section, key, env_name):
-    value = os.getenv(env_name)
-    if value:
-        return value
-    try:
-        import streamlit as st
-        return st.secrets[section][key]
-    except Exception:
-        return None
+from constant import get_telegram_credentials
 
 def send_fib_alert_photo(image_bytes, caption):
-    bot_token = _setting("telegram", "bot_token", "TELEGRAM_BOT_TOKEN")
-    chat_id = _setting("telegram", "chat_id", "TELEGRAM_CHAT_ID")
-    if not bot_token or not chat_id:
-        raise RuntimeError("Telegram bot_token and chat_id are not configured.")
+    credentials = get_telegram_credentials(required=True)
+    bot_token = credentials["bot_token"]
+    chat_id = credentials["chat_id"]
     url = f"https://api.telegram.org/bot{bot_token}/sendPhoto"
     response = requests.post(
         url,
