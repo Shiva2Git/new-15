@@ -24,9 +24,14 @@ def load_nifty500():
     frame = pd.read_csv(io.BytesIO(response.content))
     symbol_col = next((c for c in frame.columns if c.strip().upper() == "SYMBOL"), None)
     name_col = next((c for c in frame.columns if c.strip().upper() in {"COMPANY NAME", "NAME OF COMPANY"}), None)
+    series_col = next((c for c in frame.columns if c.strip().upper() == "SERIES"), None)
     if not symbol_col:
         raise ValueError("Nifty 500 CSV does not contain a SYMBOL column")
-    frame = frame.dropna(subset=[symbol_col])
+    if not series_col:
+        raise ValueError("Nifty 500 constituent file does not contain a SERIES column; refusing to scan unknown series.")
+    frame = frame.dropna(subset=[symbol_col, series_col])
+    frame[series_col] = frame[series_col].astype(str).str.strip().str.upper()
+    frame = frame[frame[series_col] == "EQ"].copy()
     frame["symbol"] = frame[symbol_col].astype(str).str.strip().str.upper()
     frame["ticker"] = frame["symbol"] + ".NS"
     frame["company"] = frame[name_col].fillna("").astype(str) if name_col else ""
