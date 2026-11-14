@@ -36,12 +36,21 @@ Add this to .streamlit/secrets.toml for local running, or the Streamlit app's Se
     pin = "YOUR_ANGELONE_PIN"
     totp_secret = "YOUR_TOTP_SECRET"
 
+    TELEGRAM_BOT_TOKEN = "YOUR_BASE64_ENCODED_TELEGRAM_BOT_TOKEN"
+    TELEGRAM_CHAT_ID = "YOUR_TELEGRAM_CHAT_ID"
+
+For compatibility with the nested format, this is also supported:
+
     [telegram]
-    bot_token = "YOUR_TELEGRAM_BOT_TOKEN"
+    bot_token_base64 = "YOUR_BASE64_ENCODED_TELEGRAM_BOT_TOKEN"
     chat_id = "YOUR_TELEGRAM_CHAT_ID"
 
-The same values can be supplied with environment variables:
-ANGELONE_API_KEY, ANGELONE_CLIENT_CODE, ANGELONE_PIN, ANGELONE_TOTP_SECRET, TELEGRAM_BOT_TOKEN, and TELEGRAM_CHAT_ID.
+The Telegram token reader follows the same flat root-level secret names used by the Kite repository. It accepts a Base64-encoded token in TELEGRAM_BOT_TOKEN, automatically decodes it, and also supports a plaintext token for older deployments. Do not add the Base64 value as an Angel One key or paste it into source code.
+
+Angel One environment variables:
+ANGELONE_API_KEY, ANGELONE_CLIENT_CODE, ANGELONE_PIN, ANGELONE_TOTP_SECRET.
+Telegram environment variables:
+TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or TELEGRAM_BOT_TOKEN_BASE64.
 
 ## Run locally
 
