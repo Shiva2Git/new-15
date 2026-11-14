@@ -9,7 +9,7 @@ import pyotp
 import requests
 from SmartApi import SmartConnect
 
-from constant import get_angelone_credentials, angelone_configured, telegram_configured
+from constant import get_angelone_credentials
 
 IST = ZoneInfo("Asia/Kolkata")
 MASTER_URL = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
@@ -32,17 +32,21 @@ def get_angelone_client():
         if _client is not None and _client_date == today:
             return _client
         credentials = get_angelone_credentials(required=True)
-        api_key = credentials["api_key"]
-        client_code = credentials["client_code"]
-        pin = credentials["pin"]
-        totp_secret = credentials["totp_secret"]
-        client = SmartConnect(api_key=api_key)
-        session = client.generateSession(client_code, pin, pyotp.TOTP(totp_secret).now())
-        if not session or session.get("status") is not True:
-            raise RuntimeError(f"Angel One login failed: {(session or {}).get('message', 'unknown error')}")
+        client = SmartConnect(api_key=credentials["api_key"])
+        session = client.generateSession(
+            credentials["client_code"],
+            credentials["pin"],
+            pyotp.TOTP(credentials["totp_secret"]).now(),
+        )
+        if not session or session.get("status") is not True or not session.get("data"):
+            message = (session or {}).get("message") or (session or {}).get("errorcode") or "unknown error"
+            raise RuntimeError(f"Angel One login failed: {message}")
+        if not session["data"].get("jwtToken"):
+            raise RuntimeError("Angel One login response did not contain a JWT session token.")
         _client = client
         _client_date = today
         return _client
+
 
 def get_nse_eq_token_map(symbols):
     global _master_map, _master_date
@@ -61,16 +65,19 @@ def get_nse_eq_token_map(symbols):
             response = requests.get(MASTER_URL, timeout=45, headers={"User-Agent": "Mozilla/5.0"})
             response.raise_for_status()
             raw = response.json()
+            if not isinstance(raw, list):
+                raise RuntimeError("Angel One instrument master returned an unexpected response.")
             instruments = {}
             for item in raw:
-                segment = str(item.get("exch_seg", "")).strip().upper()
+                segment = str(item.get("exch_seg", "")).strip().upper().replace("-", "_")
                 symbol = str(item.get("symbol", "")).strip().upper()
                 if segment in {"NSE", "NSE_CM", "NSECM"} and symbol.endswith("-EQ"):
                     instruments[symbol[:-3]] = str(item.get("token", "")).strip()
             MASTER_CACHE.write_text(json.dumps(instruments), encoding="utf-8")
         _master_map = instruments
         _master_date = today
-    return {symbol: _master_map[symbol] for symbol in symbols if symbol in _master_map}
+    return {str(symbol).strip().upper(): _master_map[str(symbol).strip().upper()] for symbol in symbols if str(symbol).strip().upper() in _master_map}
+
 
 def _wait_for_historical_slot():
     global _last_historical_call
@@ -79,6 +86,7 @@ def _wait_for_historical_slot():
         if wait > 0:
             time.sleep(wait)
         _last_historical_call = time.monotonic()
+
 
 def get_15m_candles(symbol, symbol_token, trade_date, now=None):
     client = get_angelone_client()
@@ -92,8 +100,7 @@ def get_15m_candles(symbol, symbol_token, trade_date, now=None):
         "todate": now.astimezone(IST).strftime("%Y-%m-%d %H:%M"),
     })
     if not response or response.get("status") is not True:
-        raise RuntimeError(
-            f"Angel One candle request failed for {symbol}: "
-            f"{(response or {}).get('message', 'empty response')}"
-        )
+        message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
+        raise RuntimeError(f"Angel One candle request failed for {symbol}: {message}")
     return response.get("data") or []
+}
