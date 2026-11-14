@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -64,7 +64,6 @@ with date_col:
         "Trading date",
         value=today,
         max_value=today,
-        min_value=today-timedelta(days=59),
         help="Choose a date within Yahoo Finance's recent intraday history window."
     )
 with action_col:
