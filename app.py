@@ -65,9 +65,9 @@ with st.sidebar:
             test_chart = create_telegram_test_chart()
             send_fib_alert_photo(
                 test_chart,
-                "🧪 <b>NEW-15 TELEGRAM PHOTO TEST</b>\\n"
-                "✅ <b>Photo upload:</b> Successful\\n"
-                "📊 <b>Chart:</b> Sample 15-minute candles with volume and Fibonacci levels\\n"
+                "🧪 <b>NEW-15 TELEGRAM PHOTO TEST</b>\n"
+                "✅ <b>Photo upload:</b> Successful\n"
+                "📊 <b>Chart:</b> Sample 15-minute candles with volume and Fibonacci levels\n"
                 "⚠️ <b>Note:</b> This is a test image, not a live market signal."
             )
             st.success("Telegram test message and sample chart image delivered successfully.")
