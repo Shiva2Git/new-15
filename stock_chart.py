@@ -10,7 +10,7 @@ from angelone_provider import angelone_configured, get_15m_candles, get_nse_eq_t
 from fib_strategy import FIB_LEVELS, normalize_candle_rows
 
 IST = ZoneInfo("Asia/Kolkata")
-CHART_LEVELS = (0.0, 0.236, 0.382, 0.50, 0.618, 0.786, 1.0)
+CHART_LEVELS = (0.0, 0.50, 0.618, 0.786, 1.0)
 LEVEL_COLORS = {
     0.0: "#94a3b8",
     0.236: "#ef4444",
@@ -214,18 +214,18 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
             "font": {"size": 20, "color": "#f8fafc"},
         },
         template="plotly_dark",
-        height=780,
+        height=900,
         autosize=True,
-        margin={"l": 18, "r": 155, "t": 68, "b": 45},
+        margin={"l": 24, "r": 178, "t": 76, "b": 52},
         uirevision=f"{symbol}-{trade_date}",
         paper_bgcolor="#0b1220",
         plot_bgcolor="#0f172a",
-        hovermode="x unified",
+        hovermode="x unified",\n        hoverdistance=30,\n        spikedistance=-1,
         hoverlabel={"bgcolor": "#172338", "font": {"color": "#f8fafc", "size": 12}},
         legend={"orientation": "h", "y": 1.02, "x": 0.02, "font": {"size": 11}},
         xaxis_rangeslider_visible=False,
         bargap=0.12,
-        dragmode="pan",
+        dragmode="pan",\n        modebar={"orientation": "v", "bgcolor": "rgba(15,23,42,0.75)", "color": "#cbd5e1", "activecolor": "#22c55e"},
         font={"family": "Arial", "color": "#e2e8f0"},
     )
     figure.update_xaxes(
@@ -238,14 +238,14 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
         spikethickness=1,
         spikecolor="#94a3b8",
         tickformat="%H:%M",
-        tickfont={"size": 11, "color": "#cbd5e1"},
+        tickfont={"size": 12, "color": "#cbd5e1"},
     )
     figure.update_xaxes(title_text="Time (IST)", row=2, col=1)
     figure.update_yaxes(
         title_text="Price (₹)",
         range=[y_min, y_max],
         tickformat=",.2f",
-        tickfont={"size": 11, "color": "#e2e8f0"},
+        tickfont={"size": 13, "color": "#e2e8f0"},
         title_font={"size": 12},
         side="right",
         showspikes=True,
