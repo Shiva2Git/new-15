@@ -37,7 +37,9 @@ def scheduled_fibonacci_monitor():
 
 def scheduled_orderbook_monitor():
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 20) <= now.time() <= time(15, 30)):
+    if now.weekday() >= 5:
+        return
+    if now.time() < time(9, 20):
         return
     try:
         result = evaluate_orderbook_alerts()
