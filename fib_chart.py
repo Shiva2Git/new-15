@@ -1,4 +1,6 @@
+from datetime import datetime, timedelta
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 import matplotlib
 matplotlib.use("Agg")
@@ -106,3 +108,41 @@ def create_fib_chart(symbol, company, candles, impulse_low, impulse_high, signal
     plt.close(figure)
     buffer.seek(0)
     return buffer.getvalue()
+
+def create_telegram_test_chart():
+    timezone = ZoneInfo("Asia/Kolkata")
+    end_time = datetime.now(timezone).replace(second=0, microsecond=0)
+    closes = [111.2, 110.6, 109.8, 110.4, 109.3, 108.7, 109.1, 108.6]
+    candles = []
+    for index, close in enumerate(closes):
+        open_price = close + (0.45 if index % 2 == 0 else -0.35)
+        high = max(open_price, close) + 0.65
+        low = min(open_price, close) - 0.55
+        if index == len(closes) - 1:
+            low = 106.9
+            close = 108.5
+            open_price = 109.0
+            high = 110.0
+        candles.append({
+            "timestamp": end_time - timedelta(minutes=15 * (len(closes) - 1 - index)),
+            "open": open_price,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": 10000 + index * 1250,
+        })
+    signal = {
+        "fib_ratio": 0.618,
+        "fib_price": 107.64,
+        "candle_low": 106.9,
+        "candle_close": 108.5,
+    }
+    return create_fib_chart(
+        "TELEGRAM TEST",
+        "Sample chart · not live market data",
+        candles,
+        100.0,
+        120.0,
+        signal,
+    )
+
