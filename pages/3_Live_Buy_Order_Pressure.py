@@ -4,7 +4,8 @@ from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 from constant import angelone_configured, telegram_configured
-from database import get_watchlist, get_orderbook_watchlist, set_orderbook_watchlist, get_orderbook_alerts
+from database import get_orderbook_watchlist, set_orderbook_watchlist, get_orderbook_alerts
+from scanner import load_nifty500
 from orderbook_monitor import start_orderbook_websocket, get_orderbook_status
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -13,14 +14,13 @@ st.title("📡 Live Buy-Order Pressure")
 st.caption("Angel One NSE DEPTH WebSocket · dynamic LTP-relative bid levels · alert-only")
 
 now = datetime.now(IST)
-today_rows = get_watchlist(now.date().isoformat())
-available = [dict(r) for r in today_rows]
+available = load_nifty500()
 symbols = [r["symbol"] for r in available]
 companies = {r["symbol"]: r.get("company", "") for r in available}
 saved = get_orderbook_watchlist()
 saved_symbols = [r["symbol"] for r in saved if r["symbol"] in symbols]
 
-st.info("Select stocks from today's opening-momentum watchlist. DEPTH mode provides aggregated visible NSE bid/ask levels, not individual investor orders.")
+st.info("Select NSE EQ stocks from the Nifty 500 universe. You can save your watchlist before 9:20 AM. DEPTH mode provides aggregated visible bid/ask levels, not individual investor orders.")
 if not angelone_configured():
     st.error("Angel One credentials are not configured.")
 if not telegram_configured():
@@ -31,9 +31,12 @@ with st.form("orderbook_watchlist_form"):
                               format_func=lambda s: f"{s} — {companies.get(s, '')}")
     save = st.form_submit_button("Save selected stocks", type="primary")
 if save:
-    set_orderbook_watchlist(selected, companies)
-    st.success(f"Saved {len(selected)} stocks. WebSocket subscriptions refresh when the monitor reconnects.")
-    st.rerun()
+    if len(selected) > 50:
+        st.error("Angel One DEPTH mode supports up to 50 NSE cash stocks per subscription. Select 50 or fewer.")
+    else:
+        set_orderbook_watchlist(selected, companies)
+        st.success(f"Saved {len(selected)} stocks for live monitoring.")
+        st.rerun()
 
 if now.weekday() >= 5 or now.time() < time(9, 20) or now.time() > time(15, 30):
     st.caption("Monitoring window: NSE weekdays, 9:20 AM–3:30 PM IST.")
