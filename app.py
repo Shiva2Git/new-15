@@ -199,7 +199,7 @@ if selected_rows:
             st.warning("No 15-minute chart candles are available for this stock and date from the configured data source.")
         else:
             st.caption(f"Chart data: {chart_source} · {len(chart_frame)} candles · 15-minute timeframe")
-            visible_count = min(len(chart_frame), 26)
+            visible_count = min(len(chart_frame), 24)
             if visible_count > 8:
                 visible_count = st.slider(
                     "Candles visible",
@@ -207,7 +207,7 @@ if selected_rows:
                     max_value=visible_count,
                     value=min(18, visible_count),
                     step=1,
-                    help="Show fewer candles for a larger, easier-to-read chart. Pan and zoom to inspect other times.",
+                    help="Default shows the latest 24 candles. Reduce the count for larger candles, then pan and zoom to inspect.",
                 )
             chart_view = chart_frame.tail(visible_count).copy()
             chart_figure = build_stock_chart(
@@ -220,7 +220,7 @@ if selected_rows:
             st.plotly_chart(
                 chart_figure,
                 use_container_width=True,
-                config={"scrollZoom": True, "displaylogo": False}
+                config={\n                    "scrollZoom": True,\n                    "displaylogo": False,\n                    "displayModeBar": True,\n                    "responsive": True,\n                    "doubleClick": "reset",\n                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],\n                }
             )
     except Exception as chart_error:
         st.error(f"Could not load the selected-stock chart: {chart_error}")
