@@ -18,6 +18,7 @@ REQUEST_GAP_SECONDS = 0.42
 
 _client = None
 _client_date = None
+_session_data = None
 _master_map = None
 _master_date = None
 _client_lock = threading.Lock()
@@ -26,7 +27,7 @@ _last_historical_call = 0.0
 
 
 def get_angelone_client():
-    global _client, _client_date
+    global _client, _client_date, _session_data
     today = datetime.now(IST).date()
     with _client_lock:
         if _client is not None and _client_date == today:
@@ -45,6 +46,7 @@ def get_angelone_client():
             raise RuntimeError("Angel One login response did not contain a JWT session token.")
         _client = client
         _client_date = today
+        _session_data = session["data"]
         return _client
 
 
@@ -103,3 +105,14 @@ def get_15m_candles(symbol, symbol_token, trade_date, now=None):
         message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
         raise RuntimeError(f"Angel One candle request failed for {symbol}: {message}")
     return response.get("data") or []
+
+
+def get_angelone_websocket_credentials():
+    get_angelone_client()
+    data = _session_data or {}
+    jwt_token = data.get("jwtToken")
+    feed_token = data.get("feedToken")
+    credentials = get_angelone_credentials(required=True)
+    if not jwt_token or not feed_token:
+        raise RuntimeError("Angel One login did not return both JWT and feed token required for WebSocket.")
+    return {"jwt_token": str(jwt_token).removeprefix("Bearer "), "feed_token": str(feed_token), "api_key": credentials["api_key"], "client_code": credentials["client_code"]}
