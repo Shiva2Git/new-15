@@ -1,4 +1,7 @@
+import base64
+import binascii
 import os
+import re
 
 import streamlit as st
 
@@ -15,6 +18,29 @@ def get_secret(section, key, env_name=None, default=None):
     except Exception:
         pass
     return default
+
+
+def _decode_telegram_token(value, explicitly_base64=False):
+    if not value:
+        return value
+    candidate = value.strip()
+    should_decode = explicitly_base64
+    if not should_decode:
+        try:
+            decoded = base64.b64decode(candidate, validate=True).decode("utf-8").strip()
+            should_decode = bool(re.fullmatch(r"\d+:[A-Za-z0-9_-]+", decoded))
+            if should_decode:
+                candidate = decoded
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            pass
+    else:
+        try:
+            candidate = base64.b64decode(candidate, validate=True).decode("utf-8").strip()
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise RuntimeError("The Telegram Base64 token is not valid Base64 text.") from exc
+    if not re.fullmatch(r"\d+:[A-Za-z0-9_-]+", candidate):
+        raise RuntimeError("Telegram bot token format is invalid. Check the configured token secret.")
+    return candidate
 
 
 def get_angelone_credentials(required=False):
@@ -34,15 +60,26 @@ def get_angelone_credentials(required=False):
 
 
 def get_telegram_credentials(required=False):
-    credentials = {
-        "bot_token": get_secret("telegram", "bot_token", "TELEGRAM_BOT_TOKEN"),
-        "chat_id": get_secret("telegram", "chat_id", "TELEGRAM_CHAT_ID"),
-    }
+    encoded_token = (
+        get_secret("telegram", "bot_token_base64", "TELEGRAM_BOT_TOKEN_BASE64")
+        or get_secret("telegram", "api_key_base64", "TELEGRAM_API_KEY_BASE64")
+    )
+    if encoded_token:
+        bot_token = _decode_telegram_token(encoded_token, explicitly_base64=True)
+    else:
+        token_value = (
+            get_secret("telegram", "bot_token", "TELEGRAM_BOT_TOKEN")
+            or get_secret("telegram", "api_key", "TELEGRAM_API_KEY")
+        )
+        bot_token = _decode_telegram_token(token_value) if token_value else None
+
+    chat_id = get_secret("telegram", "chat_id", "TELEGRAM_CHAT_ID")
+    credentials = {"bot_token": bot_token, "chat_id": chat_id}
     missing = [key for key, value in credentials.items() if not value]
     if required and missing:
         raise RuntimeError(
-            "Telegram credentials are missing. Configure these keys under "
-            "[telegram] in Streamlit Secrets: " + ", ".join(missing)
+            "Telegram credentials are missing. Configure [telegram].bot_token_base64 "
+            "(Base64 encoded token) or [telegram].bot_token, plus [telegram].chat_id."
         )
     return credentials
 
@@ -52,4 +89,7 @@ def angelone_configured():
 
 
 def telegram_configured():
-    return not any(not value for value in get_telegram_credentials().values())
+    try:
+        return not any(not value for value in get_telegram_credentials().values())
+    except RuntimeError:
+        return False
