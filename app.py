@@ -5,7 +5,10 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
-from database import get_available_dates, get_scan_history, get_watchlist, init_db, save_scan
+from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, init_db, save_scan
+from angelone_provider import angelone_configured, telegram_configured
+from fib_monitor import monitor_fibonacci_watchlist
+from fib_strategy import calculate_fib_levels
 from scanner import MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
 
@@ -41,7 +44,9 @@ with st.sidebar:
     st.divider()
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
     st.caption("Scheduler running" if scheduler.running else "Scheduler stopped")
-    st.caption("Data: Yahoo Finance · 15-minute")
+    st.caption("Opening scan: Yahoo Finance · 15-minute")
+    st.caption("Angel One: configured" if angelone_configured() else "Angel One: credentials missing")
+    st.caption("Telegram: configured" if telegram_configured() else "Telegram: credentials missing")
 
 st.markdown("""
 <div class="hero">
@@ -149,8 +154,63 @@ if selected_rows:
     o2.metric("High",f"₹{detail['high']:.2f}")
     o3.metric("Low",f"₹{detail['low']:.2f}")
     o4.metric("Close",f"₹{detail['close']:.2f}")
+    fib_levels = calculate_fib_levels(detail["low"], detail["high"])
+    st.markdown("#### Opening-candle Fibonacci supports")
+    f1,f2,f3 = st.columns(3)
+    f1.metric("0.500",f"₹{fib_levels[0.50]:.2f}")
+    f2.metric("0.618",f"₹{fib_levels[0.618]:.2f}")
+    f3.metric("0.786",f"₹{fib_levels[0.786]:.2f}")
 else:
     st.info("No saved qualifying stocks for this date yet. Select the date and click Fetch Selected Date to retrieve its data.")
+
+st.markdown("### Fibonacci sweep monitor")
+st.caption("Checks today's opening watchlist after 9:45 AM IST, then every 15 minutes. A signal requires the completed candle to trade below a Fibonacci support and close back above that support.")
+monitor_col, monitor_help = st.columns([1,2])
+with monitor_col:
+    run_monitor = st.button("🔎 Run Fibonacci Check Now", use_container_width=True)
+with monitor_help:
+    st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. Angel One historical candle calls are throttled per stock.")
+
+if run_monitor:
+    if selected_date != today:
+        st.warning("Live Fibonacci monitoring is available only for today's saved opening watchlist.")
+    elif not angelone_configured():
+        st.error("Add Angel One credentials to Streamlit secrets before running the live monitor.")
+    elif not telegram_configured():
+        st.error("Add Telegram bot token and chat ID to Streamlit secrets before running alerts.")
+    elif now.time() < time(9,46) or now.time() > time(15,31):
+        st.warning("Run the monitor between 9:46 AM and 3:31 PM IST.")
+    else:
+        try:
+            with st.spinner("Checking today's selected stocks for completed 15-minute Fibonacci sweeps..."):
+                monitor_result = monitor_fibonacci_watchlist(selected_date)
+            st.success(
+                f"Checked {monitor_result['checked']}/{monitor_result['stocks']} selected stocks. "
+                f"New Telegram alerts sent: {monitor_result['alerts_sent']}."
+            )
+            if monitor_result["missing_tokens"]:
+                st.warning("Instrument tokens missing: " + ", ".join(monitor_result["missing_tokens"]))
+            if monitor_result["errors"]:
+                st.error("Monitor errors: " + " | ".join(monitor_result["errors"][:8]))
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Fibonacci monitor failed: {exc}")
+
+st.markdown(f"### Fibonacci alerts for {selected_date:%d %b %Y}")
+alert_rows = get_fib_alerts(selected_date.isoformat())
+if alert_rows:
+    alert_frame = pd.DataFrame([dict(row) for row in alert_rows])
+    alert_view = alert_frame[[
+        "symbol","company","candle_time","fib_ratio","fib_price",
+        "signal_price","candle_low","candle_close","status","error"
+    ]].copy()
+    alert_view.columns = [
+        "Symbol","Company","15m candle","Fib level","Level price (₹)",
+        "Signal close (₹)","Candle low (₹)","Candle close (₹)","Telegram status","Error"
+    ]
+    st.dataframe(alert_view,use_container_width=True,hide_index=True)
+else:
+    st.caption("No Fibonacci sweep alerts recorded for this date yet.")
 
 st.markdown("### Scan activity")
 runs = get_scan_history(20)
