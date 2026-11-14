@@ -17,7 +17,7 @@ LEVEL_COLORS = {
     0.382: "#f59e0b",
     0.50: "#22c55e",
     0.618: "#06b6d4",
-    0.786: "#06b6d4",
+    0.786: "#f59e0b",
     1.0: "#94a3b8",
 }
 
@@ -219,7 +219,7 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
             "font": {"size": 21, "color": "#f8fafc"},
         },
         template="plotly_dark",
-        height=820,
+        height=900,
         autosize=True,
         margin={"l": 24, "r": 24, "t": 78, "b": 54},
         uirevision=f"{symbol}-{trade_date}",
@@ -229,7 +229,7 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
         hoverlabel={"bgcolor": "#172338", "font": {"color": "#f8fafc", "size": 12}},
         legend={"orientation": "h", "y": 1.015, "x": 0.02, "font": {"size": 11}},
         xaxis_rangeslider_visible=False,
-        bargap=0.22,
+        bargap=0.16,
         dragmode="pan",
     )
 
