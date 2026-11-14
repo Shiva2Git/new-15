@@ -58,3 +58,13 @@ def send_fib_alert_photo(image_bytes, caption):
         },
         files={"photo": ("nse_fib_sweep.png", image_bytes, "image/png")},
     )
+
+
+def send_orderbook_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    symbol = html.escape(str(alert["symbol"]))
+    levels = sorted(alert.get("below_levels", []), key=lambda x: x["price"], reverse=True)
+    lines = [f"  • ₹{float(x['price']):.2f} — {int(x['quantity']):,} shares / {int(x['orders'])} orders" for x in levels[:8]]
+    message = (f"🟢 <b>LIVE BUY-ORDER PRESSURE</b>\\n\\n📌 <b>Stock:</b> <code>{symbol}</code>\\n💰 <b>Latest LTP:</b> <code>₹{float(alert['ltp']):.2f}</code>\\n📥 <b>Bid quantity within ₹0.30 below LTP:</b> <code>{int(alert['below_qty']):,}</code>\\n🧾 <b>Visible orders:</b> <code>{int(alert['below_orders']):,}</code>\\n⬆️ <b>Bid quantity at/above LTP:</b> <code>{int(alert['above_qty']):,}</code>\\n\\n<b>Near-price bid levels:</b>\\n" + ("\\n".join(lines) if lines else "  • None") + f"\\n\\n🕒 <code>{html.escape(str(alert['observed_at']))}</code>\\n⚠️ Aggregated displayed depth, not confirmed executions or a guaranteed buy signal.")
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
