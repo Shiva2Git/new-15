@@ -65,6 +65,19 @@ def init_db():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS orderbook_watchlist (symbol TEXT PRIMARY KEY, company TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS orderbook_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, observed_at TEXT NOT NULL, ltp REAL NOT NULL, bids_json TEXT NOT NULL, near_bid_qty INTEGER NOT NULL, near_bid_orders INTEGER NOT NULL, above_bid_qty INTEGER NOT NULL)
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_orderbook_snapshots_symbol_time ON orderbook_snapshots(symbol, observed_at)
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS orderbook_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, ltp REAL NOT NULL, near_bid_qty INTEGER NOT NULL, near_bid_orders INTEGER NOT NULL, above_bid_qty INTEGER NOT NULL, details_json TEXT NOT NULL, status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -188,3 +201,55 @@ def get_fib_alerts(trade_date=None, limit=100):
             ORDER BY candle_time DESC, fib_ratio DESC
             LIMIT ?
         """, (str(trade_date), int(limit))).fetchall()
+
+
+def get_orderbook_watchlist():
+    with connection() as conn:
+        return conn.execute("SELECT symbol, company FROM orderbook_watchlist WHERE enabled=1 ORDER BY symbol").fetchall()
+
+
+def set_orderbook_watchlist(symbols, companies=None):
+    companies = companies or {}
+    unique = list(dict.fromkeys(str(x).strip().upper() for x in symbols if str(x).strip()))
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("UPDATE orderbook_watchlist SET enabled=0, updated_at=?", (now,))
+        for symbol in unique:
+            conn.execute("INSERT INTO orderbook_watchlist(symbol,company,enabled,updated_at) VALUES(?,?,1,?) ON CONFLICT(symbol) DO UPDATE SET company=excluded.company, enabled=1, updated_at=excluded.updated_at", (symbol, str(companies.get(symbol, "")), now))
+
+
+def save_orderbook_snapshot(row, ltp, near_qty, near_orders, above_qty):
+    import json
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("INSERT INTO orderbook_snapshots(symbol,observed_at,ltp,bids_json,near_bid_qty,near_bid_orders,above_bid_qty) VALUES(?,?,?,?,?,?,?)", (row["symbol"], now, float(ltp), json.dumps(row.get("bids", [])), int(near_qty), int(near_orders), int(above_qty)))
+        conn.execute("DELETE FROM orderbook_snapshots WHERE observed_at < ?", ((datetime.now(IST).replace(hour=0,minute=0,second=0,microsecond=0)).isoformat(),))
+
+
+def claim_orderbook_alert(alert, cooldown_seconds=300):
+    import json
+    now_dt = datetime.now(IST)
+    now = now_dt.isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        latest = conn.execute("SELECT created_at FROM orderbook_alerts WHERE symbol=? ORDER BY id DESC LIMIT 1", (alert["symbol"],)).fetchone()
+        if latest:
+            try:
+                if (now_dt-datetime.fromisoformat(latest["created_at"])).total_seconds() < cooldown_seconds:
+                    return False
+            except ValueError:
+                pass
+        conn.execute("INSERT INTO orderbook_alerts(symbol,ltp,near_bid_qty,near_bid_orders,above_bid_qty,details_json,status,error,created_at,updated_at) VALUES(?,?,?,?,?,?,'sending','',?,?)", (alert["symbol"], float(alert["ltp"]), int(alert["below_qty"]), int(alert["below_orders"]), int(alert["above_qty"]), json.dumps(alert.get("below_levels", [])), now, now))
+        return True
+
+
+def finish_orderbook_alert(symbol, status, error=""):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("UPDATE orderbook_alerts SET status=?,error=?,updated_at=? WHERE id=(SELECT id FROM orderbook_alerts WHERE symbol=? ORDER BY id DESC LIMIT 1)", (status, str(error)[:1000], now, symbol))
+
+
+def get_orderbook_alerts(limit=50):
+    with connection() as conn:
+        return conn.execute("SELECT symbol,ltp,near_bid_qty,near_bid_orders,above_bid_qty,status,error,created_at FROM orderbook_alerts ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
