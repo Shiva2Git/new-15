@@ -1,3 +1,4 @@
+import html
 import logging
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -77,9 +78,10 @@ def monitor_fibonacci_watchlist(trade_date=None):
                             symbol, stock["company"] or "", visible_candles,
                             float(stock["low"]), float(stock["high"]), signal,
                         )
+                        safe_company = html.escape(str(stock["company"] or symbol))
                         caption = (
                             f"🟢 <b>15M FIBONACCI SWEEP ALERT</b>\\n\\n"
-                            f"📌 <b>Stock:</b> <code>{symbol}</code> · {stock['company'] or symbol}\\n"
+                            f"📌 <b>Stock:</b> <code>{symbol}</code> · {safe_company}\\n"
                             f"🎯 <b>Level swept:</b> <code>{signal['fib_ratio']:.3f}</code>\\n"
                             f"💰 <b>Fib price:</b> <code>₹{signal['fib_price']:.2f}</code>\\n"
                             f"🟢 <b>Signal close:</b> <code>₹{signal['candle_close']:.2f}</code>\\n\\n"
