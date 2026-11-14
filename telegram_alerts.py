@@ -70,16 +70,16 @@ def send_orderbook_alert(alert):
     below_lines = [f"  • ₹{float(x['price']):.2f} — {int(x['quantity']):,} shares / {int(x['orders'])} orders" for x in levels[:8]]
     above_lines = [f"  • ₹{float(x['price']):.2f} — {int(x['quantity']):,} shares / {int(x['orders'])} orders" for x in above[:5]]
     message = (
-        f"🟢 <b>LIVE BUY-ORDER PRESSURE</b>\\n"
-        f"🏷️ <b>Signal:</b> <code>{html.escape(str(alert.get('signal_type', '')))}</code>\\n\\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code>\\n"
-        f"💰 <b>Latest LTP:</b> <code>₹{float(alert['ltp']):.2f}</code>\\n"
-        f"📥 <b>Bid quantity within ₹0.30 below LTP:</b> <code>{int(alert['below_qty']):,}</code>\\n"
-        f"🧾 <b>Visible orders near LTP:</b> <code>{int(alert['below_orders']):,}</code>\\n"
-        f"⬆️ <b>Bid quantity above LTP:</b> <code>{int(alert['above_qty']):,}</code>\\n\\n"
-        f"<b>Near-price bid levels:</b>\\n" + ("\\n".join(below_lines) if below_lines else "  • None")
-        + "\\n\\n<b>Bid levels above LTP:</b>\\n" + ("\\n".join(above_lines) if above_lines else "  • None")
-        + f"\\n\\n🕒 <code>{html.escape(str(alert['observed_at']))}</code>\\n"
+        f"🟢 <b>LIVE BUY-ORDER PRESSURE</b>\n"
+        f"🏷️ <b>Signal:</b> <code>{html.escape(str(alert.get('signal_type', '')))}</code>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code>\n"
+        f"💰 <b>Latest LTP:</b> <code>₹{float(alert['ltp']):.2f}</code>\n"
+        f"📥 <b>Bid quantity within ₹0.30 below LTP:</b> <code>{int(alert['below_qty']):,}</code>\n"
+        f"🧾 <b>Visible orders near LTP:</b> <code>{int(alert['below_orders']):,}</code>\n"
+        f"⬆️ <b>Bid quantity above LTP:</b> <code>{int(alert['above_qty']):,}</code>\n\n"
+        f"<b>Near-price bid levels:</b>\n" + ("\n".join(below_lines) if below_lines else "  • None")
+        + "\n\n<b>Bid levels above LTP:</b>\n" + ("\n".join(above_lines) if above_lines else "  • None")
+        + f"\n\n🕒 <code>{html.escape(str(alert['observed_at']))}</code>\n"
         + "⚠️ Aggregated displayed market depth only; not confirmed executions or a guaranteed buy signal."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
