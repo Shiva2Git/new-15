@@ -1,0 +1,38 @@
+# NSE Opening Momentum Scanner
+
+Python + Streamlit dashboard scanning the Nifty 500 for stocks whose first completed 15-minute NSE candle (09:15–09:30 IST) gains at least 3.5%, with candle close between ₹50 and ₹3,000.
+
+## Features
+
+- Weekday automatic scan scheduled for 09:31 AM Asia/Kolkata.
+- Manual Fetch Stocks Now button using the same rules.
+- Nifty 500 constituents loaded from the Nifty Indices constituent CSV.
+- 15-minute candles fetched through Yahoo Finance.
+- SQLite watchlist stored by trading date and symbol.
+- Duplicate protection preserves the first qualifying snapshot per symbol per day.
+- Dashboard table, scan activity, historical watchlists and CSV export.
+
+## Run locally
+
+    python -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    streamlit run app.py
+
+Windows activation: .venv\Scripts\activate
+
+## Rules
+
+- Universe: Nifty 500.
+- Candle: first 15-minute candle, 09:15–09:30 IST.
+- Gain: ((close - open) / open) * 100 >= 3.5.
+- Price: candle close between ₹50 and ₹3,000 inclusive.
+- SQLite database: data/market_watch.db.
+
+## Deployment note
+
+APScheduler runs inside the Streamlit process. It only runs while that process is alive. Hosted Streamlit services can sleep, restart or scale down idle apps, so an in-process scheduler is not a guaranteed unattended scheduler. For reliable automated scans use an always-on worker or external scheduler. Manual fetch remains available whenever the app is running.
+
+Yahoo Finance intraday coverage, rate limits and delays are outside this application's control. Verify candle timestamps and data quality before relying on results. Exchange holidays are not integrated yet; weekday holidays can produce an empty scan.
+
+Research/watchlist tool only. No automated trading.
