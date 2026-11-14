@@ -9,7 +9,7 @@ import pyotp
 import requests
 from SmartApi import SmartConnect
 
-from constant import get_angelone_credentials
+from constant import angelone_configured, get_angelone_credentials
 
 IST = ZoneInfo("Asia/Kolkata")
 MASTER_URL = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
