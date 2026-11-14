@@ -1,18 +1,47 @@
 # NSE Opening Momentum Scanner
 
-Python + Streamlit dashboard scanning the Nifty 500 for stocks whose first completed 15-minute NSE candle (09:15–09:30 IST) gains at least 3.5%, with candle close between ₹50 and ₹3,000.
+Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, and intraday Fibonacci sweep/reclaim alerts.
 
-## Features
+## Opening scan
 
-- Weekday automatic scan scheduled for 09:31 AM Asia/Kolkata.
-- Date picker to fetch a chosen trading date or browse that date's saved watchlist and stock details.
-- Manual date-specific fetch button using the same rules as the scheduled scan.
-- Stock universe loaded locally from the repository's nifty500.csv file; only rows with SERIES = EQ are scanned.
-- 15-minute candles fetched through Yahoo Finance.
-- SQLite watchlist stored by trading date and symbol.
-- Duplicate protection preserves the first qualifying snapshot per symbol per day.
-- Dashboard table with full OHLCV details, selected-stock metrics, scan activity, historical watchlists and CSV export.
-- Date-specific results are stored under the selected trading date; an existing symbol/date snapshot is preserved against duplicate inserts.
+- Weekday automatic scan at 09:31 AM Asia/Kolkata.
+- Stock universe loaded locally from repository nifty500.csv; only SERIES = EQ rows are included.
+- Uses the first 15-minute candle (09:15–09:30 IST).
+- Filters: gain >= 3.5% and candle close between ₹50 and ₹3,000.
+- The existing opening scan currently uses Yahoo Finance 15-minute candles.
+- Stores qualifying opening candles in SQLite by trading date and symbol.
+
+## Fibonacci monitor
+
+- Starts at 09:46 AM IST, after the 09:30–09:45 candle has time to complete.
+- Checks only stocks already saved in today's opening watchlist.
+- Scheduled at 09:46, then every 15 minutes (10:01, 10:16, ...) through 15:31 IST.
+- Uses Angel One SmartAPI historical FIFTEEN_MINUTE candles for those shortlisted symbols.
+- Applies a conservative 0.42-second gap between historical requests (about 2.38 requests/second, below the published 3 requests/second historical limit).
+- Fibonacci is anchored to the opening qualifying candle: 0 at its high, 1 at its low.
+- Support levels: 0.500, 0.618 and 0.786.
+- Buy setup rule: a completed 15-minute candle's low must pierce below a level and its close must reclaim above that level.
+- If a candle sweeps multiple levels, the deepest reclaimed level is used for the alert.
+- Sends a Telegram photo with OHLC, the Fibonacci levels and the marked sweep candle.
+- Saves alert status in SQLite and prevents duplicate sends for the same symbol/date/candle/level.
+- Failed deliveries can be retried by later scheduled checks while the candle data remains available.
+
+## Streamlit secrets
+
+Add this to .streamlit/secrets.toml for local running, or the Streamlit app's Secrets settings when hosted. Do not commit real secrets.
+
+    [angelone]
+    api_key = "YOUR_ANGELONE_API_KEY"
+    client_code = "YOUR_CLIENT_CODE"
+    pin = "YOUR_ANGELONE_PIN"
+    totp_secret = "YOUR_TOTP_SECRET"
+
+    [telegram]
+    bot_token = "YOUR_TELEGRAM_BOT_TOKEN"
+    chat_id = "YOUR_TELEGRAM_CHAT_ID"
+
+The same values can be supplied with environment variables:
+ANGELONE_API_KEY, ANGELONE_CLIENT_CODE, ANGELONE_PIN, ANGELONE_TOTP_SECRET, TELEGRAM_BOT_TOKEN, and TELEGRAM_CHAT_ID.
 
 ## Run locally
 
@@ -21,20 +50,16 @@ Python + Streamlit dashboard scanning the Nifty 500 for stocks whose first compl
     pip install -r requirements.txt
     streamlit run app.py
 
-Windows activation: .venv\Scripts\activate
+On Windows, activate with .venv\Scripts\activate.
 
-## Rules
+## Date-based research
 
-- Universe: Nifty 500 constituents filtered to NSE EQ series only.
-- Candle: first 15-minute candle, 09:15–09:30 IST.
-- Gain: ((close - open) / open) * 100 >= 3.5.
-- Price: candle close between ₹50 and ₹3,000 inclusive.
-- SQLite database: data/market_watch.db.
+The date picker fetches the opening candle for a chosen date and stores the selected watchlist under that date. Yahoo Finance 15-minute history is limited to approximately the latest 60 days; older saved watchlists can still be read from SQLite.
 
-## Deployment note
+## Deployment and reliability notes
 
-APScheduler runs inside the Streamlit process. It only runs while that process is alive. Hosted Streamlit services can sleep, restart or scale down idle apps, so an in-process scheduler is not a guaranteed unattended scheduler. For reliable automated scans use an always-on worker or external scheduler. Manual fetch remains available whenever the app is running.
+APScheduler runs inside the Streamlit Python process. The scheduler only runs while that process is alive. Hosted Streamlit services can sleep, restart or scale down idle apps, so unattended scans and Telegram alerts are not guaranteed on an idle/sleeping instance. Use an always-on worker or external scheduler for dependable production monitoring.
 
-The nifty500.csv file must be present beside app.py. Yahoo Finance generally limits 15-minute intraday history to approximately the latest 60 days. Older dates can still be viewed if their watchlist was previously saved in SQLite, but cannot be fetched anew through this data source. Intraday coverage, rate limits and delays are outside this application's control. Verify candle timestamps and data quality before relying on results. Exchange holidays are not integrated yet; weekday holidays can produce an empty scan.
+The opening-universe scan is still Yahoo Finance based; the follow-up Fibonacci monitor uses Angel One historical candles. The monitor makes one historical request per selected stock at a controlled rate, so total run time grows with watchlist size. API throttling, network delays, broker maintenance, incomplete candle publication or credential/session expiry can still cause a missed check. Review the dashboard's Telegram alert status and errors.
 
-Research/watchlist tool only. No automated trading.
+This app is an alert-only research tool. It does not place trades. A Fibonacci sweep/reclaim is a technical setup, not a guarantee of continuation or a recommendation to buy.
