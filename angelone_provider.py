@@ -1,5 +1,4 @@
 import json
-import os
 import threading
 import time
 from datetime import datetime
@@ -9,6 +8,8 @@ from zoneinfo import ZoneInfo
 import pyotp
 import requests
 from SmartApi import SmartConnect
+
+from constant import get_angelone_credentials, angelone_configured, telegram_configured
 
 IST = ZoneInfo("Asia/Kolkata")
 MASTER_URL = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
@@ -23,30 +24,6 @@ _client_lock = threading.Lock()
 _rate_lock = threading.Lock()
 _last_historical_call = 0.0
 
-def _setting(section, key, env_name):
-    value = os.getenv(env_name)
-    if value:
-        return value
-    try:
-        import streamlit as st
-        return st.secrets[section][key]
-    except Exception:
-        return None
-
-def angelone_configured():
-    names = [
-        ("angelone", "api_key", "ANGELONE_API_KEY"),
-        ("angelone", "client_code", "ANGELONE_CLIENT_CODE"),
-        ("angelone", "pin", "ANGELONE_PIN"),
-        ("angelone", "totp_secret", "ANGELONE_TOTP_SECRET"),
-    ]
-    return all(_setting(section, key, env) for section, key, env in names)
-
-def telegram_configured():
-    return bool(
-        _setting("telegram", "bot_token", "TELEGRAM_BOT_TOKEN")
-        and _setting("telegram", "chat_id", "TELEGRAM_CHAT_ID")
-    )
 
 def get_angelone_client():
     global _client, _client_date
@@ -54,22 +31,11 @@ def get_angelone_client():
     with _client_lock:
         if _client is not None and _client_date == today:
             return _client
-        api_key = _setting("angelone", "api_key", "ANGELONE_API_KEY")
-        client_code = _setting("angelone", "client_code", "ANGELONE_CLIENT_CODE")
-        pin = _setting("angelone", "pin", "ANGELONE_PIN")
-        totp_secret = _setting("angelone", "totp_secret", "ANGELONE_TOTP_SECRET")
-        missing = [
-            label for label, value in (
-                ("api_key", api_key), ("client_code", client_code),
-                ("pin", pin), ("totp_secret", totp_secret)
-            ) if not value
-        ]
-        if missing:
-            raise RuntimeError(
-                "Angel One credentials are not configured. Missing: "
-                + ", ".join(missing)
-                + ". Add them under [angelone] in Streamlit secrets."
-            )
+        credentials = get_angelone_credentials(required=True)
+        api_key = credentials["api_key"]
+        client_code = credentials["client_code"]
+        pin = credentials["pin"]
+        totp_secret = credentials["totp_secret"]
         client = SmartConnect(api_key=api_key)
         session = client.generateSession(client_code, pin, pyotp.TOTP(totp_secret).now())
         if not session or session.get("status") is not True:
