@@ -80,19 +80,19 @@ def monitor_fibonacci_watchlist(trade_date=None):
                         )
                         safe_company = html.escape(str(stock["company"] or symbol))
                         caption = (
-                            f"🟢 <b>15M FIBONACCI SWEEP ALERT</b>\\n\\n"
-                            f"📌 <b>Stock:</b> <code>{symbol}</code> · {safe_company}\\n"
-                            f"🎯 <b>Level swept:</b> <code>{signal['fib_ratio']:.3f}</code>\\n"
-                            f"💰 <b>Fib price:</b> <code>₹{signal['fib_price']:.2f}</code>\\n"
-                            f"🟢 <b>Signal close:</b> <code>₹{signal['candle_close']:.2f}</code>\\n\\n"
-                            f"🕯️ <b>15m candle:</b> <code>{signal['candle_time'].strftime('%H:%M')} IST</code>\\n"
-                            f"🔓 <b>Open:</b> <code>₹{signal['candle_open']:.2f}</code>\\n"
-                            f"📈 <b>High:</b> <code>₹{signal['candle_high']:.2f}</code>\\n"
-                            f"📉 <b>Low:</b> <code>₹{signal['candle_low']:.2f}</code>\\n"
-                            f"💵 <b>Close:</b> <code>₹{signal['candle_close']:.2f}</code>\\n"
-                            f"📦 <b>Volume:</b> <code>{int(candle['volume']):,}</code>\\n\\n"
-                            f"📍 <b>Opening range:</b> <code>₹{float(stock['low']):.2f} – ₹{float(stock['high']):.2f}</code>\\n"
-                            f"📅 <b>Date:</b> <code>{trade_date.isoformat()}</code>\\n"
+                            f"🟢 <b>15M FIBONACCI SWEEP ALERT</b>\n\n"
+                            f"📌 <b>Stock:</b> <code>{symbol}</code> · {safe_company}\n"
+                            f"🎯 <b>Level swept:</b> <code>{signal['fib_ratio']:.3f}</code>\n"
+                            f"💰 <b>Fib price:</b> <code>₹{signal['fib_price']:.2f}</code>\n"
+                            f"🟢 <b>Signal close:</b> <code>₹{signal['candle_close']:.2f}</code>\n\n"
+                            f"🕯️ <b>15m candle:</b> <code>{signal['candle_time'].strftime('%H:%M')} IST</code>\n"
+                            f"🔓 <b>Open:</b> <code>₹{signal['candle_open']:.2f}</code>\n"
+                            f"📈 <b>High:</b> <code>₹{signal['candle_high']:.2f}</code>\n"
+                            f"📉 <b>Low:</b> <code>₹{signal['candle_low']:.2f}</code>\n"
+                            f"💵 <b>Close:</b> <code>₹{signal['candle_close']:.2f}</code>\n"
+                            f"📦 <b>Volume:</b> <code>{int(candle['volume']):,}</code>\n\n"
+                            f"📍 <b>Opening range:</b> <code>₹{float(stock['low']):.2f} – ₹{float(stock['high']):.2f}</code>\n"
+                            f"📅 <b>Date:</b> <code>{trade_date.isoformat()}</code>\n"
                             "✅ <b>Condition:</b> Wick below Fibonacci support and 15m close reclaimed above it."
                         )
                         send_fib_alert_photo(chart, caption)
