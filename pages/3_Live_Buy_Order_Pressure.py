@@ -59,7 +59,7 @@ def live_panel():
             ltp = float(r.get("ltp") or 0)
             bids = r.get("bids") or []
             near = [b for b in bids if ltp > 0 and 0 < ltp-b["price"] <= 0.30]
-            above = [b for b in bids if ltp > 0 and b["price"] >= ltp]
+            above = [b for b in bids if ltp > 0 and b["price"] > ltp]
             view.append({
                 "Symbol": r["symbol"], "LTP (₹)": ltp,
                 "Near bids (₹)": ", ".join(f'{b["price"]:.2f} ({b["quantity"]:,})' for b in near),
