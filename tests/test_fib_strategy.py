@@ -1,6 +1,6 @@
 import unittest
 
-from fib_strategy import calculate_fib_levels, detect_bullish_sweep
+from fib_strategy import calculate_fib_levels, detect_bullish_sweep, detect_bullish_sweeps
 
 class FibonacciSweepTests(unittest.TestCase):
     def setUp(self):
@@ -28,6 +28,15 @@ class FibonacciSweepTests(unittest.TestCase):
         signal = detect_bullish_sweep(candle, self.levels)
         self.assertEqual(signal["fib_ratio"], 0.786)
         self.assertEqual(len(signal["swept_levels"]), 3)
+
+    def test_every_swept_level_is_returned_for_individual_alerts(self):
+        candle = {
+            "timestamp": None, "open": 105.0, "high": 111.0,
+            "low": 103.0, "close": 110.5
+        }
+        signals = detect_bullish_sweeps(candle, self.levels)
+        self.assertEqual([signal["fib_ratio"] for signal in signals], [0.50, 0.618, 0.786])
+        self.assertEqual(len(signals), 3)
 
     def test_no_alert_when_close_fails_to_reclaim(self):
         candle = {
