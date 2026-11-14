@@ -220,7 +220,14 @@ if selected_rows:
             st.plotly_chart(
                 chart_figure,
                 use_container_width=True,
-                config={\n                    "scrollZoom": True,\n                    "displaylogo": False,\n                    "displayModeBar": True,\n                    "responsive": True,\n                    "doubleClick": "reset",\n                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],\n                }
+                config={
+                    "scrollZoom": True,
+                    "displaylogo": False,
+                    "displayModeBar": True,
+                    "responsive": True,
+                    "doubleClick": "reset",
+                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+                }
             )
     except Exception as chart_error:
         st.error(f"Could not load the selected-stock chart: {chart_error}")
