@@ -21,10 +21,15 @@ def detect_bullish_sweeps(candle, fib_levels):
         for ratio, price in fib_levels.items()
         if candle_low < float(price) and candle_close > float(price)
     ]
+    swept_details = [
+        {"ratio": ratio, "price": price}
+        for ratio, price in sorted(swept, key=lambda item: item[0])
+    ]
     return [
         {
             "fib_ratio": ratio,
             "fib_price": price,
+            "swept_levels": swept_details,
             "candle_time": candle["timestamp"],
             "candle_open": float(candle["open"]),
             "candle_high": float(candle["high"]),
