@@ -40,6 +40,30 @@ def init_db():
                 UNIQUE(trade_date, symbol)
             )
         """)
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS fib_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                trade_date TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                company TEXT,
+                candle_time TEXT NOT NULL,
+                fib_ratio REAL NOT NULL,
+                fib_price REAL NOT NULL,
+                signal_price REAL NOT NULL,
+                candle_open REAL NOT NULL,
+                candle_high REAL NOT NULL,
+                candle_low REAL NOT NULL,
+                candle_close REAL NOT NULL,
+                volume INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL,
+                error TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(trade_date, symbol, candle_time, fib_ratio)
+            )
+        """)
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,3 +125,66 @@ def get_available_dates():
         return [r["trade_date"] for r in conn.execute(
             "SELECT DISTINCT trade_date FROM daily_watchlist ORDER BY trade_date DESC"
         ).fetchall()]
+
+def claim_fib_alert(alert, stale_after_minutes=10):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    trade_date = str(alert["trade_date"])
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute("""
+            SELECT status, updated_at FROM fib_alerts
+            WHERE trade_date = ? AND symbol = ? AND candle_time = ? AND fib_ratio = ?
+        """, (trade_date, alert["symbol"], alert["candle_time"], float(alert["fib_ratio"]))).fetchone()
+        if existing and existing["status"] == "sent":
+            return False
+        if existing and existing["status"] == "sending":
+            try:
+                updated = datetime.fromisoformat(existing["updated_at"])
+                if (datetime.now(IST) - updated).total_seconds() < stale_after_minutes * 60:
+                    return False
+            except ValueError:
+                pass
+        conn.execute("""
+            INSERT INTO fib_alerts (
+                trade_date, symbol, company, candle_time, fib_ratio, fib_price,
+                signal_price, candle_open, candle_high, candle_low, candle_close,
+                volume, status, error, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', '', ?, ?)
+            ON CONFLICT(trade_date, symbol, candle_time, fib_ratio) DO UPDATE SET
+                company=excluded.company,
+                fib_price=excluded.fib_price,
+                signal_price=excluded.signal_price,
+                candle_open=excluded.candle_open,
+                candle_high=excluded.candle_high,
+                candle_low=excluded.candle_low,
+                candle_close=excluded.candle_close,
+                volume=excluded.volume,
+                status='sending',
+                error='',
+                updated_at=excluded.updated_at
+        """, (
+            trade_date, alert["symbol"], alert.get("company", ""), alert["candle_time"],
+            float(alert["fib_ratio"]), float(alert["fib_price"]), float(alert["signal_price"]),
+            float(alert["candle_open"]), float(alert["candle_high"]), float(alert["candle_low"]),
+            float(alert["candle_close"]), int(alert.get("volume", 0)), now, now
+        ))
+        return True
+
+def finish_fib_alert(trade_date, symbol, candle_time, fib_ratio, status, error=""):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("""
+            UPDATE fib_alerts
+            SET status = ?, error = ?, updated_at = ?
+            WHERE trade_date = ? AND symbol = ? AND candle_time = ? AND fib_ratio = ?
+        """, (status, str(error)[:1000], now, str(trade_date), symbol, str(candle_time), float(fib_ratio)))
+
+def get_fib_alerts(trade_date=None, limit=100):
+    trade_date = trade_date or datetime.now(IST).date().isoformat()
+    with connection() as conn:
+        return conn.execute("""
+            SELECT * FROM fib_alerts
+            WHERE trade_date = ?
+            ORDER BY candle_time DESC, fib_ratio DESC
+            LIMIT ?
+        """, (str(trade_date), int(limit))).fetchall()
