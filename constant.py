@@ -68,18 +68,47 @@ def _decode_telegram_token(value, explicitly_base64=False):
     return candidate
 
 
+def _angelone_value(root_key, env_key, section_key, section="angelone"):
+    return _first_value(
+        _root_secret(root_key),
+        os.getenv(root_key),
+        os.getenv(env_key),
+        get_secret(section, section_key),
+    )
+
+
 def get_angelone_credentials(required=False):
+    # Support both NEW-15's [angelone] section and the proven Kite root-level keys.
     credentials = {
-        "api_key": get_secret("angelone", "api_key", "ANGELONE_API_KEY"),
-        "client_code": get_secret("angelone", "client_code", "ANGELONE_CLIENT_CODE"),
-        "pin": get_secret("angelone", "pin", "ANGELONE_PIN"),
-        "totp_secret": get_secret("angelone", "totp_secret", "ANGELONE_TOTP_SECRET"),
+        "api_key": _first_value(
+            _angelone_value("DATA_APP_KEY", "ANGELONE_API_KEY", "api_key"),
+            _root_secret("ANGELONE_API_KEY"),
+            os.getenv("ANGELONE_API_KEY"),
+        ),
+        "client_code": _first_value(
+            _angelone_value("DATA_USER_ID", "ANGELONE_CLIENT_CODE", "client_code"),
+            _root_secret("ANGELONE_CLIENT_CODE"),
+            os.getenv("ANGELONE_CLIENT_CODE"),
+        ),
+        "pin": _first_value(
+            _angelone_value("DATA_LOGIN_PIN", "ANGELONE_PIN", "pin"),
+            _root_secret("ANGELONE_PIN"),
+            os.getenv("ANGELONE_PIN"),
+        ),
+        "totp_secret": _first_value(
+            _angelone_value("DATA_OTP_SEED", "ANGELONE_TOTP_SECRET", "totp_secret"),
+            _root_secret("ANGELONE_TOTP_SECRET"),
+            os.getenv("ANGELONE_TOTP_SECRET"),
+        ),
     }
     missing = [key for key, value in credentials.items() if not value]
     if required and missing:
         raise RuntimeError(
-            "Angel One credentials are missing. Configure these keys under "
-            "[angelone] in Streamlit Secrets: " + ", ".join(missing)
+            "Angel One credentials are missing. NEW-15 now accepts the same root-level "
+            "Streamlit Secrets used by Kite: DATA_APP_KEY, DATA_USER_ID, DATA_LOGIN_PIN, "
+            "DATA_OTP_SEED. It also accepts ANGELONE_API_KEY, ANGELONE_CLIENT_CODE, "
+            "ANGELONE_PIN, ANGELONE_TOTP_SECRET or the [angelone] section. Missing: "
+            + ", ".join(missing)
         )
     return credentials
 
