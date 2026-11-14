@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from SmartApi.smartWebSocketV2 import SmartWebSocketV2
 from angelone_provider import get_angelone_websocket_credentials, get_nse_eq_token_map
-from database import (get_orderbook_watchlist, save_orderbook_snapshot,
+from database import (get_watchlist, save_orderbook_snapshot,
                       claim_orderbook_alert, finish_orderbook_alert)
 from telegram_alerts import send_orderbook_alert
 
@@ -37,7 +37,7 @@ class OrderBookMonitor:
     def subscribe_watchlist(self):
         if not self.connected or not self.ws:
             return
-        stocks = get_orderbook_watchlist()
+        stocks = get_watchlist(datetime.now(IST).date().isoformat())
         token_map = get_nse_eq_token_map([r["symbol"] for r in stocks])
         token_symbols = {str(token_map[r["symbol"]]): r["symbol"] for r in stocks if r["symbol"] in token_map}
         if len(token_symbols) > 50:
@@ -125,7 +125,7 @@ class OrderBookMonitor:
     def _run(self):
         while True:
             now = datetime.now(IST)
-            if now.weekday() >= 5 or not (clock_time(9, 20) <= now.time() <= clock_time(15, 31)):
+            if now.weekday() >= 5 or not (clock_time(9, 30) <= now.time() <= clock_time(15, 31)):
                 time.sleep(10)
                 continue
             try:
@@ -173,7 +173,7 @@ def evaluate_orderbook_alerts():
             if _manager is not None:
                 _manager.stop()
         return {"checked": 0, "alerts": 0}
-    if now.time() < clock_time(9, 20):
+    if now.time() < clock_time(9, 30):
         return {"checked": 0, "alerts": 0}
     manager = start_orderbook_websocket()
     checked = alerts = 0
