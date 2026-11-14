@@ -9,6 +9,7 @@ from database import get_available_dates, get_scan_history, get_watchlist, get_f
 from angelone_provider import angelone_configured, telegram_configured
 from fib_monitor import monitor_fibonacci_watchlist
 from fib_strategy import calculate_fib_levels
+from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
 
@@ -160,6 +161,34 @@ if selected_rows:
     f1.metric("0.500",f"₹{fib_levels[0.50]:.2f}")
     f2.metric("0.618",f"₹{fib_levels[0.618]:.2f}")
     f3.metric("0.786",f"₹{fib_levels[0.786]:.2f}")
+
+    st.markdown("#### 15-minute candlestick chart")
+    @st.cache_data(ttl=60, show_spinner=False)
+    def load_selected_chart(symbol, trade_date_text):
+        return fetch_selected_stock_candles(symbol, date.fromisoformat(trade_date_text))
+
+    try:
+        with st.spinner(f"Loading {selected_symbol} 15-minute candles..."):
+            chart_frame, chart_source = load_selected_chart(selected_symbol, selected_date.isoformat())
+        if chart_frame.empty:
+            st.warning("No 15-minute chart candles are available for this stock and date from the configured data source.")
+        else:
+            st.caption(f"Chart data: {chart_source} · {len(chart_frame)} candles · 15-minute timeframe")
+            chart_figure = build_stock_chart(
+                chart_frame,
+                selected_symbol,
+                selected_date,
+                float(detail["low"]),
+                float(detail["high"]),
+            )
+            st.plotly_chart(
+                chart_figure,
+                use_container_width=True,
+                config={"scrollZoom": True, "displaylogo": False}
+            )
+    except Exception as chart_error:
+        st.error(f"Could not load the selected-stock chart: {chart_error}")
+
 else:
     st.info("No saved qualifying stocks for this date yet. Select the date and click Fetch Selected Date to retrieve its data.")
 
