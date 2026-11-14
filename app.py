@@ -226,7 +226,8 @@ if selected_rows:
                     "displayModeBar": True,
                     "responsive": True,
                     "doubleClick": "reset",
-                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],\n                    "modeBarButtonsToAdd": ["drawline", "drawrect", "eraseshape"],
+                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+                    "modeBarButtonsToAdd": ["drawline", "drawrect", "eraseshape"],
                 }
             )
     except Exception as chart_error:
