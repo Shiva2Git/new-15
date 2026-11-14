@@ -40,16 +40,16 @@ class OrderBookMonitor:
         stocks = get_watchlist(datetime.now(IST).date().isoformat())
         token_map = get_nse_eq_token_map([r["symbol"] for r in stocks])
         token_symbols = {str(token_map[r["symbol"]]): r["symbol"] for r in stocks if r["symbol"] in token_map}
-        if len(token_symbols) > 50:
-            raise RuntimeError("Angel One DEPTH mode permits at most 50 NSE cash tokens per WebSocket subscription. Reduce your selected stocks.")
         new_tokens = [token for token in token_symbols if token not in self.subscribed_tokens]
         self.token_symbols.update(token_symbols)
         if not new_tokens:
             return
-        token_list = [{"exchangeType": 1, "tokens": new_tokens}]
-        self.ws.subscribe("new15depth01", 4, token_list)
-        self.ws.subscribe("new15ltp001", 1, token_list)
-        self.subscribed_tokens.update(new_tokens)
+        for offset in range(0, len(new_tokens), 50):
+            token_batch = new_tokens[offset:offset + 50]
+            token_list = [{"exchangeType": 1, "tokens": token_batch}]
+            self.ws.subscribe("new15depth01", 4, token_list)
+            self.ws.subscribe("new15ltp001", 1, token_list)
+            self.subscribed_tokens.update(token_batch)
         logger.info("Subscribed to Angel One DEPTH + LTP for %s selected NSE stocks", len(new_tokens))
 
     def _on_open(self, wsapp):
