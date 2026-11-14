@@ -30,14 +30,14 @@ Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, an
 
 Add this to .streamlit/secrets.toml for local running, or the Streamlit app's Secrets settings when hosted. Do not commit real secrets.
 
+    TELEGRAM_BOT_TOKEN = "YOUR_BASE64_ENCODED_TELEGRAM_BOT_TOKEN"
+    TELEGRAM_CHAT_ID = "YOUR_TELEGRAM_CHAT_ID"
+
     [angelone]
     api_key = "YOUR_ANGELONE_API_KEY"
     client_code = "YOUR_CLIENT_CODE"
-    pin = "YOUR_ANGELONE_PIN"
+    pin = "YOUR_PIN"
     totp_secret = "YOUR_TOTP_SECRET"
-
-    TELEGRAM_BOT_TOKEN = "YOUR_BASE64_ENCODED_TELEGRAM_BOT_TOKEN"
-    TELEGRAM_CHAT_ID = "YOUR_TELEGRAM_CHAT_ID"
 
 For compatibility with the nested format, this is also supported:
 
