@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, init_db, save_scan
-from constant import angelone_configured, telegram_configured
+from constant import angelone_configured, telegram_configured, get_telegram_configuration_error
 from telegram_alerts import send_telegram_test_message
 from fib_monitor import monitor_fibonacci_watchlist
 from fib_strategy import calculate_fib_levels
@@ -48,16 +48,22 @@ with st.sidebar:
     st.caption("Scheduler running" if scheduler.running else "Scheduler stopped")
     st.caption("Opening scan: Yahoo Finance · 15-minute")
     st.caption("Angel One: configured" if angelone_configured() else "Angel One: credentials missing")
-    st.caption("Telegram: configured" if telegram_configured() else "Telegram: credentials missing")
+    telegram_error = get_telegram_configuration_error()
+    st.caption("Telegram: configured" if telegram_error is None else "Telegram: needs configuration")
+    if telegram_error:
+        with st.expander("Telegram configuration help"):
+            st.error(telegram_error)
+            st.caption(
+                "For Kite-compatible setup, add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID "
+                "as root-level Streamlit Secrets. The token may be Base64-encoded. "
+                "Alternatively use [telegram].bot_token_base64 and [telegram].chat_id."
+            )
     if st.button("📨 Send Telegram Test", use_container_width=True):
-        if not telegram_configured():
-            st.error("Telegram credentials are missing or invalid. Check Streamlit Secrets.")
-        else:
-            try:
-                send_telegram_test_message()
-                st.success("Telegram test message sent successfully.")
-            except Exception as exc:
-                st.error(f"Telegram test failed: {exc}")
+        try:
+            send_telegram_test_message()
+            st.success("Telegram test message delivered successfully.")
+        except Exception as exc:
+            st.error(f"Telegram test failed: {exc}")
 
 st.markdown("""
 <div class="hero">
