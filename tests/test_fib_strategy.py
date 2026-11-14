@@ -1,0 +1,40 @@
+import unittest
+
+from fib_strategy import calculate_fib_levels, detect_bullish_sweep
+
+class FibonacciSweepTests(unittest.TestCase):
+    def setUp(self):
+        self.levels = calculate_fib_levels(100, 120)
+
+    def test_opening_impulse_fibonacci_levels(self):
+        self.assertAlmostEqual(self.levels[0.50], 110.0)
+        self.assertAlmostEqual(self.levels[0.618], 107.64)
+        self.assertAlmostEqual(self.levels[0.786], 104.28)
+
+    def test_single_level_sweep_and_reclaim(self):
+        candle = {
+            "timestamp": None, "open": 108.0, "high": 111.0,
+            "low": 107.0, "close": 109.0
+        }
+        signal = detect_bullish_sweep(candle, self.levels)
+        self.assertIsNotNone(signal)
+        self.assertEqual(signal["fib_ratio"], 0.618)
+
+    def test_deepest_level_wins_when_multiple_are_swept(self):
+        candle = {
+            "timestamp": None, "open": 105.0, "high": 111.0,
+            "low": 103.0, "close": 110.5
+        }
+        signal = detect_bullish_sweep(candle, self.levels)
+        self.assertEqual(signal["fib_ratio"], 0.786)
+        self.assertEqual(len(signal["swept_levels"]), 3)
+
+    def test_no_alert_when_close_fails_to_reclaim(self):
+        candle = {
+            "timestamp": None, "open": 108.0, "high": 109.0,
+            "low": 107.0, "close": 107.0
+        }
+        self.assertIsNone(detect_bullish_sweep(candle, self.levels))
+
+if __name__ == "__main__":
+    unittest.main()
