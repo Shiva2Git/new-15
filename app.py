@@ -199,15 +199,15 @@ if selected_rows:
             st.warning("No 15-minute chart candles are available for this stock and date from the configured data source.")
         else:
             st.caption(f"Chart data: {chart_source} · {len(chart_frame)} candles · 15-minute timeframe")
-            visible_count = min(len(chart_frame), 24)
+            visible_count = min(len(chart_frame), 40)
             if visible_count > 8:
                 visible_count = st.slider(
                     "Candles visible",
                     min_value=8,
                     max_value=visible_count,
-                    value=min(18, visible_count),
+                    value=visible_count,
                     step=1,
-                    help="Default shows the latest 24 candles. Reduce the count for larger candles, then pan and zoom to inspect.",
+                    help="Defaults to all available 15-minute candles for the session. Reduce the count for larger candles, then pan and zoom to inspect.",
                 )
             chart_view = chart_frame.tail(visible_count).copy()
             chart_figure = build_stock_chart(
@@ -226,7 +226,7 @@ if selected_rows:
                     "displayModeBar": True,
                     "responsive": True,
                     "doubleClick": "reset",
-                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],\n                    "modeBarButtonsToAdd": ["drawline", "drawrect", "eraseshape"],
                 }
             )
     except Exception as chart_error:
