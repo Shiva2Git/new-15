@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -50,7 +50,8 @@ def fetch_selected_stock_candles(symbol, trade_date):
         token = token_map.get(symbol)
         if not token:
             raise RuntimeError(f"Angel One NSE EQ instrument token not found for {symbol}")
-        raw = get_15m_candles(symbol, token, trade_date)
+        request_end = datetime.combine(trade_date, time(15, 31), tzinfo=IST)
+        raw = get_15m_candles(symbol, token, trade_date, request_end)
         candles = normalize_candle_rows(raw, IST)
         return _to_frame(candles), "Angel One SmartAPI"
 
