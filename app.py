@@ -7,7 +7,8 @@ import streamlit as st
 
 from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, init_db, save_scan
 from constant import angelone_configured, telegram_configured, get_telegram_configuration_error
-from telegram_alerts import send_telegram_test_message
+from telegram_alerts import send_telegram_test_message, send_fib_alert_photo
+from fib_chart import create_telegram_test_chart
 from fib_monitor import monitor_fibonacci_watchlist
 from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
@@ -61,7 +62,15 @@ with st.sidebar:
     if st.button("📨 Send Telegram Test", use_container_width=True):
         try:
             send_telegram_test_message()
-            st.success("Telegram test message delivered successfully.")
+            test_chart = create_telegram_test_chart()
+            send_fib_alert_photo(
+                test_chart,
+                "🧪 <b>NEW-15 TELEGRAM PHOTO TEST</b>\\n"
+                "✅ <b>Photo upload:</b> Successful\\n"
+                "📊 <b>Chart:</b> Sample 15-minute candles with volume and Fibonacci levels\\n"
+                "⚠️ <b>Note:</b> This is a test image, not a live market signal."
+            )
+            st.success("Telegram test message and sample chart image delivered successfully.")
         except Exception as exc:
             st.error(f"Telegram test failed: {exc}")
 
