@@ -11,34 +11,39 @@ def _telegram_api(method):
     )
 
 
+def _post_telegram(url, **kwargs):
+    try:
+        response = requests.post(url, timeout=35, **kwargs)
+        try:
+            result = response.json()
+        except ValueError:
+            result = {}
+        if response.status_code >= 400 or result.get("ok") is not True:
+            description = result.get("description") or f"Telegram HTTP error {response.status_code}."
+            raise RuntimeError(description)
+        return result
+    except requests.Timeout:
+        raise RuntimeError("Telegram request timed out. Check the connection and try again.") from None
+    except requests.RequestException:
+        raise RuntimeError("Could not reach Telegram. Check the app network connection.") from None
+
+
 def send_telegram_test_message():
     url, chat_id = _telegram_api("sendMessage")
-    response = requests.post(
+    return _post_telegram(
         url,
         json={
             "chat_id": chat_id,
             "text": "✅ <b>New-15 Telegram test successful</b>\nYour Telegram bot credentials and chat ID are working.",
             "parse_mode": "HTML",
         },
-        timeout=20,
     )
-    response.raise_for_status()
-    result = response.json()
-    if result.get("ok") is not True:
-        raise RuntimeError(result.get("description", "Telegram rejected the test message."))
-    return result
 
 
 def send_fib_alert_photo(image_bytes, caption):
     url, chat_id = _telegram_api("sendPhoto")
-    response = requests.post(
+    return _post_telegram(
         url,
         data={"chat_id": chat_id, "caption": caption},
         files={"photo": ("nse_fib_sweep.png", image_bytes, "image/png")},
-        timeout=35,
     )
-    response.raise_for_status()
-    result = response.json()
-    if result.get("ok") is not True:
-        raise RuntimeError(result.get("description", "Telegram rejected the photo."))
-    return result
