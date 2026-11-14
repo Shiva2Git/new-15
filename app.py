@@ -139,47 +139,29 @@ selected_rows = get_watchlist(selected_date.isoformat())
 
 if selected_rows:
     frame = pd.DataFrame([dict(row) for row in selected_rows])
-    view = frame[[
-        "symbol","company","close","gain_pct","open","high","low",
-        "volume","candle_time","fetched_at","source"
-    ]].copy()
-    view.columns = [
-        "Symbol","Company","Close (₹)","Gain %","Open (₹)","High (₹)",
-        "Low (₹)","Volume","15m candle time","Fetched at","Source"
-    ]
-    st.dataframe(
-        view,use_container_width=True,hide_index=True,
-        column_config={
-            "Gain %":st.column_config.NumberColumn(format="%.2f%%"),
-            "Close (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "Open (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "High (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "Low (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "Volume":st.column_config.NumberColumn(format="%d")
-        }
-    )
-    csv = frame.to_csv(index=False).encode("utf-8")
-    st.download_button(
-        "⬇️ Download selected-date watchlist CSV",
-        csv,
-        f"nifty500_watchlist_{selected_date.isoformat()}.csv",
-        "text/csv"
-    )
+    symbols = frame["symbol"].astype(str).tolist()
+    selection_key = f"watchlist_table_{selected_date.isoformat()}"
 
-    st.markdown("#### Stock details")
-    selected_symbol = st.selectbox("Choose a stock to inspect",frame["symbol"].tolist())
+    # The table selection controls the stock chart. Keep the first stock selected initially.
+    selected_symbol = st.session_state.get("dashboard_selected_symbol")
+    if selected_symbol not in symbols:
+        selected_symbol = symbols[0]
+
     detail = frame.loc[frame["symbol"] == selected_symbol].iloc[0]
+
+    st.markdown("#### Selected stock")
+    st.write(f"**{detail['company']} ({selected_symbol})**")
     d1,d2,d3,d4 = st.columns(4)
     d1.metric("Opening gain",f"{detail['gain_pct']:.2f}%")
-    d2.metric("Close",f"₹{detail['close']:.2f}")
+    d2.metric("Opening close",f"₹{detail['close']:.2f}")
     d3.metric("15m volume",f"{int(detail['volume']):,}")
     d4.metric("Candle time",str(detail["candle_time"])[11:16])
-    st.write(f"**{detail['company']} ({detail['symbol']})**")
     o1,o2,o3,o4 = st.columns(4)
     o1.metric("Open",f"₹{detail['open']:.2f}")
     o2.metric("High",f"₹{detail['high']:.2f}")
     o3.metric("Low",f"₹{detail['low']:.2f}")
     o4.metric("Close",f"₹{detail['close']:.2f}")
+
     fib_levels = calculate_fib_levels(detail["low"], detail["high"])
     st.markdown("#### Opening-candle Fibonacci supports")
     f1,f2,f3 = st.columns(3)
@@ -187,7 +169,7 @@ if selected_rows:
     f2.metric("0.618",f"₹{fib_levels[0.618]:.2f}")
     f3.metric("0.786",f"₹{fib_levels[0.786]:.2f}")
 
-    st.markdown("#### 15-minute candlestick chart")
+    st.markdown(f"#### {selected_symbol} · 15-minute candlestick chart")
     @st.cache_data(ttl=60, show_spinner=False)
     def load_selected_chart(symbol, trade_date_text):
         return fetch_selected_stock_candles(symbol, date.fromisoformat(trade_date_text))
@@ -207,7 +189,7 @@ if selected_rows:
                     max_value=visible_count,
                     value=visible_count,
                     step=1,
-                    help="Defaults to all available 15-minute candles for the session. Reduce the count for larger candles, then pan and zoom to inspect.",
+                    help="Reduce the count for larger candles, then pan and zoom to inspect.",
                 )
             chart_view = chart_frame.tail(visible_count).copy()
             chart_figure = build_stock_chart(
@@ -232,6 +214,52 @@ if selected_rows:
             )
     except Exception as chart_error:
         st.error(f"Could not load the selected-stock chart: {chart_error}")
+
+    st.divider()
+    st.markdown("#### 📋 Stock selector · tap a row to change the chart")
+    st.caption("Select any stock below. The dashboard will refresh the chart and Fibonacci levels for that stock.")
+    selector_view = frame[[
+        "symbol","company","close","gain_pct","open","high","low",
+        "volume","candle_time"
+    ]].copy()
+    selector_view.columns = [
+        "Symbol","Company","Close (₹)","Gain %","Open (₹)","High (₹)",
+        "Low (₹)","Volume","15m candle time"
+    ]
+    selection_event = st.dataframe(
+        selector_view,
+        use_container_width=True,
+        hide_index=True,
+        height=min(420, 38 + 36 * len(selector_view)),
+        on_select="rerun",
+        selection_mode="single-row",
+        key=selection_key,
+        column_config={
+            "Gain %":st.column_config.NumberColumn(format="%.2f%%"),
+            "Close (₹)":st.column_config.NumberColumn(format="₹%.2f"),
+            "Open (₹)":st.column_config.NumberColumn(format="₹%.2f"),
+            "High (₹)":st.column_config.NumberColumn(format="₹%.2f"),
+            "Low (₹)":st.column_config.NumberColumn(format="₹%.2f"),
+            "Volume":st.column_config.NumberColumn(format="%d")
+        }
+    )
+
+    selected_indices = selection_event.selection.rows
+    if selected_indices:
+        new_symbol = str(selector_view.iloc[selected_indices[0]]["Symbol"])
+        if new_symbol != st.session_state.get("dashboard_selected_symbol"):
+            st.session_state["dashboard_selected_symbol"] = new_symbol
+            st.rerun()
+    elif st.session_state.get("dashboard_selected_symbol") not in symbols:
+        st.session_state["dashboard_selected_symbol"] = symbols[0]
+
+    csv = frame.to_csv(index=False).encode("utf-8")
+    st.download_button(
+        "⬇️ Download selected-date watchlist CSV",
+        csv,
+        f"nifty500_watchlist_{selected_date.isoformat()}.csv",
+        "text/csv"
+    )
 
 else:
     st.info("No saved qualifying stocks for this date yet. Select the date and click Fetch Selected Date to retrieve its data.")
