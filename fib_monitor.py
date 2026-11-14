@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from angelone_provider import get_15m_candles, get_nse_eq_token_map
 from database import claim_fib_alert, finish_fib_alert, get_watchlist, get_fib_alerts
 from fib_chart import create_fib_chart
-from fib_strategy import detect_bullish_sweep, normalize_candle_rows
+from fib_strategy import detect_bullish_sweeps, normalize_candle_rows
 from telegram_alerts import send_fib_alert_photo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -48,60 +48,53 @@ def monitor_fibonacci_watchlist(trade_date=None):
             ]
             stats["checked"] += 1
             for candle in completed:
-                signal = detect_bullish_sweep(
-                    candle,
-                    {
-                        0.50: float(stock["high"]) - (float(stock["high"]) - float(stock["low"])) * 0.50,
-                        0.618: float(stock["high"]) - (float(stock["high"]) - float(stock["low"])) * 0.618,
-                        0.786: float(stock["high"]) - (float(stock["high"]) - float(stock["low"])) * 0.786,
-                    }
-                )
-                if signal is None:
-                    continue
-                alert = {
-                    "trade_date": trade_date.isoformat(),
-                    "symbol": symbol,
-                    "company": stock["company"] or "",
-                    "candle_time": signal["candle_time"].isoformat(),
-                    "fib_ratio": signal["fib_ratio"],
-                    "fib_price": signal["fib_price"],
-                    "signal_price": signal["candle_close"],
-                    "candle_open": signal["candle_open"],
-                    "candle_high": signal["candle_high"],
-                    "candle_low": signal["candle_low"],
-                    "candle_close": signal["candle_close"],
-                    "volume": candle["volume"],
+                fib_levels = {
+                    0.50: float(stock["high"]) - (float(stock["high"]) - float(stock["low"])) * 0.50,
+                    0.618: float(stock["high"]) - (float(stock["high"]) - float(stock["low"])) * 0.618,
+                    0.786: float(stock["high"]) - (float(stock["high"]) - float(stock["low"])) * 0.786,
                 }
-                if not claim_fib_alert(alert):
-                    continue
-                try:
-                    visible_candles = [item for item in candles if item["timestamp"] <= signal["candle_time"]]
-                    chart = create_fib_chart(
-                        symbol,
-                        stock["company"] or "",
-                        visible_candles,
-                        float(stock["low"]),
-                        float(stock["high"]),
-                        signal,
-                    )
-                    caption = (
-                        f"🟢 NSE BUY SETUP · {symbol}\n"
-                        f"{stock['company'] or symbol}\n"
-                        f"Fibonacci sweep & reclaim: {signal['fib_ratio']:.3f}\n"
-                        f"Level: ₹{signal['fib_price']:.2f} | Close: ₹{signal['candle_close']:.2f}\n"
-                        f"15m candle: {signal['candle_time'].strftime('%H:%M')} IST\n"
-                        f"O ₹{signal['candle_open']:.2f} · H ₹{signal['candle_high']:.2f} · "
-                        f"L ₹{signal['candle_low']:.2f} · C ₹{signal['candle_close']:.2f}\n"
-                        f"Opening impulse: ₹{float(stock['low']):.2f} → ₹{float(stock['high']):.2f}\n"
-                        f"Date: {trade_date.isoformat()}\n"
-                        "Rule: candle pierced the level and closed back above it."
-                    )
-                    send_fib_alert_photo(chart, caption)
-                    finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "sent", "")
-                    stats["alerts_sent"] += 1
-                except Exception as exc:
-                    finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "failed", str(exc))
-                    stats["errors"].append(f"{symbol}: Telegram/chart failed: {exc}")
+                signals = detect_bullish_sweeps(candle, fib_levels)
+                for signal in signals:
+                    alert = {
+                        "trade_date": trade_date.isoformat(),
+                        "symbol": symbol,
+                        "company": stock["company"] or "",
+                        "candle_time": signal["candle_time"].isoformat(),
+                        "fib_ratio": signal["fib_ratio"],
+                        "fib_price": signal["fib_price"],
+                        "signal_price": signal["candle_close"],
+                        "candle_open": signal["candle_open"],
+                        "candle_high": signal["candle_high"],
+                        "candle_low": signal["candle_low"],
+                        "candle_close": signal["candle_close"],
+                        "volume": candle["volume"],
+                    }
+                    if not claim_fib_alert(alert):
+                        continue
+                    try:
+                        visible_candles = [item for item in candles if item["timestamp"] <= signal["candle_time"]]
+                        chart = create_fib_chart(
+                            symbol, stock["company"] or "", visible_candles,
+                            float(stock["low"]), float(stock["high"]), signal,
+                        )
+                        caption = (
+                            f"🟢 NSE BUY SETUP · {symbol}\n"
+                            f"{stock['company'] or symbol}\n"
+                            f"Fibonacci level swept & reclaimed: {signal['fib_ratio']:.3f}\n"
+                            f"Level: ₹{signal['fib_price']:.2f} | Candle close: ₹{signal['candle_close']:.2f}\n"
+                            f"15m candle: {signal['candle_time'].strftime('%H:%M')} IST\n"
+                            f"O ₹{signal['candle_open']:.2f} · H ₹{signal['candle_high']:.2f} · "
+                            f"L ₹{signal['candle_low']:.2f} · C ₹{signal['candle_close']:.2f}\n"
+                            f"Opening impulse: ₹{float(stock['low']):.2f} → ₹{float(stock['high']):.2f}\n"
+                            f"Volume: {int(candle['volume']):,} · Date: {trade_date.isoformat()}\n"
+                            "Rule: completed 15m candle wicked below this level and closed back above it."
+                        )
+                        send_fib_alert_photo(chart, caption)
+                        finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "sent", "")
+                        stats["alerts_sent"] += 1
+                    except Exception as exc:
+                        finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "failed", str(exc))
+                        stats["errors"].append(f"{symbol} {signal['fib_ratio']:.3f}: Telegram/chart failed: {exc}")
         except Exception as exc:
             logger.exception("Fibonacci monitor failed for %s", symbol)
             stats["errors"].append(f"{symbol}: {exc}")
