@@ -1,6 +1,6 @@
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -54,10 +54,15 @@ def init_db():
             )
         """)
 
-def save_scan(rows, scanned_count, source, status="success", message=""):
+def save_scan(rows, scanned_count, source, status="success", message="", trade_date=None):
     now_dt = datetime.now(IST)
     now = now_dt.isoformat(timespec="seconds")
-    today = now_dt.date().isoformat()
+    trade_date = trade_date or now_dt.date()
+    if isinstance(trade_date, datetime):
+        trade_date = trade_date.date()
+    if isinstance(trade_date, date):
+        trade_date = trade_date.isoformat()
+    trade_date = str(trade_date)
     with connection() as conn:
         for row in rows:
             conn.execute("""
@@ -67,7 +72,7 @@ def save_scan(rows, scanned_count, source, status="success", message=""):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(trade_date, symbol) DO NOTHING
             """, (
-                today, row["symbol"], row.get("company", ""), row["candle_time"],
+                trade_date, row["symbol"], row.get("company", ""), row["candle_time"],
                 row["open"], row["high"], row["low"], row["close"],
                 int(row.get("volume", 0)), row["gain_pct"], now, source
             ))
@@ -76,7 +81,7 @@ def save_scan(rows, scanned_count, source, status="success", message=""):
             (trade_date, started_at, finished_at, source, scanned_count,
              selected_count, status, message)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (today, now, now, source, int(scanned_count), len(rows), status, message))
+        """, (trade_date, now, now, source, int(scanned_count), len(rows), status, message))
 
 def get_watchlist(trade_date=None):
     trade_date = trade_date or datetime.now(IST).date().isoformat()
