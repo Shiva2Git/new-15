@@ -1,7 +1,10 @@
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
 
 DB_PATH = Path("data/market_watch.db")
 
@@ -52,8 +55,9 @@ def init_db():
         """)
 
 def save_scan(rows, scanned_count, source, status="success", message=""):
-    now = datetime.now().astimezone().isoformat(timespec="seconds")
-    today = date.today().isoformat()
+    now_dt = datetime.now(IST)
+    now = now_dt.isoformat(timespec="seconds")
+    today = now_dt.date().isoformat()
     with connection() as conn:
         for row in rows:
             conn.execute("""
@@ -75,7 +79,7 @@ def save_scan(rows, scanned_count, source, status="success", message=""):
         """, (today, now, now, source, int(scanned_count), len(rows), status, message))
 
 def get_watchlist(trade_date=None):
-    trade_date = trade_date or date.today().isoformat()
+    trade_date = trade_date or datetime.now(IST).date().isoformat()
     with connection() as conn:
         return conn.execute("""
             SELECT * FROM daily_watchlist
