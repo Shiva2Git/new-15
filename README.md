@@ -23,7 +23,7 @@ Windows activation: .venv\Scripts\activate
 
 ## Rules
 
-- Universe: Nifty 500.
+- Universe: Nifty 500 constituents filtered to NSE EQ series only.
 - Candle: first 15-minute candle, 09:15–09:30 IST.
 - Gain: ((close - open) / open) * 100 >= 3.5.
 - Price: candle close between ₹50 and ₹3,000 inclusive.
