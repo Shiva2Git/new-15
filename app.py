@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, init_db, save_scan
-from angelone_provider import angelone_configured, telegram_configured
+from constant import angelone_configured, telegram_configured
 from fib_monitor import monitor_fibonacci_watchlist
 from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
