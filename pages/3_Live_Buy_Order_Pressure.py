@@ -65,7 +65,8 @@ def live_panel():
                 "Near bids (₹)": ", ".join(f'{b["price"]:.2f} ({b["quantity"]:,})' for b in near),
                 "Near bid qty": sum(b["quantity"] for b in near),
                 "Near orders": sum(b["orders"] for b in near),
-                "At/above LTP qty": sum(b["quantity"] for b in above),
+                "Above LTP bid levels (₹)": ", ".join([f"{b['price']:.2f} ({b['quantity']:,})" for b in above]),
+                "Above LTP qty": sum(b["quantity"] for b in above),
                 "Depth updated": r.get("depth_updated_at", "—"),
             })
         frame = pd.DataFrame(view).sort_values("Near bid qty", ascending=False)
