@@ -7,6 +7,7 @@ import streamlit as st
 
 from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, init_db, save_scan
 from constant import angelone_configured, telegram_configured
+from telegram_alerts import send_telegram_test_message
 from fib_monitor import monitor_fibonacci_watchlist
 from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
@@ -48,6 +49,15 @@ with st.sidebar:
     st.caption("Opening scan: Yahoo Finance · 15-minute")
     st.caption("Angel One: configured" if angelone_configured() else "Angel One: credentials missing")
     st.caption("Telegram: configured" if telegram_configured() else "Telegram: credentials missing")
+    if st.button("📨 Send Telegram Test", use_container_width=True):
+        if not telegram_configured():
+            st.error("Telegram credentials are missing or invalid. Check Streamlit Secrets.")
+        else:
+            try:
+                send_telegram_test_message()
+                st.success("Telegram test message sent successfully.")
+            except Exception as exc:
+                st.error(f"Telegram test failed: {exc}")
 
 st.markdown("""
 <div class="hero">
