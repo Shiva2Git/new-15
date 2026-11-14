@@ -220,12 +220,15 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
         uirevision=f"{symbol}-{trade_date}",
         paper_bgcolor="#0b1220",
         plot_bgcolor="#0f172a",
-        hovermode="x unified",\n        hoverdistance=30,\n        spikedistance=-1,
+        hovermode="x unified",
+        hoverdistance=30,
+        spikedistance=-1,
         hoverlabel={"bgcolor": "#172338", "font": {"color": "#f8fafc", "size": 12}},
         legend={"orientation": "h", "y": 1.02, "x": 0.02, "font": {"size": 11}},
         xaxis_rangeslider_visible=False,
         bargap=0.12,
-        dragmode="pan",\n        modebar={"orientation": "v", "bgcolor": "rgba(15,23,42,0.75)", "color": "#cbd5e1", "activecolor": "#22c55e"},
+        dragmode="pan",
+        modebar={"orientation": "v", "bgcolor": "rgba(15,23,42,0.75)", "color": "#cbd5e1", "activecolor": "#22c55e"},
         font={"family": "Arial", "color": "#e2e8f0"},
     )
     figure.update_xaxes(
