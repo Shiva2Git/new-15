@@ -13,7 +13,7 @@ def _telegram_api(method):
 
 def _post_telegram(url, **kwargs):
     try:
-        response = requests.post(url, timeout=35, **kwargs)
+        response = requests.post(url, timeout=60, **kwargs)
         try:
             result = response.json()
         except ValueError:
@@ -34,7 +34,13 @@ def send_telegram_test_message():
         url,
         json={
             "chat_id": chat_id,
-            "text": "✅ <b>New-15 Telegram test successful</b>\nYour Telegram bot credentials and chat ID are working.",
+            "text": (
+                "🚀 <b>NEW-15 TELEGRAM CONNECTION</b>\n\n"
+                "✅ <b>Status:</b> Connected successfully\n"
+                "📊 <b>Scanner:</b> NSE Opening Momentum\n"
+                "🕯️ <b>Timeframe:</b> 15-minute candles\n"
+                "🎯 <b>Alerts:</b> Fibonacci 0.500 / 0.618 / 0.786"
+            ),
             "parse_mode": "HTML",
         },
     )
@@ -44,6 +50,10 @@ def send_fib_alert_photo(image_bytes, caption):
     url, chat_id = _telegram_api("sendPhoto")
     return _post_telegram(
         url,
-        data={"chat_id": chat_id, "caption": caption},
+        data={
+            "chat_id": chat_id,
+            "caption": caption[:1024],
+            "parse_mode": "HTML",
+        },
         files={"photo": ("nse_fib_sweep.png", image_bytes, "image/png")},
     )
