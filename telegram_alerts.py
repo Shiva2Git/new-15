@@ -5,13 +5,11 @@ from constant import get_telegram_credentials
 
 def _telegram_api(method):
     credentials = get_telegram_credentials(required=True)
-    return (
-        f"https://api.telegram.org/bot{credentials['bot_token']}/{method}",
-        credentials["chat_id"],
-    )
+    token = credentials["bot_token"]
+    return f"https://api.telegram.org/bot{token}/{method}", credentials["chat_id"], token
 
 
-def _post_telegram(url, **kwargs):
+def _post_telegram(url, token, **kwargs):
     try:
         response = requests.post(url, timeout=60, **kwargs)
         try:
@@ -20,6 +18,7 @@ def _post_telegram(url, **kwargs):
             result = {}
         if response.status_code >= 400 or result.get("ok") is not True:
             description = result.get("description") or f"Telegram HTTP error {response.status_code}."
+            description = str(description).replace(token, "[hidden]")
             raise RuntimeError(description)
         return result
     except requests.Timeout:
@@ -29,9 +28,10 @@ def _post_telegram(url, **kwargs):
 
 
 def send_telegram_test_message():
-    url, chat_id = _telegram_api("sendMessage")
+    url, chat_id, token = _telegram_api("sendMessage")
     return _post_telegram(
         url,
+        token,
         json={
             "chat_id": chat_id,
             "text": (
@@ -47,9 +47,10 @@ def send_telegram_test_message():
 
 
 def send_fib_alert_photo(image_bytes, caption):
-    url, chat_id = _telegram_api("sendPhoto")
+    url, chat_id, token = _telegram_api("sendPhoto")
     return _post_telegram(
         url,
+        token,
         data={
             "chat_id": chat_id,
             "caption": caption[:1024],
