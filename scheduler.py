@@ -1,11 +1,12 @@
 import logging
-from datetime import datetime
+from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from database import init_db, save_scan
+from fib_monitor import monitor_fibonacci_watchlist
 from scanner import scan_nifty500
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -18,10 +19,20 @@ def scheduled_scan():
     try:
         rows, scanned = scan_nifty500()
         save_scan(rows, scanned, "scheduler", message="Scheduled 9:31 AM IST scan completed.")
-        logger.info("Scheduled scan: %s scanned, %s selected", scanned, len(rows))
+        logger.info("Scheduled opening scan: %s scanned, %s selected", scanned, len(rows))
     except Exception as exc:
-        logger.exception("Scheduled scan failed")
+        logger.exception("Scheduled opening scan failed")
         save_scan([], 0, "scheduler", status="error", message=str(exc))
+
+def scheduled_fibonacci_monitor():
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(9, 46) <= now.time() <= time(15, 31)):
+        return
+    try:
+        result = monitor_fibonacci_watchlist(now.date())
+        logger.info("Fibonacci monitor completed: %s", result)
+    except Exception:
+        logger.exception("Scheduled Fibonacci monitor failed")
 
 def start_scheduler():
     global _scheduler
@@ -29,11 +40,34 @@ def start_scheduler():
         return _scheduler
     init_db()
     _scheduler = BackgroundScheduler(timezone=IST, daemon=True)
+
     _scheduler.add_job(
         scheduled_scan,
         CronTrigger(day_of_week="mon-fri", hour=9, minute=31, timezone=IST),
         id="nifty500_opening_momentum_scan", replace_existing=True,
         max_instances=1, coalesce=True, misfire_grace_time=300
+    )
+
+    common_options = {
+        "replace_existing": True,
+        "max_instances": 1,
+        "coalesce": True,
+        "misfire_grace_time": 300,
+    }
+    _scheduler.add_job(
+        scheduled_fibonacci_monitor,
+        CronTrigger(day_of_week="mon-fri", hour=9, minute=46, timezone=IST),
+        id="fib_monitor_first_after_open", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_fibonacci_monitor,
+        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="1,16,31,46", timezone=IST),
+        id="fib_monitor_regular_15m", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_fibonacci_monitor,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16,31", timezone=IST),
+        id="fib_monitor_market_close", **common_options
     )
     _scheduler.start()
     return _scheduler
