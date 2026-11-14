@@ -103,4 +103,3 @@ def get_15m_candles(symbol, symbol_token, trade_date, now=None):
         message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
         raise RuntimeError(f"Angel One candle request failed for {symbol}: {message}")
     return response.get("data") or []
-}
