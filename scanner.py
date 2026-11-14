@@ -36,9 +36,10 @@ def first_candle(data, ticker):
     if data is None or data.empty:
         return None
     if isinstance(data.columns, pd.MultiIndex):
-        if ticker not in data.columns.get_level_values(-1):
+        ticker_level = next((level for level in range(data.columns.nlevels) if ticker in data.columns.get_level_values(level)), None)
+        if ticker_level is None:
             return None
-        data = data.xs(ticker, axis=1, level=-1)
+        data = data.xs(ticker, axis=1, level=ticker_level)
     data = data.dropna(subset=["Open", "High", "Low", "Close"])
     if data.empty:
         return None
