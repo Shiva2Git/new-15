@@ -101,7 +101,9 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
         raise ValueError("Opening-candle high must be greater than its low.")
 
     frame = frame.copy().sort_values("timestamp").reset_index(drop=True)
-    frame["volume"] = pd.to_numeric(frame.get("volume", 0), errors="coerce").fillna(0)
+    if "volume" not in frame.columns:
+        frame["volume"] = 0
+    frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce").fillna(0)
     price_range = high - low
     padding = max(price_range * 0.12, (high + low) * 0.0008, 0.05)
     y_min = min(float(frame["low"].min()), low) - padding
