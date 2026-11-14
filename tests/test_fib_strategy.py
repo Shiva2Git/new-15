@@ -1,6 +1,21 @@
 import unittest
 
-from fib_strategy import calculate_fib_levels, detect_bullish_sweep, detect_bullish_sweeps
+import base64\n\nfrom constant import _decode_telegram_token\nfrom fib_strategy import calculate_fib_levels, detect_bullish_sweep, detect_bullish_sweeps
+
+class TelegramTokenDecodeTests(unittest.TestCase):
+    def test_decodes_base64_bot_token(self):
+        token = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi"
+        encoded = base64.b64encode(token.encode()).decode()
+        self.assertEqual(_decode_telegram_token(encoded, explicitly_base64=True), token)
+
+    def test_accepts_plaintext_token_for_legacy_kite_compatibility(self):
+        token = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi"
+        self.assertEqual(_decode_telegram_token(token), token)
+
+    def test_rejects_invalid_explicit_base64(self):
+        with self.assertRaises(RuntimeError):
+            _decode_telegram_token("not-a-valid-token", explicitly_base64=True)
+
 
 class FibonacciSweepTests(unittest.TestCase):
     def setUp(self):
