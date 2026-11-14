@@ -240,7 +240,7 @@ def claim_orderbook_alert(alert, cooldown_seconds=300):
                     return False
             except ValueError:
                 pass
-        conn.execute("INSERT INTO orderbook_alerts(symbol,ltp,near_bid_qty,near_bid_orders,above_bid_qty,details_json,status,error,created_at,updated_at) VALUES(?,?,?,?,?,?,'sending','',?,?)", (alert["symbol"], float(alert["ltp"]), int(alert["below_qty"]), int(alert["below_orders"]), int(alert["above_qty"]), json.dumps(alert.get("below_levels", [])), now, now))
+        conn.execute("INSERT INTO orderbook_alerts(symbol,ltp,near_bid_qty,near_bid_orders,above_bid_qty,details_json,status,error,created_at,updated_at) VALUES(?,?,?,?,?,?,'sending','',?,?)", (alert["symbol"], float(alert["ltp"]), int(alert["below_qty"]), int(alert["below_orders"]), int(alert["above_qty"]), json.dumps({"signal_type": alert.get("signal_type", ""), "below_levels": alert.get("below_levels", []), "above_levels": alert.get("above_levels", [])}), now, now))
         return True
 
 
