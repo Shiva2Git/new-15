@@ -31,6 +31,7 @@ class OrderBookMonitor:
         self.latest = {}
         self.token_symbols = {}
         self.subscribed_tokens = set()
+        self.session_date = None
         self._lock = threading.RLock()
 
     def subscribe_watchlist(self):
@@ -103,6 +104,11 @@ class OrderBookMonitor:
             if self.connected:
                 self.subscribe_watchlist()
             return
+        self._configure_websocket()
+        self.thread = threading.Thread(target=self._run, name="new15-orderbook-ws", daemon=True)
+        self.thread.start()
+
+    def _configure_websocket(self):
         credentials = get_angelone_websocket_credentials()
         self.ws = SmartWebSocketV2(
             auth_token=credentials["jwt_token"], api_key=credentials["api_key"],
@@ -114,8 +120,7 @@ class OrderBookMonitor:
         self.ws.on_data = self._on_data
         self.ws.on_error = self._on_error
         self.ws.on_close = self._on_close
-        self.thread = threading.Thread(target=self._run, name="new15-orderbook-ws", daemon=True)
-        self.thread.start()
+        self.session_date = datetime.now(IST).date()
 
     def _run(self):
         while True:
@@ -124,6 +129,8 @@ class OrderBookMonitor:
                 time.sleep(10)
                 continue
             try:
+                if self.session_date != now.date():
+                    self._configure_websocket()
                 self.ws.connect()
             except Exception as exc:
                 self.last_error = str(exc)
