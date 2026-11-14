@@ -1,6 +1,6 @@
 import logging
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -11,6 +11,7 @@ UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty500.csv"
 MIN_PRICE = 50.0
 MAX_PRICE = 3000.0
 MIN_GAIN_PCT = 3.5
+MAX_INTRADAY_LOOKBACK_DAYS = 60
 logger = logging.getLogger(__name__)
 
 def load_nifty500():
@@ -32,62 +33,99 @@ def load_nifty500():
     frame["company"] = frame[name_col].fillna("").astype(str) if name_col else ""
     return frame[["symbol", "ticker", "company"]].drop_duplicates("symbol").to_dict("records")
 
-def first_candle(data, ticker):
+def first_candle(data, ticker, target_date):
     if data is None or data.empty:
         return None
     if isinstance(data.columns, pd.MultiIndex):
-        ticker_level = next((level for level in range(data.columns.nlevels) if ticker in data.columns.get_level_values(level)), None)
+        ticker_level = next(
+            (level for level in range(data.columns.nlevels)
+             if ticker in data.columns.get_level_values(level)),
+            None
+        )
         if ticker_level is None:
             return None
         data = data.xs(ticker, axis=1, level=ticker_level)
-    data = data.dropna(subset=["Open", "High", "Low", "Close"])
+    required = ["Open", "High", "Low", "Close"]
+    if any(column not in data.columns for column in required):
+        return None
+    data = data.dropna(subset=required)
     if data.empty:
         return None
     index = pd.to_datetime(data.index)
     index = index.tz_localize(IST) if index.tz is None else index.tz_convert(IST)
     data = data.copy()
     data.index = index
-    today = datetime.now(IST).date()
-    data = data[data.index.date == today]
+    data = data[data.index.date == target_date]
     data = data[(data.index.time >= time(9, 15)) & (data.index.time < time(9, 30))]
     return (data.iloc[0], data.index[0]) if not data.empty else None
 
-def scan_nifty500(progress_callback=None):
-    if datetime.now(IST).time() < time(9, 31):
+def scan_nifty500(target_date=None, progress_callback=None):
+    now = datetime.now(IST)
+    target_date = target_date or now.date()
+    if isinstance(target_date, datetime):
+        target_date = target_date.date()
+    if not isinstance(target_date, date):
+        raise TypeError("target_date must be a datetime.date value")
+    if target_date > now.date():
+        raise RuntimeError("Future dates cannot be scanned.")
+    if target_date == now.date() and now.time() < time(9, 31):
         raise RuntimeError("The first 15-minute candle is not complete. Scan after 9:31 AM IST.")
+    oldest_allowed = now.date() - timedelta(days=MAX_INTRADAY_LOOKBACK_DAYS - 1)
+    if target_date < oldest_allowed:
+        raise RuntimeError(
+            f"Yahoo Finance 15-minute history is limited to about {MAX_INTRADAY_LOOKBACK_DAYS} days. "
+            f"Choose {oldest_allowed.isoformat()} or a later date, or view an older date already stored in SQLite."
+        )
+
     universe = load_nifty500()
-    tickers = [x["ticker"] for x in universe]
-    metadata = {x["ticker"]: x for x in universe}
+    tickers = [item["ticker"] for item in universe]
+    metadata = {item["ticker"]: item for item in universe}
     results = []
     scanned = 0
+    start_date = target_date.isoformat()
+    end_date = (target_date + timedelta(days=1)).isoformat()
+
     for offset in range(0, len(tickers), 40):
         batch = tickers[offset:offset + 40]
         try:
             prices = yf.download(
-                tickers=batch, period="2d", interval="15m", group_by="ticker",
-                auto_adjust=False, progress=False, threads=True, timeout=25
+                tickers=batch,
+                start=start_date,
+                end=end_date,
+                interval="15m",
+                group_by="ticker",
+                auto_adjust=False,
+                prepost=False,
+                progress=False,
+                threads=True,
+                timeout=25
             )
         except Exception:
-            logger.exception("Yahoo Finance batch download failed")
+            logger.exception("Yahoo Finance historical batch failed for %s", target_date)
             scanned += len(batch)
             if progress_callback:
                 progress_callback(scanned, len(tickers))
             continue
+
         for ticker in batch:
-            found = first_candle(prices, ticker)
+            found = first_candle(prices, ticker, target_date)
             scanned += 1
             if found:
                 candle, candle_time = found
                 try:
-                    op, close = float(candle["Open"]), float(candle["Close"])
+                    op = float(candle["Open"])
+                    close = float(candle["Close"])
                     gain = ((close - op) / op) * 100 if op > 0 else -999
                     if MIN_PRICE <= close <= MAX_PRICE and gain >= MIN_GAIN_PCT:
                         item = metadata[ticker]
                         results.append({
-                            "symbol": item["symbol"], "company": item["company"],
+                            "symbol": item["symbol"],
+                            "company": item["company"],
                             "candle_time": candle_time.isoformat(),
-                            "open": op, "high": float(candle["High"]),
-                            "low": float(candle["Low"]), "close": close,
+                            "open": op,
+                            "high": float(candle["High"]),
+                            "low": float(candle["Low"]),
+                            "close": close,
                             "volume": int(candle.get("Volume", 0) or 0),
                             "gain_pct": round(gain, 3)
                         })
@@ -95,5 +133,6 @@ def scan_nifty500(progress_callback=None):
                     logger.exception("Invalid candle: %s", ticker)
             if progress_callback and (scanned % 10 == 0 or scanned == len(tickers)):
                 progress_callback(scanned, len(tickers))
-    results.sort(key=lambda x: x["gain_pct"], reverse=True)
+
+    results.sort(key=lambda item: item["gain_pct"], reverse=True)
     return results, scanned
