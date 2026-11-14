@@ -7,6 +7,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from database import init_db, save_scan
 from fib_monitor import monitor_fibonacci_watchlist
+from orderbook_monitor import evaluate_orderbook_alerts
 from scanner import scan_nifty500
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -33,6 +34,18 @@ def scheduled_fibonacci_monitor():
         logger.info("Fibonacci monitor completed: %s", result)
     except Exception:
         logger.exception("Scheduled Fibonacci monitor failed")
+
+def scheduled_orderbook_monitor():
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(9, 20) <= now.time() <= time(15, 30)):
+        return
+    try:
+        result = evaluate_orderbook_alerts()
+        if result.get("checked") or result.get("alerts"):
+            logger.info("Live order-book scan: %s", result)
+    except Exception:
+        logger.exception("Scheduled live order-book scan failed")
+
 
 def start_scheduler():
     global _scheduler
@@ -68,6 +81,11 @@ def start_scheduler():
         scheduled_fibonacci_monitor,
         CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16,31", timezone=IST),
         id="fib_monitor_market_close", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_orderbook_monitor, "interval", seconds=5,
+        id="live_buy_order_pressure_5s", replace_existing=True,
+        max_instances=1, coalesce=True, misfire_grace_time=10,
     )
     _scheduler.start()
     return _scheduler
