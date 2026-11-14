@@ -13,30 +13,29 @@ def calculate_fib_levels(impulse_low, impulse_high):
         for ratio in FIB_LEVELS
     }
 
-def detect_bullish_sweep(candle, fib_levels):
+def detect_bullish_sweeps(candle, fib_levels):
     candle_low = float(candle["low"])
     candle_close = float(candle["close"])
     swept = [
-        (ratio, price)
+        (ratio, float(price))
         for ratio, price in fib_levels.items()
         if candle_low < float(price) and candle_close > float(price)
     ]
-    if not swept:
-        return None
-    ratio, price = max(swept, key=lambda item: item[0])
-    return {
-        "fib_ratio": ratio,
-        "fib_price": float(price),
-        "swept_levels": [
-            {"ratio": level_ratio, "price": float(level_price)}
-            for level_ratio, level_price in sorted(swept, key=lambda item: item[0])
-        ],
-        "candle_time": candle["timestamp"],
-        "candle_open": float(candle["open"]),
-        "candle_high": float(candle["high"]),
-        "candle_low": candle_low,
-        "candle_close": candle_close,
-    }
+    return [
+        {
+            "fib_ratio": ratio,
+            "fib_price": price,
+            "candle_time": candle["timestamp"],
+            "candle_open": float(candle["open"]),
+            "candle_high": float(candle["high"]),
+            "candle_low": candle_low,
+            "candle_close": candle_close,
+        }
+        for ratio, price in sorted(swept, key=lambda item: item[0])
+    ]
+def detect_bullish_sweep(candle, fib_levels):
+    signals = detect_bullish_sweeps(candle, fib_levels)
+    return signals[-1] if signals else None
 
 def normalize_candle_rows(raw_rows, timezone):
     normalized = []
