@@ -100,17 +100,26 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
     if high <= low:
         raise ValueError("Opening-candle high must be greater than its low.")
 
+    frame = frame.copy().sort_values("timestamp").reset_index(drop=True)
+    frame["volume"] = pd.to_numeric(frame.get("volume", 0), errors="coerce").fillna(0)
+    price_range = high - low
+    padding = max(price_range * 0.12, (high + low) * 0.0008, 0.05)
+    y_min = min(float(frame["low"].min()), low) - padding
+    y_max = max(float(frame["high"].max()), high) + padding
+
     figure = make_subplots(
         rows=2,
         cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.035,
-        row_heights=[0.76, 0.24],
+        vertical_spacing=0.045,
+        row_heights=[0.78, 0.22],
     )
-    colors = [
-        "#16a34a" if close >= open_price else "#ef4444"
+
+    volume_colors = [
+        "#16c784" if close >= open_price else "#ea3943"
         for open_price, close in zip(frame["open"], frame["close"])
     ]
+
     figure.add_trace(
         go.Candlestick(
             x=frame["timestamp"],
@@ -118,69 +127,140 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
             high=frame["high"],
             low=frame["low"],
             close=frame["close"],
-            name=symbol,
+            name="15m candles",
             increasing_line_color="#16c784",
             decreasing_line_color="#ea3943",
             increasing_fillcolor="#16c784",
             decreasing_fillcolor="#ea3943",
-            whiskerwidth=0.5,
+            whiskerwidth=0.7,
+            hovertemplate=(
+                "<b>%{x|%H:%M} IST</b><br>"
+                "Open: ₹%{open:.2f}<br>"
+                "High: ₹%{high:.2f}<br>"
+                "Low: ₹%{low:.2f}<br>"
+                "Close: ₹%{close:.2f}<extra></extra>"
+            ),
         ),
         row=1,
         col=1,
     )
+
     figure.add_trace(
         go.Bar(
             x=frame["timestamp"],
             y=frame["volume"],
-            marker_color=colors,
+            marker_color=volume_colors,
             name="Volume",
-            opacity=0.75,
+            opacity=0.82,
+            hovertemplate="<b>%{x|%H:%M} IST</b><br>Volume: %{y:,.0f}<extra></extra>",
         ),
         row=2,
         col=1,
     )
 
-    price_range = high - low
     for ratio in CHART_LEVELS:
         price = high - price_range * ratio
         watched = ratio in FIB_LEVELS
         color = LEVEL_COLORS[ratio]
+        label = f"{ratio:.3f}" if watched else f"{ratio:g}"
         figure.add_hline(
             y=price,
             line_color=color,
-            line_width=2 if watched else 1,
-            line_dash="solid" if watched else "dash",
-            opacity=0.95 if watched else 0.65,
+            line_width=2.2 if watched else 1,
+            line_dash="solid" if watched else "dot",
+            opacity=1 if watched else 0.55,
             row=1,
             col=1,
         )
         figure.add_annotation(
-            x=1.0,
+            x=0.855,
             xref="paper",
             y=price,
             yref="y",
-            text=f"{ratio:g} · ₹{price:.2f}",
+            text=f"<b>{label}</b><br>₹{price:.2f}" if watched else f"{label} · ₹{price:.2f}",
             showarrow=False,
             xanchor="left",
-            xshift=8,
-            font={"color": color, "size": 10},
-            bgcolor="rgba(11,17,32,0.72)",
+            align="left",
+            font={"color": color, "size": 11 if watched else 9},
+            bgcolor="rgba(11,17,32,0.92)",
+            bordercolor=color if watched else "rgba(148,163,184,0.25)",
+            borderwidth=1 if watched else 0,
+            borderpad=4,
             row=1,
             col=1,
         )
 
+    figure.add_hline(
+        y=high,
+        line_color="#94a3b8",
+        line_width=1,
+        line_dash="dash",
+        opacity=0.7,
+        row=1,
+        col=1,
+    )
+    figure.add_hline(
+        y=low,
+        line_color="#94a3b8",
+        line_width=1,
+        line_dash="dash",
+        opacity=0.7,
+        row=1,
+        col=1,
+    )
+
     figure.update_layout(
-        title=f"{symbol} · NSE 15-minute chart · {trade_date:%d %b %Y}",
+        title={
+            "text": f"<b>{symbol}</b>  ·  15-minute price action  ·  {trade_date:%d %b %Y}",
+            "x": 0.02,
+            "xanchor": "left",
+            "font": {"size": 17, "color": "#f8fafc"},
+        },
         template="plotly_dark",
-        height=650,
-        margin={"l": 45, "r": 95, "t": 55, "b": 35},
+        height=720,
+        autosize=True,
+        margin={"l": 68, "r": 24, "t": 72, "b": 48},
         paper_bgcolor="#0b1120",
         plot_bgcolor="#0b1120",
         hovermode="x unified",
-        legend={"orientation": "h", "y": 1.02, "x": 0},
+        hoverlabel={"bgcolor": "#172338", "font": {"color": "#f8fafc", "size": 12}},
+        legend={"orientation": "h", "y": 1.015, "x": 0.02, "font": {"size": 11}},
         xaxis_rangeslider_visible=False,
+        bargap=0.22,
+        dragmode="pan",
     )
-    figure.update_yaxes(title_text="Price (₹)", row=1, col=1, showgrid=True, gridcolor="#263449")
-    figure.update_yaxes(title_text="Volume", row=2, col=1, showgrid=True, gridcolor="#263449")
-    figure.update_xaxes(title_text="Time (IST)", row=2, col=1, showgrid=False)
+
+    figure.update_xaxes(domain=[0, 0.835], showgrid=False, rangeslider_visible=False)
+    figure.update_xaxes(
+        title_text="Time (IST)",
+        row=2,
+        col=1,
+        tickformat="%H:%M",
+        tickfont={"size": 11, "color": "#cbd5e1"},
+        showline=True,
+        linecolor="#475569",
+    )
+    figure.update_yaxes(
+        title_text="Price (₹)",
+        range=[y_min, y_max],
+        tickformat=",.2f",
+        tickfont={"size": 11, "color": "#e2e8f0"},
+        title_font={"size": 12},
+        showgrid=True,
+        gridcolor="rgba(100,116,139,0.22)",
+        zeroline=False,
+        row=1,
+        col=1,
+    )
+    figure.update_yaxes(
+        title_text="Volume",
+        tickformat="~s",
+        tickfont={"size": 10, "color": "#94a3b8"},
+        title_font={"size": 11},
+        showgrid=True,
+        gridcolor="rgba(100,116,139,0.16)",
+        zeroline=False,
+        row=2,
+        col=1,
+    )
     return figure
