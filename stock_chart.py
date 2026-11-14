@@ -175,7 +175,7 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
             col=1,
         )
         figure.add_annotation(
-            x=0.855,
+            x=0.835,
             xref="paper",
             y=price,
             yref="y",
@@ -183,7 +183,7 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
             showarrow=False,
             xanchor="left",
             align="left",
-            font={"color": color, "size": 11 if watched else 9},
+            font={"color": color, "size": 12 if watched else 10},
             bgcolor="rgba(11,17,32,0.92)",
             bordercolor=color if watched else "rgba(148,163,184,0.25)",
             borderwidth=1 if watched else 0,
@@ -214,14 +214,15 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
     figure.update_layout(
         title={
             "text": f"<b>{symbol}</b>  ·  15-minute price action  ·  {trade_date:%d %b %Y}",
-            "x": 0.02,
+            "x": 0.015,
             "xanchor": "left",
-            "font": {"size": 17, "color": "#f8fafc"},
+            "font": {"size": 21, "color": "#f8fafc"},
         },
         template="plotly_dark",
-        height=720,
+        height=820,
         autosize=True,
-        margin={"l": 68, "r": 24, "t": 72, "b": 48},
+        margin={"l": 24, "r": 24, "t": 78, "b": 54},
+        uirevision=f"{symbol}-{trade_date}",
         paper_bgcolor="#0b1120",
         plot_bgcolor="#0b1120",
         hovermode="x unified",
@@ -232,7 +233,17 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
         dragmode="pan",
     )
 
-    figure.update_xaxes(domain=[0, 0.835], showgrid=False, rangeslider_visible=False)
+    figure.update_xaxes(
+        domain=[0, 0.81],
+        showgrid=True,
+        gridcolor="rgba(148,163,184,0.08)",
+        rangeslider_visible=False,
+        showspikes=True,
+        spikemode="across",
+        spikesnap="cursor",
+        spikethickness=1,
+        spikecolor="#94a3b8",
+    )
     figure.update_xaxes(
         title_text="Time (IST)",
         row=2,
@@ -246,8 +257,12 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
         title_text="Price (₹)",
         range=[y_min, y_max],
         tickformat=",.2f",
-        tickfont={"size": 11, "color": "#e2e8f0"},
-        title_font={"size": 12},
+        tickfont={"size": 12, "color": "#e2e8f0"},
+        title_font={"size": 13},
+        side="right",
+        showspikes=True,
+        spikemode="across",
+        spikesnap="cursor",
         showgrid=True,
         gridcolor="rgba(100,116,139,0.22)",
         zeroline=False,
