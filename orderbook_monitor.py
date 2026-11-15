@@ -6,7 +6,12 @@ from datetime import datetime, time as clock_time
 from zoneinfo import ZoneInfo
 
 from SmartApi.smartWebSocketV2 import SmartWebSocketV2
-from angelone_provider import get_angelone_websocket_credentials, get_nse_eq_token_map
+_provider_path = __file__.replace("orderbook_monitor.py", "angelone_provider.py")
+_provider_spec = importlib.util.spec_from_file_location("new15_local_angelone_provider", _provider_path)
+_provider_module = importlib.util.module_from_spec(_provider_spec)
+_provider_spec.loader.exec_module(_provider_module)
+get_angelone_websocket_credentials = _provider_module.get_angelone_websocket_credentials
+get_nse_eq_token_map = _provider_module.get_nse_eq_token_map
 _db_spec = importlib.util.spec_from_file_location("new15_local_database", __file__.replace("orderbook_monitor.py", "database.py"))
 _db_module = importlib.util.module_from_spec(_db_spec)
 _db_spec.loader.exec_module(_db_module)
