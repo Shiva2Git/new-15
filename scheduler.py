@@ -9,6 +9,7 @@ from database import init_db, save_scan
 from fib_monitor import monitor_fibonacci_watchlist
 from orderbook_monitor import evaluate_orderbook_alerts
 from scanner import scan_nifty500
+from agent_coordinator import run_three_agents
 
 IST = ZoneInfo("Asia/Kolkata")
 _scheduler = None
@@ -83,6 +84,11 @@ def start_scheduler():
         scheduled_fibonacci_monitor,
         CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16,31", timezone=IST),
         id="fib_monitor_market_close", **common_options
+    )
+    _scheduler.add_job(
+        run_three_agents, "interval", seconds=60,
+        id="three_agent_stock_intelligence_60s", replace_existing=True,
+        max_instances=1, coalesce=True, misfire_grace_time=30,
     )
     _scheduler.add_job(
         scheduled_orderbook_monitor, "interval", seconds=5,
