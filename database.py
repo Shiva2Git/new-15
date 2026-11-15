@@ -78,6 +78,34 @@ def init_db():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_results (
+                symbol TEXT PRIMARY KEY,
+                trade_date TEXT NOT NULL,
+                company TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                news_json TEXT NOT NULL,
+                volume_json TEXT NOT NULL,
+                entry_json TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                confidence REAL NOT NULL DEFAULT 0
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_alerts (
+                alert_key TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                alert_type TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                candle_time TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_alerts_symbol_time ON agent_alerts(symbol, created_at)")
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -254,3 +282,75 @@ def finish_orderbook_alert(symbol, status, error=""):
 def get_orderbook_alerts(limit=50):
     with connection() as conn:
         return conn.execute("SELECT symbol,ltp,near_bid_qty,near_bid_orders,above_bid_qty,status,error,created_at FROM orderbook_alerts ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+
+def save_agent_result(result):
+    import json
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("""
+            INSERT INTO agent_results(symbol,trade_date,company,updated_at,news_json,volume_json,entry_json,decision,confidence)
+            VALUES(?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(symbol) DO UPDATE SET
+                trade_date=excluded.trade_date, company=excluded.company,
+                updated_at=excluded.updated_at, news_json=excluded.news_json,
+                volume_json=excluded.volume_json, entry_json=excluded.entry_json,
+                decision=excluded.decision, confidence=excluded.confidence
+        """, (
+            result["symbol"], result["trade_date"], result.get("company", ""), now,
+            json.dumps(result.get("news", {}), ensure_ascii=False),
+            json.dumps(result.get("volume", {}), ensure_ascii=False),
+            json.dumps(result.get("entry", {}), ensure_ascii=False),
+            result.get("decision", "WAIT"), float(result.get("confidence", 0))
+        ))
+
+def get_agent_results(trade_date=None):
+    import json
+    trade_date = trade_date or datetime.now(IST).date().isoformat()
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM agent_results WHERE trade_date=? ORDER BY confidence DESC, symbol", (str(trade_date),)).fetchall()
+    output = []
+    for row in rows:
+        item = dict(row)
+        for key in ("news_json", "volume_json", "entry_json"):
+            try:
+                item[key.replace("_json", "")] = json.loads(item.pop(key) or "{}")
+            except (TypeError, ValueError):
+                item[key.replace("_json", "")] = {}
+        output.append(item)
+    return output
+
+def claim_agent_alert(alert):
+    import json
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute("""
+            INSERT OR IGNORE INTO agent_alerts
+            (alert_key,symbol,alert_type,timeframe,candle_time,payload_json,status,error,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,'sending','',?,?)
+        """, (
+            alert["alert_key"], alert["symbol"], alert["alert_type"],
+            alert.get("timeframe", "5m"), alert["candle_time"],
+            json.dumps(alert.get("payload", {}), ensure_ascii=False), now, now
+        ))
+        return cur.rowcount == 1
+
+def finish_agent_alert(alert_key, status, error=""):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("UPDATE agent_alerts SET status=?,error=?,updated_at=? WHERE alert_key=?",
+                     (status, str(error)[:1000], now, alert_key))
+
+def get_agent_alerts(limit=100):
+    import json
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM agent_alerts ORDER BY created_at DESC LIMIT ?", (int(limit),)).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["payload"] = json.loads(item.pop("payload_json") or "{}")
+        except (TypeError, ValueError):
+            item["payload"] = {}
+        result.append(item)
+    return result
