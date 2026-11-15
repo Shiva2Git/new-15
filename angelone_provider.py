@@ -116,3 +116,39 @@ def get_angelone_websocket_credentials():
     if not jwt_token or not feed_token:
         raise RuntimeError("Angel One login did not return both JWT and feed token required for WebSocket.")
     return {"jwt_token": str(jwt_token).removeprefix("Bearer "), "feed_token": str(feed_token), "api_key": credentials["api_key"], "client_code": credentials["client_code"]}
+
+
+def get_historical_candles(symbol, symbol_token, interval, from_date, to_date):
+    client = get_angelone_client()
+    _wait_for_historical_slot()
+    response = client.getCandleData({
+        "exchange": "NSE",
+        "symboltoken": str(symbol_token),
+        "interval": str(interval),
+        "fromdate": str(from_date),
+        "todate": str(to_date),
+    })
+    if not response or response.get("status") is not True:
+        message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
+        raise RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {message}")
+    return response.get("data") or []
+
+def get_5m_candles(symbol, symbol_token, now=None):
+    now = now or datetime.now(IST)
+    day = now.astimezone(IST).date()
+    return get_historical_candles(
+        symbol, symbol_token, "FIVE_MINUTE",
+        f"{day.isoformat()} 09:15",
+        now.astimezone(IST).strftime("%Y-%m-%d %H:%M")
+    )
+
+def get_daily_candles(symbol, symbol_token, now=None, lookback_days=45):
+    from datetime import timedelta
+    now = now or datetime.now(IST)
+    end = now.astimezone(IST)
+    start = end.date() - timedelta(days=int(lookback_days))
+    return get_historical_candles(
+        symbol, symbol_token, "ONE_DAY",
+        f"{start.isoformat()} 09:15",
+        end.strftime("%Y-%m-%d %H:%M")
+    )
