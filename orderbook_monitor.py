@@ -1,3 +1,4 @@
+import importlib.util
 import logging
 import threading
 import time
@@ -6,8 +7,13 @@ from zoneinfo import ZoneInfo
 
 from SmartApi.smartWebSocketV2 import SmartWebSocketV2
 from angelone_provider import get_angelone_websocket_credentials, get_nse_eq_token_map
-from database import (get_watchlist, save_orderbook_snapshot,
-                      claim_orderbook_alert, finish_orderbook_alert)
+_db_spec = importlib.util.spec_from_file_location("new15_local_database", __file__.replace("orderbook_monitor.py", "database.py"))
+_db_module = importlib.util.module_from_spec(_db_spec)
+_db_spec.loader.exec_module(_db_module)
+get_watchlist = _db_module.get_watchlist
+save_orderbook_snapshot = _db_module.save_orderbook_snapshot
+claim_orderbook_alert = _db_module.claim_orderbook_alert
+finish_orderbook_alert = _db_module.finish_orderbook_alert
 from telegram_alerts import send_orderbook_alert
 
 IST = ZoneInfo("Asia/Kolkata")
