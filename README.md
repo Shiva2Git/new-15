@@ -1,34 +1,35 @@
 # NSE Opening Momentum Scanner
 
-Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, and intraday Fibonacci sweep/reclaim alerts.
+Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, intraday Fibonacci sweep/reclaim alerts, live order-book pressure and three-agent stock intelligence.
 
-## Opening scan
+## Existing opening scan
 
 - Weekday automatic scan at 09:31 AM Asia/Kolkata.
-- Stock universe loaded locally from repository nifty500.csv; only SERIES = EQ rows are included.
+- Stock universe loaded locally from nifty500.csv; only SERIES = EQ rows are included.
 - Uses the first 15-minute candle (09:15–09:30 IST).
-- Filters: gain >= 3.5% and candle close between ₹50 and ₹3,000.
-- The existing opening scan currently uses Yahoo Finance 15-minute candles.
-- Stores qualifying opening candles in SQLite by trading date and symbol.
+- Filters: gain >= 3.5% and candle close between ₹150 and ₹3,000.
+- Uses Yahoo Finance 15-minute candles and stores qualifying opening candles in SQLite by trading date and symbol.
 
-## Fibonacci monitor
+## Three-agent intelligence
 
-- Starts at 09:46 AM IST, after the 09:30–09:45 candle has time to complete.
-- Checks only stocks already saved in today's opening watchlist.
-- Scheduled at 09:46, then every 15 minutes (10:01, 10:16, ...) through 15:31 IST.
-- Uses Angel One SmartAPI historical FIFTEEN_MINUTE candles for those shortlisted symbols.
-- Applies a conservative 0.42-second gap between historical requests (about 2.38 requests/second, below the published 3 requests/second historical limit).
-- Fibonacci is anchored to the opening qualifying candle: 0 at its high, 1 at its low.
-- Support levels: 0.500, 0.618 and 0.786.
-- Buy setup rule: a completed 15-minute candle's low must pierce below a level and its close must reclaim above that level.
-- If a candle sweeps multiple levels, the deepest reclaimed level is used for the alert.
-- Sends a Telegram photo with OHLC, the Fibonacci levels and the marked sweep candle.
-- Saves alert status in SQLite and prevents duplicate sends for the same symbol/date/candle/level.
-- Failed deliveries can be retried by later scheduled checks while the candle data remains available.
+The new **Three-Agent Intelligence** page consumes only symbols already saved by the opening scanner. It does not change scanner filters or add stocks.
+
+1. **Agent 1 — News intelligence:** reads recent Google News RSS headlines, caches them for 15 minutes and labels keyword sentiment positive, neutral, negative or unknown. Headlines include source links and publication timestamps. This is a lightweight classifier, not verified fundamental research.
+2. **Agent 2 — Volume and order flow:** reads Angel One five-minute volume, compares the latest bar with the prior 20 completed bars, calculates 5/10/20-session daily returns, and displays existing Angel One DEPTH WebSocket near-LTP bid/ask pressure when available. Daily history is cached for 30 minutes. Displayed depth is not proof of executed or institutional buying.
+3. **Agent 3 — Entry intelligence:** uses completed five-minute candles. An early setup requires a sweep below the prior 12-bar liquidity low with reclaim, bullish displacement body at least 1.2 times the median of the prior eight candle bodies, and a bullish three-candle FVG. A confirmed entry requires a later FVG retest and bullish close above the FVG midpoint. A close below setup invalidation marks it invalidated. Telegram/dashboard include FVG, reference price, invalidation and a 2R reference target.
+
+The coordinator runs every 60 seconds during NSE market hours. Telegram sends early setup and confirmed entry alerts separately. SQLite alert keys prevent duplicate sends for the same stock, signal state and candle. The research score is heuristic, not backtested or calibrated; it is not a probability or guaranteed win rate.
+
+## Existing features retained
+
+- Fibonacci sweep/reclaim monitor on the opening candle's 0.500, 0.618 and 0.786 levels, using completed 15-minute Angel One candles.
+- Live buy-order pressure page using Angel One DEPTH + LTP WebSocket, subscribing to today's opening watchlist.
+- Existing Telegram credential decoding and alert-only workflow.
+- Date-based watchlist history and SQLite storage.
 
 ## Streamlit secrets
 
-Add this to .streamlit/secrets.toml for local running, or the Streamlit app's Secrets settings when hosted. Do not commit real secrets.
+Add credentials in Streamlit Secrets; never commit real credentials.
 
     TELEGRAM_BOT_TOKEN = "YOUR_BASE64_ENCODED_TELEGRAM_BOT_TOKEN"
     TELEGRAM_CHAT_ID = "YOUR_TELEGRAM_CHAT_ID"
@@ -39,53 +40,13 @@ Add this to .streamlit/secrets.toml for local running, or the Streamlit app's Se
     pin = "YOUR_PIN"
     totp_secret = "YOUR_TOTP_SECRET"
 
-For compatibility with the nested format, this is also supported:
-
-    [telegram]
-    bot_token_base64 = "YOUR_BASE64_ENCODED_TELEGRAM_BOT_TOKEN"
-    chat_id = "YOUR_TELEGRAM_CHAT_ID"
-
-The Telegram token reader follows the same flat root-level secret names used by the Kite repository. It accepts a Base64-encoded token in TELEGRAM_BOT_TOKEN, automatically decodes it, and also supports a plaintext token for older deployments. Do not add the Base64 value as an Angel One key or paste it into source code.
-
-Angel One environment variables:
-ANGELONE_API_KEY, ANGELONE_CLIENT_CODE, ANGELONE_PIN, ANGELONE_TOTP_SECRET.
-Telegram environment variables:
-TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, or TELEGRAM_BOT_TOKEN_BASE64.
-
 ## Run locally
 
-    python -m venv .venv
-    source .venv/bin/activate
     pip install -r requirements.txt
     streamlit run app.py
 
-On Windows, activate with .venv\Scripts\activate.
+## Reliability and limitations
 
-## Date-based research
+APScheduler, the WebSocket and agent loop run inside the Streamlit Python process. Hosted app sleep/restarts can interrupt monitoring. For dependable unattended monitoring use a persistent worker. Angel One API throttling/session expiry, data delays, network failure and provider availability can cause missed updates. Google News RSS coverage can be incomplete. News sentiment is a keyword heuristic; technical rules and confidence score require historical validation before live reliance.
 
-The date picker fetches the opening candle for a chosen date and stores the selected watchlist under that date. Yahoo Finance 15-minute history is limited to approximately the latest 60 days; older saved watchlists can still be read from SQLite.
-
-## Deployment and reliability notes
-
-APScheduler runs inside the Streamlit Python process. The scheduler only runs while that process is alive. Hosted Streamlit services can sleep, restart or scale down idle apps, so unattended scans and Telegram alerts are not guaranteed on an idle/sleeping instance. Use an always-on worker or external scheduler for dependable production monitoring.
-
-The opening-universe scan is still Yahoo Finance based; the follow-up Fibonacci monitor uses Angel One historical candles. The selected-stock dashboard chart uses Angel One when configured and Yahoo Finance as a view-only fallback. The monitor makes one historical request per selected stock at a controlled rate, so total run time grows with watchlist size. API throttling, network delays, broker maintenance, incomplete candle publication or credential/session expiry can still cause a missed check. Review the dashboard's Telegram alert status and errors.
-
-This app is an alert-only research tool. It does not place trades. A Fibonacci sweep/reclaim is a technical setup, not a guarantee of continuation or a recommendation to buy.
-
-## Live buy-order pressure scanner
-
-- Dedicated page: **Live Buy-Order Pressure**.
-- Uses Angel One SmartAPI WebSocket V2 for NSE cash market (exchange type 1).
-- Subscribes to DEPTH mode 4 for 20 aggregated bid/ask levels and LTP mode 1 for latest traded price. DEPTH packets do not carry LTP, so both streams are combined by symbol/token.
-- Starts automatically from the in-process APScheduler at 09:30 AM IST on weekdays and evaluates snapshots every 5 seconds until 3:30 PM.
-- Automatically reuses today's existing opening-momentum scan results from SQLite: first 09:15–09:30 15-minute candle gain >=3.5%, EQ series, price ₹150–₹3,000. No separate order-book watchlist is needed. The scanner saves results at 09:31; the 5-second job subscribes to those symbols as soon as they appear.
-- Recalculates the ₹0.30 below-LTP window from the latest received LTP every five-second evaluation. Visible bid levels above LTP are tracked separately.
-- Default Telegram alert conditions: at least 5,000 aggregate bid shares across at least two levels within ₹0.30 below LTP, OR at least 1,000 aggregate bid shares across one or more levels above LTP. Per-stock alert cooldown: 5 minutes.
-- Stores five-second order-book snapshots and alert history in SQLite; old snapshots are pruned daily.
-- Angel One DEPTH mode permits at most 50 NSE cash tokens per WebSocket subscription. The scanner refuses to silently truncate larger selections.
-- SmartAPI WebSocket prices are supplied in paise and converted to rupees before comparisons.
-- Market depth is aggregated displayed liquidity. It does not reveal each investor's complete order queue or confirm execution; orders can be modified or cancelled. Alerts are research signals, not trade instructions.
-- WebSocket and APScheduler run inside the Streamlit process. Keep the app process awake for unattended operation; Streamlit Cloud sleep/restarts can interrupt monitoring. For dependable production use, run a persistent worker.
-
-The scanner is alert-only and never places orders.
+**Alert-only:** this app does not connect to a trading execution endpoint and never places orders. Every signal requires manual review and risk control.
