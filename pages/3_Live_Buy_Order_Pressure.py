@@ -4,7 +4,15 @@ from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 from constant import angelone_configured, telegram_configured
-from database import get_watchlist, get_orderbook_alerts
+import importlib.util
+from pathlib import Path
+
+_db_path = Path(__file__).resolve().parents[1] / "database.py"
+_db_spec = importlib.util.spec_from_file_location("new15_local_database", _db_path)
+_db_module = importlib.util.module_from_spec(_db_spec)
+_db_spec.loader.exec_module(_db_module)
+get_watchlist = _db_module.get_watchlist
+get_orderbook_alerts = _db_module.get_orderbook_alerts
 from orderbook_monitor import start_orderbook_websocket, get_orderbook_status
 
 IST = ZoneInfo("Asia/Kolkata")
