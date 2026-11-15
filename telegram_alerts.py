@@ -96,20 +96,20 @@ def send_agent_alert(alert):
     volume = payload.get("volume", {})
     entry = payload.get("entry", {})
     headlines = news.get("headlines", [])[:2]
-    headline_text = "\\n".join("• " + html.escape(str(x.get("title", ""))) for x in headlines) or "• No recent headline found"
+    headline_text = "\n".join("• " + html.escape(str(x.get("title", ""))) for x in headlines) or "• No recent headline found"
     message = (
-        f"{title}\\n\\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code>\\n"
-        f"🏷️ <b>Alert:</b> <code>{kind}</code>\\n"
-        f"💰 <b>Reference price:</b> <code>₹{float(entry.get('reference_price') or 0):.2f}</code>\\n"
-        f"🧩 <b>FVG zone:</b> <code>₹{float(entry.get('fvg_low') or 0):.2f} – ₹{float(entry.get('fvg_high') or 0):.2f}</code>\\n"
-        f"🛑 <b>Invalidation:</b> <code>₹{float(entry.get('stop_loss') or 0):.2f}</code>\\n"
-        f"🎯 <b>2R reference target:</b> <code>₹{float(entry.get('target_2r') or 0):.2f}</code>\\n\\n"
-        f"📦 <b>5m relative volume:</b> <code>{float(volume.get('relative_volume') or 0):.2f}x</code>\\n"
-        f"📊 <b>5D / 10D / 20D:</b> <code>{float(volume.get('return_5d') or 0):.2f}% / {float(volume.get('return_10d') or 0):.2f}% / {float(volume.get('return_20d') or 0):.2f}%</code>\\n"
-        f"📰 <b>News sentiment:</b> <code>{html.escape(str(news.get('sentiment', 'UNKNOWN')))}</code>\\n"
-        f"<b>Recent headlines:</b>\\n{headline_text}\\n\\n"
-        f"🕒 <code>{html.escape(str(alert.get('candle_time', '')))}</code>\\n"
+        f"{title}\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code>\n"
+        f"🏷️ <b>Alert:</b> <code>{kind}</code>\n"
+        f"💰 <b>Reference price:</b> <code>₹{float(entry.get('reference_price') or 0):.2f}</code>\n"
+        f"🧩 <b>FVG zone:</b> <code>₹{float(entry.get('fvg_low') or 0):.2f} – ₹{float(entry.get('fvg_high') or 0):.2f}</code>\n"
+        f"🛑 <b>Invalidation:</b> <code>₹{float(entry.get('stop_loss') or 0):.2f}</code>\n"
+        f"🎯 <b>2R reference target:</b> <code>₹{float(entry.get('target_2r') or 0):.2f}</code>\n\n"
+        f"📦 <b>5m relative volume:</b> <code>{float(volume.get('relative_volume') or 0):.2f}x</code>\n"
+        f"📊 <b>5D / 10D / 20D:</b> <code>{float(volume.get('return_5d') or 0):.2f}% / {float(volume.get('return_10d') or 0):.2f}% / {float(volume.get('return_20d') or 0):.2f}%</code>\n"
+        f"📰 <b>News sentiment:</b> <code>{html.escape(str(news.get('sentiment', 'UNKNOWN')))}</code>\n"
+        f"<b>Recent headlines:</b>\n{headline_text}\n\n"
+        f"🕒 <code>{html.escape(str(alert.get('candle_time', '')))}</code>\n"
         "⚠️ Research alert only. Confirm live price, liquidity and risk manually; no order is placed."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
