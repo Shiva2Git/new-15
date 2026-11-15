@@ -79,7 +79,7 @@ This app is an alert-only research tool. It does not place trades. A Fibonacci s
 - Uses Angel One SmartAPI WebSocket V2 for NSE cash market (exchange type 1).
 - Subscribes to DEPTH mode 4 for 20 aggregated bid/ask levels and LTP mode 1 for latest traded price. DEPTH packets do not carry LTP, so both streams are combined by symbol/token.
 - Starts automatically from the in-process APScheduler at 09:30 AM IST on weekdays and evaluates snapshots every 5 seconds until 3:30 PM.
-- Automatically reuses today's existing opening-momentum scan results from SQLite: first 09:15–09:30 15-minute candle gain >=3.5%, EQ series, price ₹50–₹3,000. No separate order-book watchlist is needed. The scanner saves results at 09:31; the 5-second job subscribes to those symbols as soon as they appear.
+- Automatically reuses today's existing opening-momentum scan results from SQLite: first 09:15–09:30 15-minute candle gain >=3.5%, EQ series, price ₹150–₹3,000. No separate order-book watchlist is needed. The scanner saves results at 09:31; the 5-second job subscribes to those symbols as soon as they appear.
 - Recalculates the ₹0.30 below-LTP window from the latest received LTP every five-second evaluation. Visible bid levels above LTP are tracked separately.
 - Default Telegram alert conditions: at least 5,000 aggregate bid shares across at least two levels within ₹0.30 below LTP, OR at least 1,000 aggregate bid shares across one or more levels above LTP. Per-stock alert cooldown: 5 minutes.
 - Stores five-second order-book snapshots and alert history in SQLite; old snapshots are pruned daily.
