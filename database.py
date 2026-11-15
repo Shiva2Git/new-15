@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
 
-DB_PATH = Path("data/market_watch.db")
+DB_PATH = Path(__file__).resolve().parent / "data" / "market_watch.db"
 
 @contextmanager
 def connection():
@@ -121,6 +121,7 @@ def save_scan(rows, scanned_count, source, status="success", message="", trade_d
         """, (trade_date, now, now, source, int(scanned_count), len(rows), status, message))
 
 def get_watchlist(trade_date=None):
+    init_db()
     trade_date = trade_date or datetime.now(IST).date().isoformat()
     with connection() as conn:
         return conn.execute("""
