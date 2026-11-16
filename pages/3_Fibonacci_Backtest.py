@@ -37,13 +37,26 @@ st.info(
 st.markdown("### 📥 Historical data")
 st.caption("Download six months of 15-minute candles once. The backtest will reuse the local SQLite archive and won't depend on Yahoo Finance's 60-day intraday limit.")
 stock_pool = sorted(set(get_all_watchlist_symbols()) | set(get_historical_15m_symbols()))
-selected_symbols = st.multiselect(
+selected_from_list = st.multiselect(
     "Stocks to download / backtest",
     options=stock_pool,
     default=stock_pool,
     key="fib_backtest_symbols",
-    help="Choose the stocks whose 15-minute candles should be downloaded and tested.",
+    help="Choose stocks already present in your watchlist or local archive.",
 )
+manual_symbols = st.text_input(
+    "Or enter NSE symbols (comma-separated)",
+    placeholder="RELIANCE,TCS,HDFCBANK,SBIN",
+    help="Use NSE trading symbols without .NS. This also works when your local database is empty.",
+)
+manual_list = [
+    item.strip().upper().replace(".NS", "")
+    for item in manual_symbols.split(",")
+    if item.strip()
+]
+selected_symbols = sorted(set(selected_from_list) | set(manual_list))
+if selected_symbols:
+    st.caption(f"Selected: {len(selected_symbols)} stock(s) · {', '.join(selected_symbols[:12])}")
 download_col, info_col = st.columns([1, 2])
 with download_col:
     download_history = st.button(
@@ -63,87 +76,6 @@ st.caption(
     f"{history_stats.get('symbols', 0)} symbols · "
     f"{history_stats.get('first_date') or '—'} to {history_stats.get('last_date') or '—'}"
 )
-
-saved_dates = set(get_available_dates())
-archive_dates = set(get_historical_15m_dates())
-all_backtest_dates = sorted(saved_dates | archive_dates)
-if not all_backtest_dates:
-    st.warning(
-        "No saved watchlists or historical candles found. First fetch a watchlist "
-        "from the dashboard, then download six months of 15-minute candles here."
-    )
-    st.stop()
-
-available_dates = [date.fromisoformat(value) for value in all_backtest_dates]
-minimum_saved = min(available_dates)
-maximum_saved = max(available_dates)
-
-with st.container(border=True):
-    st.subheader("Backtest settings")
-    c1, c2 = st.columns(2)
-    with c1:
-        date_range = st.date_input(
-            "Backtest date range",
-            value=(max(minimum_saved, maximum_saved - timedelta(days=6)), maximum_saved),
-            min_value=minimum_saved,
-            max_value=maximum_saved,
-            help="Dates are available from saved opening watchlists or downloaded 15-minute candle history.",
-        )
-    with c2:
-        growth_target = st.number_input(
-            "Growth target after recovery (%)",
-            min_value=0.1,
-            max_value=20.0,
-            value=1.0,
-            step=0.1,
-            help="A target hit is measured from the recovery confirmation candle close.",
-        )
-    max_recovery_bars = st.number_input(
-        "Maximum wait for recovery (15-minute candles)",
-        min_value=1,
-        max_value=24,
-        value=8,
-        step=1,
-        help="Recovery must happen within this many completed candles after the sweep. 8 candles = 2 hours.",
-    )
-
-    if not isinstance(date_range, (tuple, list)) or len(date_range) != 2:
-        st.warning("Select both a start date and an end date.")
-        st.stop()
-
-    start_date, end_date = date_range
-    if start_date > end_date:
-        st.error("Start date must be on or before end date.")
-        st.stop()
-
-    eligible_dates = [d for d in available_dates if start_date <= d <= end_date]
-    st.caption(
-        f"Trading dates in range: {len(eligible_dates)} · "
-        f"Selected stocks are tested using saved watchlist opening candles or archived 09:15 candles."
-    )
-
-    provider_label = "SQLite archive → Angel One SmartAPI" if angelone_configured() else "SQLite archive only (Angel One not configured)"
-    st.caption(f"Historical data source: {provider_label}")
-    run = st.button("▶ Run Fibonacci Backtest", type="primary", use_container_width=True, disabled=not eligible_dates or not selected_symbols)
-
-def fetch_candles(symbol, trade_day, token=None):
-    cached = get_historical_15m_candles(symbol, trade_day)
-    if cached:
-        return cached
-    if angelone_configured():
-        if not token:
-            raise RuntimeError("Angel One NSE instrument token is missing.")
-        end_time = datetime.combine(trade_day, time(15, 31), tzinfo=IST)
-        raw = get_15m_candles(symbol, token, trade_day, end_time)
-        rows = normalize_candle_rows(raw, IST)
-        if rows:
-            save_historical_15m_candles(symbol, rows)
-        return rows
-    raise RuntimeError(
-        "No saved 15-minute candles for this date. Connect Angel One and use "
-        "'Download last 6 months data' before running this backtest."
-    )
-
 
 if download_history:
     if not angelone_configured():
@@ -212,6 +144,91 @@ if download_history:
                 for item in download_errors[:100]:
                     st.write("• " + item)
         st.rerun()
+
+
+saved_dates = set(get_available_dates())
+archive_dates = set(get_historical_15m_dates())
+all_backtest_dates = sorted(saved_dates | archive_dates)
+available_dates = [date.fromisoformat(value) for value in all_backtest_dates]
+if available_dates:
+    minimum_saved = min(available_dates)
+    maximum_saved = max(available_dates)
+
+if available_dates:
+        with st.container(border=True):
+        st.subheader("Backtest settings")
+        c1, c2 = st.columns(2)
+        with c1:
+            date_range = st.date_input(
+                "Backtest date range",
+                value=(max(minimum_saved, maximum_saved - timedelta(days=6)), maximum_saved),
+                min_value=minimum_saved,
+                max_value=maximum_saved,
+                help="Dates are available from saved opening watchlists or downloaded 15-minute candle history.",
+            )
+        with c2:
+            growth_target = st.number_input(
+                "Growth target after recovery (%)",
+                min_value=0.1,
+                max_value=20.0,
+                value=1.0,
+                step=0.1,
+                help="A target hit is measured from the recovery confirmation candle close.",
+            )
+        max_recovery_bars = st.number_input(
+            "Maximum wait for recovery (15-minute candles)",
+            min_value=1,
+            max_value=24,
+            value=8,
+            step=1,
+            help="Recovery must happen within this many completed candles after the sweep. 8 candles = 2 hours.",
+        )
+
+        if not isinstance(date_range, (tuple, list)) or len(date_range) != 2:
+            st.warning("Select both a start date and an end date.")
+            st.stop()
+
+        start_date, end_date = date_range
+        if start_date > end_date:
+            st.error("Start date must be on or before end date.")
+            st.stop()
+
+        eligible_dates = [d for d in available_dates if start_date <= d <= end_date]
+        st.caption(
+            f"Trading dates in range: {len(eligible_dates)} · "
+            f"Selected stocks are tested using saved watchlist opening candles or archived 09:15 candles."
+        )
+
+        provider_label = "SQLite archive → Angel One SmartAPI" if angelone_configured() else "SQLite archive only (Angel One not configured)"
+        st.caption(f"Historical data source: {provider_label}")
+        run = st.button("▶ Run Fibonacci Backtest", type="primary", use_container_width=True, disabled=not eligible_dates or not selected_symbols)
+
+else:
+    st.info("No saved dates yet. Download historical candles above; available backtest dates will appear here after the download.")
+    run = False
+    eligible_dates = []
+    growth_target = 1.0
+    max_recovery_bars = 8
+
+def fetch_candles(symbol, trade_day, token=None):
+    cached = get_historical_15m_candles(symbol, trade_day)
+    if cached:
+        return cached
+    if angelone_configured():
+        if not token:
+            raise RuntimeError("Angel One NSE instrument token is missing.")
+        end_time = datetime.combine(trade_day, time(15, 31), tzinfo=IST)
+        raw = get_15m_candles(symbol, token, trade_day, end_time)
+        rows = normalize_candle_rows(raw, IST)
+        if rows:
+            save_historical_15m_candles(symbol, rows)
+        return rows
+    raise RuntimeError(
+        "No saved 15-minute candles for this date. Connect Angel One and use "
+        "'Download last 6 months data' before running this backtest."
+    )
+
+
 
 if run:
     if not selected_symbols:
