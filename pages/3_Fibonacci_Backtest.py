@@ -33,6 +33,37 @@ st.info(
     "candles after that signal on the same trading day."
 )
 
+
+st.markdown("### 📥 Historical data")
+st.caption("Download six months of 15-minute candles once. The backtest will reuse the local SQLite archive and won't depend on Yahoo Finance's 60-day intraday limit.")
+stock_pool = sorted(set(get_all_watchlist_symbols()) | set(get_historical_15m_symbols()))
+selected_symbols = st.multiselect(
+    "Stocks to download / backtest",
+    options=stock_pool,
+    default=stock_pool,
+    key="fib_backtest_symbols",
+    help="Choose the stocks whose 15-minute candles should be downloaded and tested.",
+)
+download_col, info_col = st.columns([1, 2])
+with download_col:
+    download_history = st.button(
+        "⬇️ Download last 6 months data",
+        type="primary",
+        use_container_width=True,
+        disabled=not selected_symbols or not angelone_configured(),
+    )
+with info_col:
+    if not angelone_configured():
+        st.caption("Connect Angel One SmartAPI in Streamlit Secrets to enable the six-month download.")
+    else:
+        st.caption("Source: Angel One SmartAPI · Saved locally in SQLite.")
+history_stats = get_historical_15m_stats()
+st.caption(
+    f"Local archive: {history_stats.get('candles', 0):,} candles · "
+    f"{history_stats.get('symbols', 0)} symbols · "
+    f"{history_stats.get('first_date') or '—'} to {history_stats.get('last_date') or '—'}"
+)
+
 saved_dates = set(get_available_dates())
 archive_dates = set(get_historical_15m_dates())
 all_backtest_dates = sorted(saved_dates | archive_dates)
@@ -90,31 +121,6 @@ with st.container(border=True):
         f"Trading dates in range: {len(eligible_dates)} · "
         f"Selected stocks are tested using saved watchlist opening candles or archived 09:15 candles."
     )
-
-    stock_pool = sorted(
-        set(get_all_watchlist_symbols())
-        | set(get_historical_15m_symbols())
-    )
-    selected_symbols = st.multiselect(
-        "Stocks to test",
-        options=stock_pool,
-        default=stock_pool,
-        help="Leave all selected to test every stock saved in the chosen date range.",
-    )
-
-    st.markdown("#### 📥 Build your six-month historical candle database")
-    st.caption("Downloads 15-minute candles for selected stocks from Angel One and stores them in SQLite. Once downloaded, backtests reuse local data instead of requesting old Yahoo Finance candles.")
-    download_col, info_col = st.columns([1, 2])
-    with download_col:
-        download_history = st.button(
-            "⬇️ Download last 6 months data",
-            use_container_width=True,
-            disabled=not selected_symbols or not angelone_configured(),
-        )
-    with info_col:
-        st.caption("Angel One SmartAPI is required for this six-month intraday download. Yahoo Finance's 60-day limit is not used for this archive.")
-    history_stats = get_historical_15m_stats()
-    st.caption(f"SQLite archive: {history_stats.get('candles', 0):,} candles · {history_stats.get('symbols', 0)} symbols · {history_stats.get('first_date') or '—'} to {history_stats.get('last_date') or '—'}")
 
     provider_label = "SQLite archive → Angel One SmartAPI" if angelone_configured() else "SQLite archive only (Angel One not configured)"
     st.caption(f"Historical data source: {provider_label}")
