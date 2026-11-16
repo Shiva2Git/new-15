@@ -575,6 +575,76 @@ if results is not None:
             margin={"l": 20, "r": 20, "t": 55, "b": 25},
         )
         st.plotly_chart(chart, use_container_width=True)
+
+        st.markdown("#### 📈 Backtest analytics dashboard")
+        analytics_left, analytics_right = st.columns(2)
+        with analytics_left:
+            outcome_frame = (
+                frame.groupby("Outcome", as_index=False)
+                .size()
+                .rename(columns={"size": "Setups"})
+                .sort_values("Setups", ascending=False)
+            )
+            outcome_chart = px.pie(
+                outcome_frame, names="Outcome", values="Setups",
+                hole=0.58, title="Setup outcome distribution",
+            )
+            outcome_chart.update_layout(
+                template="plotly_dark", paper_bgcolor="#0b1120",
+                plot_bgcolor="#0f172a", height=360,
+                margin={"l": 10, "r": 10, "t": 55, "b": 10},
+                legend={"orientation": "h", "y": -0.12},
+            )
+            with analytics_left:
+                st.plotly_chart(outcome_chart, use_container_width=True)
+        with analytics_right:
+            daily = (
+                recovered.groupby("Date", as_index=False)
+                .agg(
+                    Average_Return=("End Return (%)", "mean"),
+                    Average_Max_Gain=("Max Gain After Recovery (%)", "mean"),
+                    Setups=("Symbol", "count"),
+                )
+                .sort_values("Date")
+            )
+            daily_chart = px.line(
+                daily, x="Date", y=["Average_Return", "Average_Max_Gain"],
+                markers=True, title="Daily average return and maximum gain after recovery",
+                labels={"value": "Return (%)", "variable": "Metric", "Date": "Trading date"},
+            )
+            daily_chart.update_layout(
+                template="plotly_dark", paper_bgcolor="#0b1120",
+                plot_bgcolor="#0f172a", height=360,
+                margin={"l": 10, "r": 10, "t": 55, "b": 35},
+                legend={"orientation": "h", "y": 1.12},
+            )
+            with analytics_right:
+                st.plotly_chart(daily_chart, use_container_width=True)
+
+        level_gain = (
+            recovered.groupby("Fib Level", as_index=False)
+            .agg(
+                Average_Max_Gain=("Max Gain After Recovery (%)", "mean"),
+                Average_End_Return=("End Return (%)", "mean"),
+                Target_Hits=("Growth Target Hit", "sum"),
+                Setups=("Symbol", "count"),
+            )
+        )
+        level_gain["Target Hit Rate (%)"] = level_gain["Target_Hits"] / level_gain["Setups"] * 100
+        level_chart = px.bar(
+            level_gain, x="Fib Level",
+            y=["Average_Max_Gain", "Average_End_Return"],
+            barmode="group", title="Return profile by Fibonacci level",
+            labels={"value": "Return (%)", "variable": "Metric"},
+        )
+        level_chart.update_layout(
+            template="plotly_dark", paper_bgcolor="#0b1120",
+            plot_bgcolor="#0f172a", height=380,
+            margin={"l": 10, "r": 10, "t": 55, "b": 25},
+            legend={"orientation": "h", "y": 1.12},
+        )
+        st.plotly_chart(level_chart, use_container_width=True)
+
         st.markdown("#### 📊 Selected setup chart")
         chart_options = frame.sort_values(["Date", "Symbol", "Sweep Time"]).reset_index(drop=True)
         chart_labels = [
@@ -588,6 +658,11 @@ if results is not None:
             key="fib_backtest_chart_selection",
         )
         chart_row = chart_options.iloc[int(selected_chart_index)]
+        detail_cols = st.columns(4)
+        detail_cols[0].metric("Selected stock", str(chart_row["Symbol"]))
+        detail_cols[1].metric("Fib level", str(chart_row["Fib Level"]))
+        detail_cols[2].metric("Sweep time", str(chart_row["Sweep Time"]))
+        detail_cols[3].metric("Recovery", str(chart_row["Recovery Time"]) if chart_row.get("Recovery Time") else "Not recovered")
         chart_day = date.fromisoformat(str(chart_row["Date"]))
         chart_stock = next(
             (item for item in get_watchlist(chart_day.isoformat()) if item["symbol"] == chart_row["Symbol"]),
