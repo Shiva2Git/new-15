@@ -54,15 +54,22 @@ def fetch_selected_stock_candles(symbol, trade_date):
     if not isinstance(trade_date, date):
         raise TypeError("trade_date must be a date")
 
+    angelone_error = None
     if angelone_configured():
-        token_map = get_nse_eq_token_map([symbol])
-        token = token_map.get(symbol.upper())
-        if not token:
-            raise RuntimeError(f"Angel One NSE EQ instrument token not found for {symbol}")
-        request_end = datetime.combine(trade_date, time(15, 31), tzinfo=IST)
-        raw = get_15m_candles(symbol, token, trade_date, request_end)
-        candles = normalize_candle_rows(raw, IST)
-        return _to_frame(candles), "Angel One SmartAPI"
+        try:
+            token_map = get_nse_eq_token_map([symbol])
+            token = token_map.get(symbol.upper())
+            if not token:
+                raise RuntimeError(f"Angel One NSE EQ instrument token not found for {symbol}")
+            request_end = datetime.combine(trade_date, time(15, 31), tzinfo=IST)
+            raw = get_15m_candles(symbol, token, trade_date, request_end)
+            candles = normalize_candle_rows(raw, IST)
+            frame = _to_frame(candles)
+            if not frame.empty:
+                return frame, "Angel One SmartAPI"
+            angelone_error = "Angel One returned no completed candles."
+        except Exception as exc:
+            angelone_error = str(exc)
 
     start = trade_date.isoformat()
     end = (trade_date + timedelta(days=1)).isoformat()
@@ -78,6 +85,11 @@ def fetch_selected_stock_candles(symbol, trade_date):
         timeout=25,
     )
     if data is None or data.empty:
+        if angelone_error:
+            raise RuntimeError(
+                f"Angel One chart request failed: {angelone_error}. "
+                "Yahoo Finance fallback also returned no candles."
+            )
         return pd.DataFrame(), "Yahoo Finance (fallback)"
     if isinstance(data.columns, pd.MultiIndex):
         data.columns = data.columns.get_level_values(0)
@@ -94,7 +106,11 @@ def fetch_selected_stock_candles(symbol, trade_date):
             "close": float(candle["Close"]),
             "volume": int(candle.get("Volume", 0) or 0),
         })
-    return _to_frame(rows), "Yahoo Finance (fallback; verify timestamps)"
+    frame = _to_frame(rows)
+    source = "Yahoo Finance fallback after Angel One rate limit" if angelone_error else "Yahoo Finance (fallback; verify timestamps)"
+    if frame.empty and angelone_error:
+        raise RuntimeError(f"Angel One chart request failed: {angelone_error}. Yahoo Finance fallback returned no valid candles.")
+    return frame, source
 
 
 def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
