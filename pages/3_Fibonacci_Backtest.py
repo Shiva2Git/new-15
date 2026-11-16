@@ -63,7 +63,6 @@ with download_col:
         "⬇️ Download last 6 months data",
         type="primary",
         use_container_width=True,
-        disabled=not selected_symbols or not angelone_configured(),
     )
 with info_col:
     if not angelone_configured():
