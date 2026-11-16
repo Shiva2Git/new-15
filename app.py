@@ -170,7 +170,7 @@ if selected_rows:
     f3.metric("0.786",f"₹{fib_levels[0.786]:.2f}")
 
     st.markdown(f"#### {selected_symbol} · 15-minute candlestick chart")
-    @st.cache_data(ttl=60, show_spinner=False)
+    @st.cache_data(ttl=300, show_spinner=False)
     def load_selected_chart(symbol, trade_date_text):
         return fetch_selected_stock_candles(symbol, date.fromisoformat(trade_date_text))
 
