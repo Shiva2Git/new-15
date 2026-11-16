@@ -437,3 +437,28 @@ def get_historical_15m_stats():
             FROM historical_15m_candles
         """).fetchone()
     return dict(row) if row else {"candles": 0, "symbols": 0, "first_date": None, "last_date": None}
+
+
+def get_historical_15m_dates():
+    with connection() as conn:
+        rows = conn.execute("""
+            SELECT DISTINCT substr(candle_time,1,10) AS trade_date
+            FROM historical_15m_candles ORDER BY trade_date
+        """).fetchall()
+    return [row["trade_date"] for row in rows]
+
+
+def get_historical_15m_symbols():
+    with connection() as conn:
+        rows = conn.execute("""
+            SELECT DISTINCT symbol FROM historical_15m_candles ORDER BY symbol
+        """).fetchall()
+    return [row["symbol"] for row in rows]
+
+
+def get_all_watchlist_symbols():
+    with connection() as conn:
+        rows = conn.execute("""
+            SELECT DISTINCT symbol FROM daily_watchlist ORDER BY symbol
+        """).fetchall()
+    return [row["symbol"] for row in rows]
