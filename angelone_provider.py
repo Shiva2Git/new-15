@@ -14,7 +14,11 @@ from constant import angelone_configured, get_angelone_credentials
 IST = ZoneInfo("Asia/Kolkata")
 MASTER_URL = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
 MASTER_CACHE = Path("data/angelone_instruments.json")
-REQUEST_GAP_SECONDS = 0.42
+REQUEST_GAP_SECONDS = 1.05
+HISTORICAL_RETRIES = 2
+_five_minute_cache = {}
+_fifteen_minute_cache = {}
+_historical_cache_lock = threading.Lock()
 
 _client = None
 _client_date = None
@@ -90,21 +94,61 @@ def _wait_for_historical_slot():
         _last_historical_call = time.monotonic()
 
 
+def _is_rate_limit_error(exc):
+    message = str(exc).lower()
+    return any(term in message for term in (
+        "access denied", "exceeding access rate", "rate limit",
+        "too many requests", "http 429", "http 403", "access rate"
+    ))
+
+
+def _get_candle_data_with_retry(client, params, symbol, interval):
+    last_error = None
+    for attempt in range(HISTORICAL_RETRIES + 1):
+        try:
+            _wait_for_historical_slot()
+            response = client.getCandleData(params)
+            if not response or response.get("status") is not True:
+                message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
+                error = RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {message}")
+                if _is_rate_limit_error(error) and attempt < HISTORICAL_RETRIES:
+                    time.sleep(2 ** (attempt + 1))
+                    last_error = error
+                    continue
+                raise error
+            return response.get("data") or []
+        except Exception as exc:
+            last_error = exc
+            if not _is_rate_limit_error(exc) or attempt >= HISTORICAL_RETRIES:
+                break
+            time.sleep(2 ** (attempt + 1))
+    if _is_rate_limit_error(last_error or RuntimeError("rate limit")):
+        raise RuntimeError(
+            f"Angel One temporarily rate-limited the {interval} chart request for {symbol}. "
+            "The app will reuse cached candles where available. Wait briefly and try again."
+        ) from last_error
+    raise RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {last_error}") from last_error
+
+
 def get_15m_candles(symbol, symbol_token, trade_date, now=None):
-    client = get_angelone_client()
     now = now or datetime.now(IST)
-    _wait_for_historical_slot()
-    response = client.getCandleData({
+    cache_key = (str(symbol).upper(), str(symbol_token), trade_date.isoformat())
+    now_ts = time.monotonic()
+    with _historical_cache_lock:
+        cached = _fifteen_minute_cache.get(cache_key)
+        if cached and now_ts - cached["at"] < 300:
+            return cached["data"]
+    client = get_angelone_client()
+    data = _get_candle_data_with_retry(client, {
         "exchange": "NSE",
         "symboltoken": str(symbol_token),
         "interval": "FIFTEEN_MINUTE",
         "fromdate": f"{trade_date.isoformat()} 09:15",
         "todate": now.astimezone(IST).strftime("%Y-%m-%d %H:%M"),
-    })
-    if not response or response.get("status") is not True:
-        message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
-        raise RuntimeError(f"Angel One candle request failed for {symbol}: {message}")
-    return response.get("data") or []
+    }, symbol, "FIFTEEN_MINUTE")
+    with _historical_cache_lock:
+        _fifteen_minute_cache[cache_key] = {"at": time.monotonic(), "data": data}
+    return data
 
 
 def get_angelone_websocket_credentials():
@@ -120,27 +164,38 @@ def get_angelone_websocket_credentials():
 
 def get_historical_candles(symbol, symbol_token, interval, from_date, to_date):
     client = get_angelone_client()
-    _wait_for_historical_slot()
-    response = client.getCandleData({
+    return _get_candle_data_with_retry(client, {
         "exchange": "NSE",
         "symboltoken": str(symbol_token),
         "interval": str(interval),
         "fromdate": str(from_date),
         "todate": str(to_date),
-    })
-    if not response or response.get("status") is not True:
-        message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
-        raise RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {message}")
-    return response.get("data") or []
+    }, symbol, str(interval))
+
 
 def get_5m_candles(symbol, symbol_token, now=None):
     now = now or datetime.now(IST)
-    day = now.astimezone(IST).date()
-    return get_historical_candles(
+    local_now = now.astimezone(IST)
+    day = local_now.date()
+    bucket_minute = (local_now.minute // 5) * 5
+    bucket = local_now.replace(minute=bucket_minute, second=0, microsecond=0).isoformat()
+    cache_key = (str(symbol).upper(), str(symbol_token), day.isoformat(), bucket)
+    now_ts = time.monotonic()
+    with _historical_cache_lock:
+        cached = _five_minute_cache.get(cache_key)
+        if cached:
+            return cached["data"]
+    rows = get_historical_candles(
         symbol, symbol_token, "FIVE_MINUTE",
         f"{day.isoformat()} 09:15",
-        now.astimezone(IST).strftime("%Y-%m-%d %H:%M")
+        local_now.strftime("%Y-%m-%d %H:%M")
     )
+    with _historical_cache_lock:
+        _five_minute_cache[cache_key] = {"at": now_ts, "data": rows}
+        if len(_five_minute_cache) > 3000:
+            for old_key in list(_five_minute_cache)[:1000]:
+                _five_minute_cache.pop(old_key, None)
+    return rows
 
 def get_daily_candles(symbol, symbol_token, now=None, lookback_days=45):
     from datetime import timedelta
