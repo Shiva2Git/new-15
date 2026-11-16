@@ -87,8 +87,8 @@ with st.container(border=True):
 
     eligible_dates = [d for d in available_dates if start_date <= d <= end_date]
     st.caption(
-        f"Saved trading dates in range: {len(eligible_dates)} · "
-        f"Watchlist stocks across those dates will be tested."
+        f"Trading dates in range: {len(eligible_dates)} · "
+        f"Selected stocks are tested using saved watchlist opening candles or archived 09:15 candles."
     )
 
     stock_pool = sorted(
