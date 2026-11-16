@@ -122,6 +122,22 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_historical_15m_symbol_time ON historical_15m_candles(symbol, candle_time)")
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS historical_download_jobs (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                symbols_json TEXT NOT NULL,
+                next_symbol_index INTEGER NOT NULL DEFAULT 0,
+                start_date TEXT NOT NULL,
+                end_date TEXT NOT NULL,
+                total_saved INTEGER NOT NULL DEFAULT 0,
+                completed_chunks INTEGER NOT NULL DEFAULT 0,
+                failed_chunks INTEGER NOT NULL DEFAULT 0,
+                errors_json TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'running',
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -468,3 +484,56 @@ def get_all_watchlist_symbols():
             SELECT DISTINCT symbol FROM daily_watchlist ORDER BY symbol
         """).fetchall()
     return [row["symbol"] for row in rows]
+
+
+
+def get_historical_download_job():
+    import json
+    init_db()
+    with connection() as conn:
+        row = conn.execute("SELECT * FROM historical_download_jobs WHERE id=1").fetchone()
+    if not row:
+        return None
+    item = dict(row)
+    try:
+        item["symbols"] = json.loads(item.pop("symbols_json") or "[]")
+        item["errors"] = json.loads(item.pop("errors_json") or "[]")
+    except (TypeError, ValueError):
+        item["symbols"] = []
+        item["errors"] = []
+    return item
+
+
+def start_historical_download_job(symbols, start_date, end_date):
+    import json
+    init_db()
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    clean = list(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
+    with connection() as conn:
+        conn.execute("""
+            INSERT INTO historical_download_jobs
+            (id, symbols_json, next_symbol_index, start_date, end_date, total_saved,
+             completed_chunks, failed_chunks, errors_json, status, updated_at)
+            VALUES (1, ?, 0, ?, ?, 0, 0, 0, '[]', 'running', ?)
+            ON CONFLICT(id) DO UPDATE SET
+                symbols_json=excluded.symbols_json, next_symbol_index=0,
+                start_date=excluded.start_date, end_date=excluded.end_date,
+                total_saved=0, completed_chunks=0, failed_chunks=0,
+                errors_json='[]', status='running', updated_at=excluded.updated_at
+        """, (json.dumps(clean), str(start_date), str(end_date), now))
+
+
+def update_historical_download_job(next_symbol_index, total_saved, completed_chunks,
+                                   failed_chunks, errors, status="running"):
+    import json
+    init_db()
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("""
+            UPDATE historical_download_jobs
+            SET next_symbol_index=?, total_saved=?, completed_chunks=?,
+                failed_chunks=?, errors_json=?, status=?, updated_at=?
+            WHERE id=1
+        """, (int(next_symbol_index), int(total_saved), int(completed_chunks),
+              int(failed_chunks), json.dumps(errors, ensure_ascii=False),
+              str(status), now))
