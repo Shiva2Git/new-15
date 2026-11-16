@@ -578,48 +578,46 @@ if results is not None:
 
         st.markdown("#### 📈 Backtest analytics dashboard")
         analytics_left, analytics_right = st.columns(2)
+        outcome_frame = (
+            frame.groupby("Outcome", as_index=False)
+            .size()
+            .rename(columns={"size": "Setups"})
+            .sort_values("Setups", ascending=False)
+        )
+        outcome_chart = px.pie(
+            outcome_frame, names="Outcome", values="Setups",
+            hole=0.58, title="Setup outcome distribution",
+        )
+        outcome_chart.update_layout(
+            template="plotly_dark", paper_bgcolor="#0b1120",
+            plot_bgcolor="#0f172a", height=360,
+            margin={"l": 10, "r": 10, "t": 55, "b": 10},
+            legend={"orientation": "h", "y": -0.12},
+        )
+        daily = (
+            recovered.groupby("Date", as_index=False)
+            .agg(
+                Average_Return=("End Return (%)", "mean"),
+                Average_Max_Gain=("Max Gain After Recovery (%)", "mean"),
+                Setups=("Symbol", "count"),
+            )
+            .sort_values("Date")
+        )
+        daily_chart = px.line(
+            daily, x="Date", y=["Average_Return", "Average_Max_Gain"],
+            markers=True, title="Daily average return and maximum gain after recovery",
+            labels={"value": "Return (%)", "variable": "Metric", "Date": "Trading date"},
+        )
+        daily_chart.update_layout(
+            template="plotly_dark", paper_bgcolor="#0b1120",
+            plot_bgcolor="#0f172a", height=360,
+            margin={"l": 10, "r": 10, "t": 55, "b": 35},
+            legend={"orientation": "h", "y": 1.12},
+        )
         with analytics_left:
-            outcome_frame = (
-                frame.groupby("Outcome", as_index=False)
-                .size()
-                .rename(columns={"size": "Setups"})
-                .sort_values("Setups", ascending=False)
-            )
-            outcome_chart = px.pie(
-                outcome_frame, names="Outcome", values="Setups",
-                hole=0.58, title="Setup outcome distribution",
-            )
-            outcome_chart.update_layout(
-                template="plotly_dark", paper_bgcolor="#0b1120",
-                plot_bgcolor="#0f172a", height=360,
-                margin={"l": 10, "r": 10, "t": 55, "b": 10},
-                legend={"orientation": "h", "y": -0.12},
-            )
-            with analytics_left:
-                st.plotly_chart(outcome_chart, use_container_width=True)
+            st.plotly_chart(outcome_chart, use_container_width=True)
         with analytics_right:
-            daily = (
-                recovered.groupby("Date", as_index=False)
-                .agg(
-                    Average_Return=("End Return (%)", "mean"),
-                    Average_Max_Gain=("Max Gain After Recovery (%)", "mean"),
-                    Setups=("Symbol", "count"),
-                )
-                .sort_values("Date")
-            )
-            daily_chart = px.line(
-                daily, x="Date", y=["Average_Return", "Average_Max_Gain"],
-                markers=True, title="Daily average return and maximum gain after recovery",
-                labels={"value": "Return (%)", "variable": "Metric", "Date": "Trading date"},
-            )
-            daily_chart.update_layout(
-                template="plotly_dark", paper_bgcolor="#0b1120",
-                plot_bgcolor="#0f172a", height=360,
-                margin={"l": 10, "r": 10, "t": 55, "b": 35},
-                legend={"orientation": "h", "y": 1.12},
-            )
-            with analytics_right:
-                st.plotly_chart(daily_chart, use_container_width=True)
+            st.plotly_chart(daily_chart, use_container_width=True)
 
         level_gain = (
             recovered.groupby("Fib Level", as_index=False)
