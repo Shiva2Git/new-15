@@ -11,6 +11,7 @@ from constant import angelone_configured
 from database import (
     get_available_dates, get_watchlist, save_historical_15m_candles,
     get_historical_15m_candles, get_historical_15m_stats,
+    get_historical_15m_dates, get_historical_15m_symbols, get_all_watchlist_symbols,
 )
 from fib_strategy import FIB_LEVELS, detect_bullish_sweeps, normalize_candle_rows
 from stock_chart import build_stock_chart
@@ -32,15 +33,17 @@ st.info(
     "candles after that signal on the same trading day."
 )
 
-saved_dates = sorted(get_available_dates())
-if not saved_dates:
+saved_dates = set(get_available_dates())
+archive_dates = set(get_historical_15m_dates())
+all_backtest_dates = sorted(saved_dates | archive_dates)
+if not all_backtest_dates:
     st.warning(
-        "No saved opening watchlists found yet. First run the main dashboard's "
-        "Fetch Selected Date scan. Backtest uses those saved qualifying stocks."
+        "No saved watchlists or historical candles found. First fetch a watchlist "
+        "from the dashboard, then download six months of 15-minute candles here."
     )
     st.stop()
 
-available_dates = [date.fromisoformat(value) for value in saved_dates]
+available_dates = [date.fromisoformat(value) for value in all_backtest_dates]
 minimum_saved = min(available_dates)
 maximum_saved = max(available_dates)
 
@@ -53,7 +56,7 @@ with st.container(border=True):
             value=(max(minimum_saved, maximum_saved - timedelta(days=6)), maximum_saved),
             min_value=minimum_saved,
             max_value=maximum_saved,
-            help="Only dates with a saved opening watchlist can be tested.",
+            help="Dates are available from saved opening watchlists or downloaded 15-minute candle history.",
         )
     with c2:
         growth_target = st.number_input(
@@ -88,11 +91,10 @@ with st.container(border=True):
         f"Watchlist stocks across those dates will be tested."
     )
 
-    stock_pool = sorted({
-        row["symbol"]
-        for day in eligible_dates
-        for row in get_watchlist(day.isoformat())
-    })
+    stock_pool = sorted(
+        set(get_all_watchlist_symbols())
+        | set(get_historical_15m_symbols())
+    )
     selected_symbols = st.multiselect(
         "Stocks to test",
         options=stock_pool,
@@ -211,9 +213,28 @@ if run:
     else:
         work = []
         for day in eligible_dates:
-            for row in get_watchlist(day.isoformat()):
-                if row["symbol"] in selected_symbols:
-                    work.append((day, row))
+            saved_rows = {
+                row["symbol"]: row
+                for row in get_watchlist(day.isoformat())
+                if row["symbol"] in selected_symbols
+            }
+            for symbol in selected_symbols:
+                stock = saved_rows.get(symbol)
+                if stock is None:
+                    candles_for_day = get_historical_15m_candles(symbol, day)
+                    opening = next(
+                        (item for item in candles_for_day if item["timestamp"].time() == time(9, 15)),
+                        None,
+                    )
+                    if opening is None:
+                        continue
+                    stock = {
+                        "symbol": symbol,
+                        "company": symbol,
+                        "high": float(opening["high"]),
+                        "low": float(opening["low"]),
+                    }
+                work.append((day, stock))
 
         token_map = {}
         errors = []
