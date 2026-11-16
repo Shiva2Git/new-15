@@ -499,6 +499,16 @@ if results is not None:
             None,
         )
         chart_candles = get_historical_15m_candles(chart_row["Symbol"], chart_day)
+        if chart_candles and chart_stock is None:
+            opening_chart_candle = next(
+                (item for item in chart_candles if item["timestamp"].time() == time(9, 15)),
+                None,
+            )
+            if opening_chart_candle:
+                chart_stock = {
+                    "low": float(opening_chart_candle["low"]),
+                    "high": float(opening_chart_candle["high"]),
+                }
         if chart_candles and chart_stock:
             chart_frame = pd.DataFrame(chart_candles)
             sweep_stamp = pd.Timestamp(chart_day.isoformat() + " " + str(chart_row["Sweep Time"])).tz_localize(IST)
