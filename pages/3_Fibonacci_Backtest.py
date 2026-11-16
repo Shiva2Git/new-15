@@ -119,8 +119,8 @@ if resume_download and job:
         try:
             token_map = get_nse_eq_token_map(batch_symbols)
         except Exception as exc:
-            st.error(f"Could not load Angel One instrument master: {exc}")
-            token_map = {}
+            st.error(f"Could not load Angel One instrument master: {exc}. No stock progress was advanced; click Resume next batch to retry.")
+            st.stop()
 
         processed_symbols = 0
         for symbol in batch_symbols:
