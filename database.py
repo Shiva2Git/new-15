@@ -373,6 +373,7 @@ def get_agent_alerts(limit=100):
 
 
 def save_historical_15m_candles(symbol, rows, source="Angel One SmartAPI"):
+    init_db()
     symbol = str(symbol).strip().upper()
     now = datetime.now(IST).isoformat(timespec="seconds")
     saved = 0
@@ -404,6 +405,7 @@ def save_historical_15m_candles(symbol, rows, source="Angel One SmartAPI"):
 
 
 def get_historical_15m_candles(symbol, trade_date=None):
+    init_db()
     symbol = str(symbol).strip().upper()
     with connection() as conn:
         if trade_date is None:
@@ -429,6 +431,7 @@ def get_historical_15m_candles(symbol, trade_date=None):
 
 
 def get_historical_15m_stats():
+    init_db()
     with connection() as conn:
         row = conn.execute("""
             SELECT COUNT(*) AS candles, COUNT(DISTINCT symbol) AS symbols,
@@ -440,6 +443,7 @@ def get_historical_15m_stats():
 
 
 def get_historical_15m_dates():
+    init_db()
     with connection() as conn:
         rows = conn.execute("""
             SELECT DISTINCT substr(candle_time,1,10) AS trade_date
@@ -449,6 +453,7 @@ def get_historical_15m_dates():
 
 
 def get_historical_15m_symbols():
+    init_db()
     with connection() as conn:
         rows = conn.execute("""
             SELECT DISTINCT symbol FROM historical_15m_candles ORDER BY symbol
@@ -457,6 +462,7 @@ def get_historical_15m_symbols():
 
 
 def get_all_watchlist_symbols():
+    init_db()
     with connection() as conn:
         rows = conn.execute("""
             SELECT DISTINCT symbol FROM daily_watchlist ORDER BY symbol
