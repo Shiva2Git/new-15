@@ -1,4 +1,5 @@
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -12,6 +13,8 @@ from database import (
     get_available_dates, get_watchlist, save_historical_15m_candles,
     get_historical_15m_candles, get_historical_15m_stats,
     get_historical_15m_dates, get_historical_15m_symbols, get_all_watchlist_symbols,
+    get_historical_download_job, start_historical_download_job,
+    update_historical_download_job,
 )
 from fib_strategy import FIB_LEVELS, detect_bullish_sweeps, normalize_candle_rows
 from stock_chart import build_stock_chart
@@ -34,106 +37,116 @@ st.info(
 )
 
 
-st.markdown("### 📥 Historical data")
-st.caption("Download six months of 15-minute candles once. The backtest will reuse the local SQLite archive and won't depend on Yahoo Finance's 60-day intraday limit.")
-stock_pool = sorted(set(get_all_watchlist_symbols()) | set(get_historical_15m_symbols()))
-selected_from_list = st.multiselect(
-    "Stocks to download / backtest",
-    options=stock_pool,
-    default=stock_pool,
-    key="fib_backtest_symbols",
-    help="Choose stocks already present in your watchlist or local archive.",
-)
-manual_symbols = st.text_input(
-    "Or enter NSE symbols (comma-separated)",
-    placeholder="RELIANCE,TCS,HDFCBANK,SBIN",
-    help="Use NSE trading symbols without .NS. This also works when your local database is empty.",
-)
-manual_list = [
-    item.strip().upper().replace(".NS", "")
-    for item in manual_symbols.split(",")
-    if item.strip()
-]
-selected_symbols = sorted(set(selected_from_list) | set(manual_list))
-if selected_symbols:
-    st.caption(f"Selected: {len(selected_symbols)} stock(s) · {', '.join(selected_symbols[:12])}")
-download_col, info_col = st.columns([1, 2])
-with download_col:
-    download_history = st.button(
-        "⬇️ Download last 6 months data",
-        type="primary",
-        use_container_width=True,
-    )
+st.markdown("### 📥 Six-month historical data")
+st.caption("One click starts the automatic EQ-universe download from nifty500.csv. No manual stock selection is required. Progress is saved in SQLite and each run processes a safe batch so you can resume after a Streamlit Cloud restart.")
+
+csv_path = Path(__file__).resolve().parents[1] / "nifty500.csv"
+universe = []
+csv_problem = None
+try:
+    universe_frame = pd.read_csv(csv_path)
+    required_columns = {"SYMBOL", " SERIES"}
+    if not required_columns.issubset(set(universe_frame.columns)):
+        raise ValueError("nifty500.csv must contain SYMBOL and SERIES columns.")
+    universe = sorted(set(
+        str(symbol).strip().upper()
+        for symbol, series in zip(universe_frame["SYMBOL"], universe_frame[" SERIES"])
+        if pd.notna(symbol) and str(series).strip().upper() == "EQ"
+    ))
+except Exception as exc:
+    csv_problem = str(exc)
+
+if csv_problem:
+    st.error(f"Could not read nifty500.csv: {csv_problem}")
+else:
+    st.caption(f"CSV universe loaded: {len(universe):,} EQ symbols. The repository file currently contains more than 500 EQ listings.")
+
+job = get_historical_download_job()
+if job and job.get("status") == "running" and job.get("symbols") != universe:
+    st.warning("The saved download job uses an older stock list. Starting a new job will reset its progress counters, but already downloaded candles remain safely stored.")
+
+action_col, info_col = st.columns([1, 2])
+with action_col:
+    start_download = st.button("⬇️ Start / Restart full EQ download", type="primary", use_container_width=True, disabled=not universe)
+    resume_download = st.button("▶ Resume next batch", use_container_width=True, disabled=not job or job.get("status") == "completed")
 with info_col:
-    if not angelone_configured():
-        st.caption("Connect Angel One SmartAPI in Streamlit Secrets to enable the six-month download.")
-    else:
-        st.caption("Source: Angel One SmartAPI · Saved locally in SQLite.")
-history_stats = get_historical_15m_stats()
-st.caption(
-    f"Local archive: {history_stats.get('candles', 0):,} candles · "
-    f"{history_stats.get('symbols', 0)} symbols · "
-    f"{history_stats.get('first_date') or '—'} to {history_stats.get('last_date') or '—'}"
-)
+    st.caption("Data source: Angel One SmartAPI · 15-minute candles · 183 calendar days · saved to SQLite.")
+    st.caption("Each run handles up to 10 stocks (about 100 date-batch requests). Continue with Resume until all symbols finish.")
 
-if download_history:
+if start_download:
     if not angelone_configured():
-        st.error("Configure Angel One SmartAPI credentials before downloading six months of intraday candles.")
-    elif not selected_symbols:
-        st.warning("Select at least one stock.")
+        st.error("Configure Angel One SmartAPI credentials in Streamlit Secrets first.")
+    elif not universe:
+        st.error("No EQ symbols were loaded from nifty500.csv.")
     else:
-        try:
-            token_map = get_nse_eq_token_map(selected_symbols)
-        except Exception as exc:
-            st.error(f"Could not load Angel One instrument master: {exc}")
-            st.stop()
-
         end_day = datetime.now(IST).date()
         start_day = end_day - timedelta(days=183)
-        download_errors = []
-        total_tasks = len(selected_symbols) * 10
-        completed = 0
-        total_saved = 0
-        successful_chunks = 0
-        skipped_chunks = 0
-        progress = st.progress(0, text="Preparing six-month historical download...")
-        current_task = st.empty()
-        metric_cols = st.columns(4)
-        saved_metric = metric_cols[0].empty()
-        success_metric = metric_cols[1].empty()
-        error_metric = metric_cols[2].empty()
-        remaining_metric = metric_cols[3].empty()
-        saved_metric.metric("Candles saved", "0")
-        success_metric.metric("Chunks completed", f"0/{total_tasks}")
-        error_metric.metric("Issues", "0")
-        remaining_metric.metric("Chunks left", str(total_tasks))
+        start_historical_download_job(universe, start_day.isoformat(), end_day.isoformat())
+        st.success(f"Started a new six-month download for {len(universe):,} EQ symbols. Existing archive candles are preserved.")
+        st.rerun()
 
-        for symbol_index, symbol in enumerate(selected_symbols, start=1):
-            token = token_map.get(symbol.upper())
+job = get_historical_download_job()
+if resume_download and job:
+    if not angelone_configured():
+        st.error("Configure Angel One SmartAPI credentials in Streamlit Secrets first.")
+    elif job.get("status") == "completed":
+        st.success("All symbols in this download job are complete.")
+    else:
+        symbols = job["symbols"]
+        next_index = int(job["next_symbol_index"])
+        batch_size = 10
+        batch_symbols = symbols[next_index:next_index + batch_size]
+        start_day = date.fromisoformat(job["start_date"])
+        end_day = date.fromisoformat(job["end_date"])
+        total_chunks_per_symbol = ((end_day - start_day).days // 20) + 1
+        total_chunks = len(symbols) * total_chunks_per_symbol
+        completed_chunks = int(job["completed_chunks"])
+        failed_chunks = int(job["failed_chunks"])
+        total_saved = int(job["total_saved"])
+        errors = list(job["errors"])
+        run_chunks = len(batch_symbols) * total_chunks_per_symbol
+        progress = st.progress(
+            min(completed_chunks / max(total_chunks, 1), 1.0),
+            text=f"Overall: {completed_chunks:,}/{total_chunks:,} date batches"
+        )
+        task_status = st.empty()
+        metrics = st.columns(4)
+        saved_metric, done_metric, issue_metric, stock_metric = [x.empty() for x in metrics]
+        saved_metric.metric("Candles saved", f"{total_saved:,}")
+        done_metric.metric("Date batches", f"{completed_chunks:,}/{total_chunks:,}")
+        issue_metric.metric("Issues", f"{failed_chunks:,}")
+        stock_metric.metric("Stocks completed", f"{next_index:,}/{len(symbols):,}")
+        try:
+            token_map = get_nse_eq_token_map(batch_symbols)
+        except Exception as exc:
+            st.error(f"Could not load Angel One instrument master: {exc}")
+            token_map = {}
+
+        processed_symbols = 0
+        for symbol in batch_symbols:
+            token = token_map.get(symbol)
             if not token:
-                download_errors.append(f"{symbol}: Angel One instrument token not found")
-                skipped_chunks += 10
-                completed += 10
-                progress.progress(min(completed / max(total_tasks, 1), 1.0), text=f"{completed / max(total_tasks, 1):.0%} complete")
-                current_task.warning(f"Skipping {symbol}: instrument token not found")
-                success_metric.metric("Chunks completed", f"{successful_chunks}/{total_tasks}")
-                error_metric.metric("Issues", str(len(download_errors)))
-                remaining_metric.metric("Chunks left", str(max(total_tasks - completed, 0)))
+                errors.append(f"{symbol}: Angel One instrument token not found")
+                failed_chunks += total_chunks_per_symbol
+                completed_chunks += total_chunks_per_symbol
+                processed_symbols += 1
+                update_historical_download_job(next_index + processed_symbols, total_saved, completed_chunks, failed_chunks, errors)
+                progress.progress(min(completed_chunks / max(total_chunks, 1), 1.0), text=f"Overall: {completed_chunks:,}/{total_chunks:,} date batches")
+                issue_metric.metric("Issues", f"{failed_chunks:,}")
+                stock_metric.metric("Stocks completed", f"{next_index + processed_symbols:,}/{len(symbols):,}")
                 continue
 
-            symbol_saved = 0
-            for chunk_index in range(10):
+            task_status.info(f"**Stock {next_index + processed_symbols + 1:,}/{len(symbols):,}: {symbol}**")
+            for chunk_index in range(total_chunks_per_symbol):
                 chunk_start = start_day + timedelta(days=chunk_index * 20)
                 chunk_end = min(chunk_start + timedelta(days=19), end_day)
                 if chunk_start > end_day:
-                    completed += 1
                     continue
-
-                current_task.info(
-                    f"**Stock {symbol_index}/{len(selected_symbols)}:** {symbol}  ·  "
-                    f"**Date batch {chunk_index + 1}/10:** {chunk_start:%d %b} – {chunk_end:%d %b %Y}"
-                )
                 try:
+                    task_status.info(
+                        f"**Stock {next_index + processed_symbols + 1:,}/{len(symbols):,}: {symbol}**  ·  "
+                        f"Date batch {chunk_index + 1}/{total_chunks_per_symbol}: {chunk_start:%d %b} – {chunk_end:%d %b %Y}"
+                    )
                     raw = get_historical_candles(
                         symbol, token, "FIFTEEN_MINUTE",
                         f"{chunk_start.isoformat()} 09:15",
@@ -145,34 +158,66 @@ if download_history:
                         if start_day <= row["timestamp"].date() <= end_day
                         and time(9, 15) <= row["timestamp"].time() < time(15, 30)
                     ]
-                    saved_now = save_historical_15m_candles(symbol, rows, "Angel One SmartAPI")
-                    symbol_saved += saved_now
-                    total_saved += saved_now
-                    successful_chunks += 1
+                    total_saved += save_historical_15m_candles(symbol, rows, "Angel One SmartAPI")
                 except Exception as exc:
-                    download_errors.append(f"{symbol} {chunk_start}–{chunk_end}: {exc}")
-
-                completed += 1
-                fraction = min(completed / max(total_tasks, 1), 1.0)
-                progress.progress(fraction, text=f"{fraction:.1%} · {completed}/{total_tasks} date batches")
+                    failed_chunks += 1
+                    errors.append(f"{symbol} {chunk_start}–{chunk_end}: {exc}")
+                completed_chunks += 1
+                fraction = min(completed_chunks / max(total_chunks, 1), 1.0)
+                progress.progress(fraction, text=f"Overall: {fraction:.1%} · {completed_chunks:,}/{total_chunks:,} date batches")
                 saved_metric.metric("Candles saved", f"{total_saved:,}")
-                success_metric.metric("Chunks completed", f"{successful_chunks}/{total_tasks}")
-                error_metric.metric("Issues", str(len(download_errors)))
-                remaining_metric.metric("Chunks left", str(max(total_tasks - completed, 0)))
+                done_metric.metric("Date batches", f"{completed_chunks:,}/{total_chunks:,}")
+                issue_metric.metric("Issues", f"{failed_chunks:,}")
+            processed_symbols += 1
+            update_historical_download_job(
+                next_index + processed_symbols, total_saved, completed_chunks,
+                failed_chunks, errors, "running"
+            )
+            stock_metric.metric("Stocks completed", f"{next_index + processed_symbols:,}/{len(symbols):,}")
 
-        progress.progress(1.0, text="Download run completed")
-        current_task.success(
-            f"Finished processing {len(selected_symbols)} selected stocks. "
-            f"{successful_chunks} batches succeeded; {skipped_chunks} batches skipped."
+        new_index = next_index + processed_symbols
+        final_status = "completed" if new_index >= len(symbols) else "running"
+        update_historical_download_job(
+            new_index, total_saved, completed_chunks, failed_chunks, errors, final_status
         )
-        st.session_state["fib_history_download_saved"] = total_saved
-        st.session_state["fib_history_download_errors"] = download_errors
-        st.success(f"Historical download finished. Saved/updated {total_saved:,} candle rows for {len(selected_symbols)} selected stocks.")
-        if download_errors:
-            with st.expander(f"Download issues ({len(download_errors)})"):
-                for item in download_errors[:100]:
-                    st.write("• " + item)
+        if final_status == "completed":
+            task_status.success("Full EQ universe download completed.")
+        else:
+            task_status.success(f"Batch completed. {new_index:,}/{len(symbols):,} stocks processed. Click Resume next batch to continue.")
         st.rerun()
+
+job = get_historical_download_job()
+if job:
+    total_symbols = len(job.get("symbols", []))
+    next_index = int(job.get("next_symbol_index", 0))
+    total_chunks_per_symbol = ((date.fromisoformat(job["end_date"]) - date.fromisoformat(job["start_date"])).days // 20) + 1
+    total_chunks = total_symbols * total_chunks_per_symbol
+    complete_pct = min(int(job.get("completed_chunks", 0) / max(total_chunks, 1) * 100), 100)
+    st.markdown("#### Download job dashboard")
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Universe progress", f"{next_index:,}/{total_symbols:,}", f"{complete_pct}% batches")
+    k2.metric("Candles archived", f"{int(job.get('total_saved', 0)):,}")
+    k3.metric("Successful / attempted batches", f"{int(job.get('completed_chunks', 0)) - int(job.get('failed_chunks', 0)):,}/{int(job.get('completed_chunks', 0)):,}")
+    k4.metric("Failed batches", f"{int(job.get('failed_chunks', 0)):,}")
+    st.progress(complete_pct / 100, text=f"{complete_pct}% of historical download processed")
+    if job.get("errors"):
+        with st.expander(f"Download errors ({len(job['errors'])})"):
+            for message in job["errors"][-100:]:
+                st.write("• " + message)
+    if job.get("status") == "completed":
+        st.success("All EQ symbols have been processed. The local archive is ready for backtesting.")
+    else:
+        st.info("Download is resumable. Use Resume next batch to continue from the saved stock index.")
+
+history_stats = get_historical_15m_stats()
+st.caption(
+    f"Local archive: {history_stats.get('candles', 0):,} candles · "
+    f"{history_stats.get('symbols', 0)} symbols · "
+    f"{history_stats.get('first_date') or '—'} to {history_stats.get('last_date') or '—'}"
+)
+selected_symbols = sorted(set(get_all_watchlist_symbols()) | set(get_historical_15m_symbols()))
+if not selected_symbols:
+    selected_symbols = universe
 
 
 saved_dates = set(get_available_dates())
