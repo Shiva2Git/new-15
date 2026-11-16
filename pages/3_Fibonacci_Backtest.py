@@ -151,11 +151,7 @@ archive_dates = set(get_historical_15m_dates())
 all_backtest_dates = sorted(saved_dates | archive_dates)
 available_dates = [date.fromisoformat(value) for value in all_backtest_dates]
 if available_dates:
-    minimum_saved = min(available_dates)
-    maximum_saved = max(available_dates)
-
-if available_dates:
-        with st.container(border=True):
+    with st.container(border=True):
         st.subheader("Backtest settings")
         c1, c2 = st.columns(2)
         with c1:
