@@ -6,10 +6,14 @@ import plotly.express as px
 import streamlit as st
 import yfinance as yf
 
-from angelone_provider import get_15m_candles, get_nse_eq_token_map
+from angelone_provider import get_15m_candles, get_historical_candles, get_nse_eq_token_map
 from constant import angelone_configured
-from database import get_available_dates, get_watchlist
+from database import (
+    get_available_dates, get_watchlist, save_historical_15m_candles,
+    get_historical_15m_candles, get_historical_15m_stats,
+)
 from fib_strategy import FIB_LEVELS, detect_bullish_sweeps, normalize_candle_rows
+from stock_chart import build_stock_chart
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -96,47 +100,110 @@ with st.container(border=True):
         help="Leave all selected to test every stock saved in the chosen date range.",
     )
 
-    provider_label = "Angel One SmartAPI" if angelone_configured() else "Yahoo Finance fallback"
+    st.markdown("#### 📥 Build your six-month historical candle database")
+    st.caption("Downloads 15-minute candles for selected stocks from Angel One and stores them in SQLite. Once downloaded, backtests reuse local data instead of requesting old Yahoo Finance candles.")
+    download_col, info_col = st.columns([1, 2])
+    with download_col:
+        download_history = st.button(
+            "⬇️ Download last 6 months data",
+            use_container_width=True,
+            disabled=not selected_symbols or not angelone_configured(),
+        )
+    with info_col:
+        st.caption("Angel One SmartAPI is required for this six-month intraday download. Yahoo Finance's 60-day limit is not used for this archive.")
+    history_stats = get_historical_15m_stats()
+    st.caption(f"SQLite archive: {history_stats.get('candles', 0):,} candles · {history_stats.get('symbols', 0)} symbols · {history_stats.get('first_date') or '—'} to {history_stats.get('last_date') or '—'}")
+
+    provider_label = "SQLite archive → Angel One SmartAPI" if angelone_configured() else "SQLite archive only (Angel One not configured)"
     st.caption(f"Historical data source: {provider_label}")
     run = st.button("▶ Run Fibonacci Backtest", type="primary", use_container_width=True, disabled=not eligible_dates or not selected_symbols)
 
 def fetch_candles(symbol, trade_day, token=None):
+    cached = get_historical_15m_candles(symbol, trade_day)
+    if cached:
+        return cached
     if angelone_configured():
         if not token:
             raise RuntimeError("Angel One NSE instrument token is missing.")
         end_time = datetime.combine(trade_day, time(15, 31), tzinfo=IST)
         raw = get_15m_candles(symbol, token, trade_day, end_time)
-        return normalize_candle_rows(raw, IST)
-
-    data = yf.download(
-        f"{symbol}.NS",
-        start=trade_day.isoformat(),
-        end=(trade_day + timedelta(days=1)).isoformat(),
-        interval="15m",
-        auto_adjust=False,
-        prepost=False,
-        progress=False,
-        threads=False,
-        timeout=25,
+        rows = normalize_candle_rows(raw, IST)
+        if rows:
+            save_historical_15m_candles(symbol, rows)
+        return rows
+    raise RuntimeError(
+        "No saved 15-minute candles for this date. Connect Angel One and use "
+        "'Download last 6 months data' before running this backtest."
     )
-    if data is None or data.empty:
-        return []
-    if isinstance(data.columns, pd.MultiIndex):
-        data.columns = data.columns.get_level_values(0)
-    data = data.dropna(subset=["Open", "High", "Low", "Close"])
-    rows = []
-    for stamp, candle in data.iterrows():
-        ts = pd.Timestamp(stamp)
-        ts = ts.tz_localize(IST) if ts.tzinfo is None else ts.tz_convert(IST)
-        rows.append({
-            "timestamp": ts,
-            "open": float(candle["Open"]),
-            "high": float(candle["High"]),
-            "low": float(candle["Low"]),
-            "close": float(candle["Close"]),
-            "volume": int(candle.get("Volume", 0) or 0),
-        })
-    return rows
+
+
+if download_history:
+    if not angelone_configured():
+        st.error("Configure Angel One SmartAPI credentials before downloading six months of intraday candles.")
+    elif not selected_symbols:
+        st.warning("Select at least one stock.")
+    else:
+        try:
+            token_map = get_nse_eq_token_map(selected_symbols)
+        except Exception as exc:
+            st.error(f"Could not load Angel One instrument master: {exc}")
+            st.stop()
+
+        end_day = datetime.now(IST).date()
+        start_day = end_day - timedelta(days=183)
+        progress = st.progress(0, text="Preparing six-month historical download...")
+        status = st.empty()
+        download_errors = []
+        total_tasks = len(selected_symbols) * 10
+        completed = 0
+        total_saved = 0
+
+        for symbol in selected_symbols:
+            token = token_map.get(symbol.upper())
+            if not token:
+                download_errors.append(f"{symbol}: Angel One instrument token not found")
+                completed += 10
+                progress.progress(min(completed / max(total_tasks, 1), 1.0), text=f"Skipped {symbol}: missing token")
+                continue
+            symbol_saved = 0
+            for chunk_index in range(10):
+                chunk_start = start_day + timedelta(days=chunk_index * 20)
+                chunk_end = min(chunk_start + timedelta(days=19), end_day)
+                if chunk_start > end_day:
+                    completed += 1
+                    continue
+                status.caption(f"{symbol} · {chunk_start:%d %b} to {chunk_end:%d %b %Y} · {chunk_index + 1}/10")
+                try:
+                    raw = get_historical_candles(
+                        symbol, token, "FIFTEEN_MINUTE",
+                        f"{chunk_start.isoformat()} 09:15",
+                        f"{chunk_end.isoformat()} 15:30",
+                    )
+                    rows = normalize_candle_rows(raw, IST)
+                    rows = [
+                        row for row in rows
+                        if start_day <= row["timestamp"].date() <= end_day
+                        and time(9, 15) <= row["timestamp"].time() < time(15, 30)
+                    ]
+                    symbol_saved += save_historical_15m_candles(symbol, rows, "Angel One SmartAPI")
+                except Exception as exc:
+                    download_errors.append(f"{symbol} {chunk_start}–{chunk_end}: {exc}")
+                completed += 1
+                progress.progress(min(completed / max(total_tasks, 1), 1.0), text=f"Downloaded {completed}/{total_tasks} symbol chunks")
+
+            total_saved += symbol_saved
+            status.caption(f"{symbol}: saved/updated {symbol_saved:,} candle rows")
+
+        progress.empty()
+        status.empty()
+        st.session_state["fib_history_download_saved"] = total_saved
+        st.session_state["fib_history_download_errors"] = download_errors
+        st.success(f"Historical download finished. Saved/updated {total_saved:,} candle rows for {len(selected_symbols)} selected stocks.")
+        if download_errors:
+            with st.expander(f"Download issues ({len(download_errors)})"):
+                for item in download_errors[:100]:
+                    st.write("• " + item)
+        st.rerun()
 
 if run:
     if not selected_symbols:
@@ -150,9 +217,15 @@ if run:
 
         token_map = {}
         errors = []
-        if angelone_configured():
+        missing_history = [
+            (day, row["symbol"])
+            for day, row in work
+            if not get_historical_15m_candles(row["symbol"], day)
+        ]
+        token_map = {}
+        if missing_history and angelone_configured():
             try:
-                token_map = get_nse_eq_token_map(sorted(set(symbol for _, row in work for symbol in [row["symbol"]])))
+                token_map = get_nse_eq_token_map(sorted(set(symbol for _, symbol in missing_history)))
             except Exception as exc:
                 st.error(f"Could not load Angel One instrument master: {exc}")
                 st.stop()
@@ -386,6 +459,69 @@ if results is not None:
             margin={"l": 20, "r": 20, "t": 55, "b": 25},
         )
         st.plotly_chart(chart, use_container_width=True)
+        st.markdown("#### 📊 Selected setup chart")
+        chart_options = frame.sort_values(["Date", "Symbol", "Sweep Time"]).reset_index(drop=True)
+        chart_labels = [
+            f"{row['Date']} · {row['Symbol']} · Fib {row['Fib Level']} · Sweep {row['Sweep Time']}"
+            for _, row in chart_options.iterrows()
+        ]
+        selected_chart_index = st.selectbox(
+            "Choose a backtest setup to inspect",
+            options=range(len(chart_labels)),
+            format_func=lambda index: chart_labels[index],
+            key="fib_backtest_chart_selection",
+        )
+        chart_row = chart_options.iloc[int(selected_chart_index)]
+        chart_day = date.fromisoformat(str(chart_row["Date"]))
+        chart_stock = next(
+            (item for item in get_watchlist(chart_day.isoformat()) if item["symbol"] == chart_row["Symbol"]),
+            None,
+        )
+        chart_candles = get_historical_15m_candles(chart_row["Symbol"], chart_day)
+        if chart_candles and chart_stock:
+            chart_frame = pd.DataFrame(chart_candles)
+            sweep_stamp = pd.Timestamp(chart_day.isoformat() + " " + str(chart_row["Sweep Time"])).tz_localize(IST)
+            chart_frame["timestamp"] = pd.to_datetime(chart_frame["timestamp"])
+            if chart_frame["timestamp"].dt.tz is None:
+                chart_frame["timestamp"] = chart_frame["timestamp"].dt.tz_localize(IST)
+            chart_frame = chart_frame[
+                (chart_frame["timestamp"].dt.date == chart_day)
+                & (chart_frame["timestamp"].dt.time >= time(9, 15))
+            ]
+            chart_figure = build_stock_chart(
+                chart_frame,
+                str(chart_row["Symbol"]),
+                chart_day,
+                float(chart_stock["low"]),
+                float(chart_stock["high"]),
+            )
+            chart_figure.add_vline(
+                x=sweep_stamp,
+                line={"color": "#f59e0b", "width": 2, "dash": "dash"},
+                annotation_text="FIB SWEEP",
+                annotation_position="top",
+            )
+            if chart_row.get("Recovery Found") and chart_row.get("Recovery Time"):
+                recovery_stamp = pd.Timestamp(chart_day.isoformat() + " " + str(chart_row["Recovery Time"])).tz_localize(IST)
+                chart_figure.add_vline(
+                    x=recovery_stamp,
+                    line={"color": "#22c55e", "width": 2, "dash": "dot"},
+                    annotation_text="RECOVERY",
+                    annotation_position="top",
+                )
+            st.plotly_chart(
+                chart_figure,
+                use_container_width=True,
+                config={
+                    "scrollZoom": True,
+                    "displaylogo": False,
+                    "responsive": True,
+                    "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+                    "modeBarButtonsToAdd": ["drawline", "drawrect", "eraseshape"],
+                },
+            )
+        else:
+            st.info("Chart candles are not in the local archive yet. Download the six-month history, then rerun the backtest.")
         st.markdown("#### Sweep and recovery timeline")
         st.dataframe(
             frame.sort_values(["Date", "Symbol", "Sweep Time"]),
@@ -401,7 +537,7 @@ if results is not None:
         )
 
 st.caption(
-    "Important: the tested universe is limited to stocks already saved in your opening-momentum watchlists. "
+    "Historical 15-minute candles are downloaded in 20-day Angel One chunks and persisted in SQLite. "
     "Recovery is the first later completed 15-minute candle that closes above the sweep candle high, "
     "within the selected wait window and before any close below the sweep low. Entry is the recovery candle close. "
     "The target/stop scan starts with the next candle; if one candle touches both target and stop, stop is counted first. "
