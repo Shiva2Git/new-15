@@ -90,20 +90,37 @@ if download_history:
 
         end_day = datetime.now(IST).date()
         start_day = end_day - timedelta(days=183)
-        progress = st.progress(0, text="Preparing six-month historical download...")
-        status = st.empty()
         download_errors = []
         total_tasks = len(selected_symbols) * 10
         completed = 0
         total_saved = 0
+        successful_chunks = 0
+        skipped_chunks = 0
+        progress = st.progress(0, text="Preparing six-month historical download...")
+        current_task = st.empty()
+        metric_cols = st.columns(4)
+        saved_metric = metric_cols[0].empty()
+        success_metric = metric_cols[1].empty()
+        error_metric = metric_cols[2].empty()
+        remaining_metric = metric_cols[3].empty()
+        saved_metric.metric("Candles saved", "0")
+        success_metric.metric("Chunks completed", f"0/{total_tasks}")
+        error_metric.metric("Issues", "0")
+        remaining_metric.metric("Chunks left", str(total_tasks))
 
-        for symbol in selected_symbols:
+        for symbol_index, symbol in enumerate(selected_symbols, start=1):
             token = token_map.get(symbol.upper())
             if not token:
                 download_errors.append(f"{symbol}: Angel One instrument token not found")
+                skipped_chunks += 10
                 completed += 10
-                progress.progress(min(completed / max(total_tasks, 1), 1.0), text=f"Skipped {symbol}: missing token")
+                progress.progress(min(completed / max(total_tasks, 1), 1.0), text=f"{completed / max(total_tasks, 1):.0%} complete")
+                current_task.warning(f"Skipping {symbol}: instrument token not found")
+                success_metric.metric("Chunks completed", f"{successful_chunks}/{total_tasks}")
+                error_metric.metric("Issues", str(len(download_errors)))
+                remaining_metric.metric("Chunks left", str(max(total_tasks - completed, 0)))
                 continue
+
             symbol_saved = 0
             for chunk_index in range(10):
                 chunk_start = start_day + timedelta(days=chunk_index * 20)
@@ -111,7 +128,11 @@ if download_history:
                 if chunk_start > end_day:
                     completed += 1
                     continue
-                status.caption(f"{symbol} · {chunk_start:%d %b} to {chunk_end:%d %b %Y} · {chunk_index + 1}/10")
+
+                current_task.info(
+                    f"**Stock {symbol_index}/{len(selected_symbols)}:** {symbol}  ·  "
+                    f"**Date batch {chunk_index + 1}/10:** {chunk_start:%d %b} – {chunk_end:%d %b %Y}"
+                )
                 try:
                     raw = get_historical_candles(
                         symbol, token, "FIFTEEN_MINUTE",
@@ -124,17 +145,26 @@ if download_history:
                         if start_day <= row["timestamp"].date() <= end_day
                         and time(9, 15) <= row["timestamp"].time() < time(15, 30)
                     ]
-                    symbol_saved += save_historical_15m_candles(symbol, rows, "Angel One SmartAPI")
+                    saved_now = save_historical_15m_candles(symbol, rows, "Angel One SmartAPI")
+                    symbol_saved += saved_now
+                    total_saved += saved_now
+                    successful_chunks += 1
                 except Exception as exc:
                     download_errors.append(f"{symbol} {chunk_start}–{chunk_end}: {exc}")
+
                 completed += 1
-                progress.progress(min(completed / max(total_tasks, 1), 1.0), text=f"Downloaded {completed}/{total_tasks} symbol chunks")
+                fraction = min(completed / max(total_tasks, 1), 1.0)
+                progress.progress(fraction, text=f"{fraction:.1%} · {completed}/{total_tasks} date batches")
+                saved_metric.metric("Candles saved", f"{total_saved:,}")
+                success_metric.metric("Chunks completed", f"{successful_chunks}/{total_tasks}")
+                error_metric.metric("Issues", str(len(download_errors)))
+                remaining_metric.metric("Chunks left", str(max(total_tasks - completed, 0)))
 
-            total_saved += symbol_saved
-            status.caption(f"{symbol}: saved/updated {symbol_saved:,} candle rows")
-
-        progress.empty()
-        status.empty()
+        progress.progress(1.0, text="Download run completed")
+        current_task.success(
+            f"Finished processing {len(selected_symbols)} selected stocks. "
+            f"{successful_chunks} batches succeeded; {skipped_chunks} batches skipped."
+        )
         st.session_state["fib_history_download_saved"] = total_saved
         st.session_state["fib_history_download_errors"] = download_errors
         st.success(f"Historical download finished. Saved/updated {total_saved:,} candle rows for {len(selected_symbols)} selected stocks.")
@@ -149,6 +179,8 @@ saved_dates = set(get_available_dates())
 archive_dates = set(get_historical_15m_dates())
 all_backtest_dates = sorted(saved_dates | archive_dates)
 available_dates = [date.fromisoformat(value) for value in all_backtest_dates]
+minimum_saved = min(available_dates) if available_dates else None
+maximum_saved = max(available_dates) if available_dates else None
 if available_dates:
     with st.container(border=True):
         st.subheader("Backtest settings")
