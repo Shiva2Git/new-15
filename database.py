@@ -106,6 +106,22 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_alerts_symbol_time ON agent_alerts(symbol, created_at)")
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS historical_15m_candles (
+                symbol TEXT NOT NULL,
+                candle_time TEXT NOT NULL,
+                open REAL NOT NULL,
+                high REAL NOT NULL,
+                low REAL NOT NULL,
+                close REAL NOT NULL,
+                volume INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'Angel One SmartAPI',
+                saved_at TEXT NOT NULL,
+                PRIMARY KEY(symbol, candle_time)
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_historical_15m_symbol_time ON historical_15m_candles(symbol, candle_time)")
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -354,3 +370,70 @@ def get_agent_alerts(limit=100):
             item["payload"] = {}
         result.append(item)
     return result
+
+
+def save_historical_15m_candles(symbol, rows, source="Angel One SmartAPI"):
+    symbol = str(symbol).strip().upper()
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    saved = 0
+    with connection() as conn:
+        for row in rows or []:
+            stamp = row["timestamp"]
+            if hasattr(stamp, "to_pydatetime"):
+                stamp = stamp.to_pydatetime()
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=IST)
+            else:
+                stamp = stamp.astimezone(IST)
+            cursor = conn.execute("""
+                INSERT INTO historical_15m_candles
+                (symbol, candle_time, open, high, low, close, volume, source, saved_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(symbol, candle_time) DO UPDATE SET
+                    open=excluded.open, high=excluded.high, low=excluded.low,
+                    close=excluded.close, volume=excluded.volume,
+                    source=excluded.source, saved_at=excluded.saved_at
+            """, (
+                symbol, stamp.isoformat(timespec="seconds"),
+                float(row["open"]), float(row["high"]), float(row["low"]),
+                float(row["close"]), int(row.get("volume", 0) or 0),
+                str(source), now
+            ))
+            saved += 1
+    return saved
+
+
+def get_historical_15m_candles(symbol, trade_date=None):
+    symbol = str(symbol).strip().upper()
+    with connection() as conn:
+        if trade_date is None:
+            rows = conn.execute("""
+                SELECT candle_time AS timestamp, open, high, low, close, volume
+                FROM historical_15m_candles
+                WHERE symbol=? ORDER BY candle_time
+            """, (symbol,)).fetchall()
+        else:
+            day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
+            rows = conn.execute("""
+                SELECT candle_time AS timestamp, open, high, low, close, volume
+                FROM historical_15m_candles
+                WHERE symbol=? AND substr(candle_time,1,10)=?
+                ORDER BY candle_time
+            """, (symbol, day)).fetchall()
+    output = []
+    for row in rows:
+        item = dict(row)
+        item["timestamp"] = datetime.fromisoformat(item["timestamp"]).astimezone(IST)
+        output.append(item)
+    return output
+
+
+def get_historical_15m_stats():
+    with connection() as conn:
+        row = conn.execute("""
+            SELECT COUNT(*) AS candles, COUNT(DISTINCT symbol) AS symbols,
+                   MIN(substr(candle_time,1,10)) AS first_date,
+                   MAX(substr(candle_time,1,10)) AS last_date
+            FROM historical_15m_candles
+        """).fetchone()
+    return dict(row) if row else {"candles": 0, "symbols": 0, "first_date": None, "last_date": None}
