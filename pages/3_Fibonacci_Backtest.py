@@ -83,7 +83,7 @@ if start_download:
         start_day = end_day - timedelta(days=183)
         start_historical_download_job(universe, start_day.isoformat(), end_day.isoformat())
         st.success(f"Started a new six-month download for {len(universe):,} EQ symbols. Existing archive candles are preserved.")
-        st.rerun()
+        resume_download = True
 
 job = get_historical_download_job()
 if resume_download and job:
