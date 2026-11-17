@@ -45,7 +45,7 @@ def monitor_fibonacci_watchlist(trade_date=None):
             completed = [
                 candle for candle in candles
                 if candle["timestamp"].date() == trade_date
-                and candle["timestamp"].time() >= time(9, 30)
+                and candle["timestamp"].time() >= time(9, 15)
                 and candle["timestamp"] + timedelta(minutes=15) <= now
             ]
             stats["checked"] += 1
