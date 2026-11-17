@@ -58,6 +58,10 @@ def create_fib_chart(symbol, company, candles, impulse_low, impulse_high, signal
 
     axis.axhline(impulse_high, color="#94a3b8", linewidth=1.4, linestyle=":", alpha=0.9)
     axis.axhline(impulse_low, color="#94a3b8", linewidth=1.4, linestyle=":", alpha=0.9)
+    if signal.get("structure_break_level") is not None:
+        level = signal["structure_break_level"]
+        axis.axhline(level, color="#a78bfa", linewidth=2.0, linestyle="-.", alpha=0.95)
+        axis.text(0.02, level, f"MSS BREAK  |  ₹{level:.2f}", color="#c4b5fd", fontsize=10, va="bottom", transform=axis.get_yaxis_transform(), bbox={"facecolor": "#1e1b4b", "edgecolor": "#7c3aed", "boxstyle": "round,pad=0.3"})
     axis.axvspan(signal_index - 0.48, signal_index + 0.48, color="#16c784", alpha=0.12, zorder=0)
     axis.scatter(
         [signal_index], [signal["candle_close"]], marker="^", s=220,
