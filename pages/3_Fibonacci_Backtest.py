@@ -282,12 +282,13 @@ else:
     growth_target = 1.0
     max_recovery_bars = 8
 
-def fetch_candles(symbol, trade_day, token=None):
-    cached = get_historicadef fetch_candles(symbol, trade_day):
-    rows = get_historical_15m_candles(symbol, trade_day)
-    if rows:
-        return rows
-    return []one stock.")
+def fetch_candles(symbol, trade_day):
+    return get_historical_15m_candles(symbol, trade_day)
+
+
+if run:
+    if not selected_symbols:
+        st.warning("Select at least one stock.")
     else:
         work = []
         for day in eligible_dates:
