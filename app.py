@@ -265,12 +265,12 @@ else:
     st.info("No saved qualifying stocks for this date yet. Select the date and click Fetch Selected Date to retrieve its data.")
 
 st.markdown("### Fibonacci sweep monitor")
-st.caption("Checks today's opening watchlist after 9:45 AM IST, then every 15 minutes. A signal requires the completed candle to trade below a Fibonacci support and close back above that support.")
+st.caption("A Fibonacci sweep is only a setup, not a BUY alert. Alerts wait for a later completed bullish 15-minute candle to close above the sweep candle high.")
 monitor_col, monitor_help = st.columns([1,2])
 with monitor_col:
     run_monitor = st.button("🔎 Run Fibonacci Check Now", use_container_width=True)
 with monitor_help:
-    st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. Angel One historical candle calls are throttled per stock.")
+    st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. Sweep setups are tracked silently; BUY confirmation must arrive within the next 4 completed candles.")
 
 if run_monitor:
     if selected_date != today:
@@ -283,11 +283,12 @@ if run_monitor:
         st.warning("Run the monitor between 9:46 AM and 3:31 PM IST.")
     else:
         try:
-            with st.spinner("Checking today's selected stocks for completed 15-minute Fibonacci sweeps..."):
+            with st.spinner("Checking for Fibonacci sweeps and confirmed 15-minute bullish reversals..."):
                 monitor_result = monitor_fibonacci_watchlist(selected_date)
             st.success(
                 f"Checked {monitor_result['checked']}/{monitor_result['stocks']} selected stocks. "
-                f"New Telegram alerts sent: {monitor_result['alerts_sent']}."
+                f"Pending sweep setups: {monitor_result.get('pending_sweeps', 0)} · "
+                f"Confirmed BUY alerts sent: {monitor_result['alerts_sent']}."
             )
             if monitor_result["missing_tokens"]:
                 st.warning("Instrument tokens missing: " + ", ".join(monitor_result["missing_tokens"]))
