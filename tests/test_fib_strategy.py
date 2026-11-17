@@ -3,7 +3,7 @@ import unittest
 import base64
 
 from constant import _decode_telegram_token
-from fib_strategy import calculate_fib_levels, detect_bullish_sweep, detect_bullish_sweeps
+from fib_strategy import calculate_fib_levels, detect_bullish_reversals, detect_bullish_sweep, detect_bullish_sweeps
 
 class TelegramTokenDecodeTests(unittest.TestCase):
     def test_decodes_base64_bot_token(self):
@@ -62,6 +62,42 @@ class FibonacciSweepTests(unittest.TestCase):
             "low": 107.0, "close": 107.0
         }
         self.assertIsNone(detect_bullish_sweep(candle, self.levels))
+
+    def test_sweep_alone_does_not_create_buy_reversal(self):
+        candles = [
+            {"timestamp": 1, "open": 108.0, "high": 109.0, "low": 107.0, "close": 108.5},
+        ]
+        self.assertEqual(detect_bullish_reversals(candles, self.levels), [])
+
+    def test_buy_requires_later_bullish_close_above_sweep_high(self):
+        candles = [
+            {"timestamp": 1, "open": 108.0, "high": 109.0, "low": 107.0, "close": 108.5},
+            {"timestamp": 2, "open": 108.4, "high": 109.2, "low": 108.0, "close": 109.1},
+        ]
+        signals = detect_bullish_reversals(candles, self.levels)
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["sweep_time"], 1)
+        self.assertEqual(signals[0]["candle_time"], 2)
+        self.assertEqual(signals[0]["invalidation_price"], 107.0)
+
+    def test_new_lower_low_invalidates_old_sweep_candidate(self):
+        candles = [
+            {"timestamp": 1, "open": 108.0, "high": 109.0, "low": 107.0, "close": 108.5},
+            {"timestamp": 2, "open": 108.0, "high": 108.5, "low": 106.5, "close": 107.5},
+            {"timestamp": 3, "open": 107.4, "high": 108.0, "low": 107.0, "close": 107.8},
+        ]
+        self.assertEqual(detect_bullish_reversals(candles, self.levels), [])
+
+    def test_confirmation_must_arrive_within_four_bars(self):
+        candles = [
+            {"timestamp": 1, "open": 108.0, "high": 109.0, "low": 107.0, "close": 108.5},
+            {"timestamp": 2, "open": 108.4, "high": 108.8, "low": 108.0, "close": 108.5},
+            {"timestamp": 3, "open": 108.4, "high": 108.8, "low": 108.0, "close": 108.5},
+            {"timestamp": 4, "open": 108.4, "high": 108.8, "low": 108.0, "close": 108.5},
+            {"timestamp": 5, "open": 108.4, "high": 108.8, "low": 108.0, "close": 108.5},
+            {"timestamp": 6, "open": 108.4, "high": 110.0, "low": 108.0, "close": 109.5},
+        ]
+        self.assertEqual(detect_bullish_reversals(candles, self.levels), [])
 
 if __name__ == "__main__":
     unittest.main()
