@@ -7,7 +7,7 @@ import plotly.express as px
 import streamlit as st
 import yfinance as yf
 
-from angelone_provider import get_15m_candles, get_historical_candles, get_nse_eq_token_map
+from angelone_provider import get_historical_candles, get_nse_eq_token_map
 from constant import angelone_configured
 from database import (
     get_available_dates, get_watchlist, save_historical_15m_candles,
@@ -271,7 +271,7 @@ if available_dates:
             f"Selected stocks are tested using saved watchlist opening candles or archived 09:15 candles."
         )
 
-        provider_label = "SQLite archive → Angel One SmartAPI" if angelone_configured() else "SQLite archive only (Angel One not configured)"
+        provider_label = "SQLite archive only — backtesting never calls Angel One"
         st.caption(f"Historical data source: {provider_label}")
         run = st.button("▶ Run Fibonacci Backtest", type="primary", use_container_width=True, disabled=not eligible_dates or not selected_symbols)
 
@@ -283,28 +283,11 @@ else:
     max_recovery_bars = 8
 
 def fetch_candles(symbol, trade_day, token=None):
-    cached = get_historical_15m_candles(symbol, trade_day)
-    if cached:
-        return cached
-    if angelone_configured():
-        if not token:
-            raise RuntimeError("Angel One NSE instrument token is missing.")
-        end_time = datetime.combine(trade_day, time(15, 31), tzinfo=IST)
-        raw = get_15m_candles(symbol, token, trade_day, end_time)
-        rows = normalize_candle_rows(raw, IST)
-        if rows:
-            save_historical_15m_candles(symbol, rows)
+    cached = get_historicadef fetch_candles(symbol, trade_day):
+    rows = get_historical_15m_candles(symbol, trade_day)
+    if rows:
         return rows
-    raise RuntimeError(
-        "No saved 15-minute candles for this date. Connect Angel One and use "
-        "'Download last 6 months data' before running this backtest."
-    )
-
-
-
-if run:
-    if not selected_symbols:
-        st.warning("Select at least one stock.")
+    return []one stock.")
     else:
         work = []
         for day in eligible_dates:
@@ -338,13 +321,13 @@ if run:
             for day, row in work
             if not get_historical_15m_candles(row["symbol"], day)
         ]
-        token_map = {}
-        if missing_history and angelone_configured():
-            try:
-                token_map = get_nse_eq_token_map(sorted(set(symbol for _, symbol in missing_history)))
-            except Exception as exc:
-                st.error(f"Could not load Angel One instrument master: {exc}")
-                st.stop()
+        if missing_history:
+            missing_symbols = sorted(set(symbol for _, symbol in missing_history))
+            st.warning(
+                f"{len(missing_history):,} stock-days have no saved candles in the six-month archive "
+                f"({len(missing_symbols):,} symbols). They will be skipped. "
+                "Backtesting will not download data from Angel One."
+            )
 
         progress = st.progress(0, text="Preparing historical backtest...")
         status = st.empty()
@@ -355,7 +338,9 @@ if run:
             symbol = stock["symbol"]
             status.caption(f"{index}/{len(work)} · {symbol} · {trade_day:%d %b %Y}")
             try:
-                candles = fetch_candles(symbol, trade_day, token_map.get(symbol))
+                candles = fetch_candles(symbol, trade_day)
+                if not candles:
+                    continue
                 day_candles = [
                     candle for candle in candles
                     if candle["timestamp"].date() == trade_day
