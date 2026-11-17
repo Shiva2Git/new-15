@@ -28,6 +28,7 @@ def create_fib_chart(symbol, company, candles, impulse_low, impulse_high, signal
     volume_axis.set_facecolor("#0b1120")
 
     signal_index = len(rows) - 1
+    sweep_index = next((i for i, candle in enumerate(rows) if candle["timestamp"] == signal.get("sweep_time")), None)
     for index, candle in enumerate(rows):
         bullish = candle["close"] >= candle["open"]
         candle_color = "#16c784" if bullish else "#ea3943"
@@ -57,22 +58,36 @@ def create_fib_chart(symbol, company, candles, impulse_low, impulse_high, signal
 
     axis.axhline(impulse_high, color="#94a3b8", linewidth=1.4, linestyle=":", alpha=0.9)
     axis.axhline(impulse_low, color="#94a3b8", linewidth=1.4, linestyle=":", alpha=0.9)
-    axis.axvspan(signal_index - 0.48, signal_index + 0.48, color="#f8fafc", alpha=0.09, zorder=0)
+    axis.axvspan(signal_index - 0.48, signal_index + 0.48, color="#16c784", alpha=0.12, zorder=0)
     axis.scatter(
-        [signal_index], [signal["candle_low"]], marker="v", s=190,
-        color="#f8fafc", edgecolors="#0b1120", linewidths=1.5, zorder=6
+        [signal_index], [signal["candle_close"]], marker="^", s=220,
+        color="#16c784", edgecolors="#0b1120", linewidths=1.5, zorder=7
     )
     axis.annotate(
-        f"SWEEP {signal['fib_ratio']:.3f}",
-        xy=(signal_index, signal["candle_low"]),
-        xytext=(max(0, signal_index - 5), signal["candle_low"]),
-        color="#f8fafc", fontsize=12, fontweight="bold",
-        arrowprops={"arrowstyle": "->", "color": "#f8fafc", "lw": 1.6},
-        bbox={"boxstyle": "round,pad=0.45", "facecolor": "#172338", "edgecolor": "#64748b"}
+        "BUY CONFIRM",
+        xy=(signal_index, signal["candle_close"]),
+        xytext=(max(0, signal_index - 5), signal["candle_close"]),
+        color="#bbf7d0", fontsize=12, fontweight="bold",
+        arrowprops={"arrowstyle": "->", "color": "#16c784", "lw": 1.8},
+        bbox={"boxstyle": "round,pad=0.45", "facecolor": "#064e3b", "edgecolor": "#16c784"}
     )
+    if sweep_index is not None:
+        axis.axvspan(sweep_index - 0.48, sweep_index + 0.48, color="#f59e0b", alpha=0.12, zorder=0)
+        axis.scatter(
+            [sweep_index], [signal["sweep_low"]], marker="v", s=190,
+            color="#f59e0b", edgecolors="#0b1120", linewidths=1.5, zorder=6
+        )
+        axis.annotate(
+            "LIQUIDITY SWEEP",
+            xy=(sweep_index, signal["sweep_low"]),
+            xytext=(max(0, sweep_index - 5), signal["sweep_low"]),
+            color="#fde68a", fontsize=11, fontweight="bold",
+            arrowprops={"arrowstyle": "->", "color": "#f59e0b", "lw": 1.6},
+            bbox={"boxstyle": "round,pad=0.45", "facecolor": "#451a03", "edgecolor": "#f59e0b"}
+        )
 
     axis.set_title(
-        f"{symbol}  |  {company}  |  15-MINUTE FIBONACCI SWEEP",
+        f"{symbol}  |  {company}  |  15-MINUTE FIB SWEEP + REVERSAL",
         color="#f8fafc", fontsize=20, fontweight="bold", loc="left", pad=22
     )
     axis.set_ylabel("PRICE (₹)", color="#cbd5e1", fontsize=13, labelpad=12)
