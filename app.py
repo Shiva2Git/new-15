@@ -12,7 +12,7 @@ from fib_chart import create_telegram_test_chart
 from fib_monitor import monitor_fibonacci_watchlist
 from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
-from scanner import MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
+from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -41,7 +41,7 @@ with st.sidebar:
     st.divider()
     st.markdown("**Strategy rules**")
     st.write("• Candle: 9:15–9:30 AM")
-    st.write("• Minimum gain: 3.5%")
+    st.write("• 15m Open-to-Close gain: 6%–9%")
     st.write("• Price: ₹50–₹3,000")
     st.write("• Auto scan: 9:31 AM IST")
     st.divider()
@@ -83,7 +83,7 @@ st.markdown("""
 
 c1,c2,c3,c4 = st.columns(4)
 c1.metric("Universe","Nifty 500 EQ")
-c2.metric("Minimum gain",f"{MIN_GAIN_PCT:.1f}%")
+c2.metric("15m candle gain",f"{MIN_GAIN_PCT:.1f}%–{MAX_GAIN_PCT:.1f}%")
 c3.metric("Price range",f"₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
 market_open = now.weekday()<5 and time(9,15)<=now.time()<=time(15,30)
 c4.metric("Market session","Open" if market_open else "Outside hours")
