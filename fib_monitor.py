@@ -49,17 +49,14 @@ def monitor_fibonacci_watchlist(trade_date=None):
                 and candle["timestamp"] + timedelta(minutes=15) <= now
             ]
             stats["checked"] += 1
-            if not completed:
+            if len(completed) < 6:
                 continue
 
             fib_levels = calculate_fib_levels(float(stock["low"]), float(stock["high"]))
             signals = detect_bullish_reversals(completed, fib_levels)
             sweep_count = sum(
                 1 for candle in completed
-                if any(
-                    float(candle["low"]) < level and float(candle["close"]) > level
-                    for level in fib_levels.values()
-                )
+                if any(float(candle["low"]) < level and float(candle["close"]) > level for level in fib_levels.values())
             )
             stats["pending_sweeps"] += max(0, sweep_count - len(signals))
 
@@ -89,21 +86,21 @@ def monitor_fibonacci_watchlist(trade_date=None):
                     )
                     safe_company = html.escape(str(stock["company"] or symbol))
                     caption = (
-                        f"🟢 <b>15M FIB SWEEP + REVERSAL BUY CONFIRMED</b>\n\n"
+                        f"🟢 <b>15M SELL-SIDE REVERSAL BUY CONFIRMED</b>\n\n"
                         f"📌 <b>Stock:</b> <code>{symbol}</code> · {safe_company}\n"
-                        f"🎯 <b>Liquidity swept:</b> <code>Fib {signal['fib_ratio']:.3f}</code> at <code>₹{signal['fib_price']:.2f}</code>\n"
-                        f"🧹 <b>Sweep time:</b> <code>{signal['sweep_time'].strftime('%H:%M')} IST</code>\n"
-                        f"📉 <b>Sweep low:</b> <code>₹{signal['sweep_low']:.2f}</code>\n"
-                        f"📈 <b>Sweep candle high:</b> <code>₹{signal['sweep_high']:.2f}</code>\n\n"
-                        f"✅ <b>Reversal confirmation:</b> bullish 15m close above sweep candle high\n"
-                        f"🕯️ <b>Confirmation time:</b> <code>{signal['candle_time'].strftime('%H:%M')} IST</code>\n"
+                        f"🎯 <b>Fib location:</b> <code>{signal['fib_ratio']:.3f}</code> at <code>₹{signal['fib_price']:.2f}</code>\n"
+                        f"🧹 <b>Sell-side sweep:</b> <code>{signal['sweep_time'].strftime('%H:%M')} IST</code> · low <code>₹{signal['sweep_low']:.2f}</code>\n"
+                        f"↩️ <b>Liquidity reclaimed:</b> close above prior swing low <code>₹{signal['swept_swing_low']:.2f}</code>\n"
+                        f"📐 <b>Bullish MSS:</b> 15m close broke <code>₹{signal['structure_break_level']:.2f}</code>\n"
+                        f"💥 <b>Displacement:</b> body <code>{signal['displacement_body_ratio']:.2f}x</code> prior median; close in upper 35%\n\n"
+                        f"🕯️ <b>Confirmation:</b> <code>{signal['candle_time'].strftime('%H:%M')} IST</code>\n"
                         f"💰 <b>BUY reference:</b> <code>₹{signal['candle_close']:.2f}</code>\n"
-                        f"🛑 <b>Invalidation reference:</b> <code>₹{signal['invalidation_price']:.2f}</code>\n"
+                        f"🛑 <b>Invalidation:</b> <code>₹{signal['invalidation_price']:.2f}</code> (sweep low)\n"
                         f"📦 <b>Confirmation volume:</b> <code>{int(confirmation['volume']):,}</code>\n"
                         f"⏱️ <b>Bars after sweep:</b> <code>{signal['confirmation_bars']}</code>\n\n"
                         f"📍 <b>Opening range:</b> <code>₹{float(stock['low']):.2f} – ₹{float(stock['high']):.2f}</code>\n"
                         f"📅 <b>Date:</b> <code>{trade_date.isoformat()}</code>\n"
-                        "⚠️ <b>Research alert only:</b> wait for candle close; no order is placed."
+                        "⚠️ <b>Research alert only:</b> no order is placed; confirmation does not guarantee continuation."
                     )
                     send_fib_alert_photo(chart, caption)
                     finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "sent", "")
