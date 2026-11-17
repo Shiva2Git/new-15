@@ -10,7 +10,8 @@ IST = ZoneInfo("Asia/Kolkata")
 UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty500.csv"
 MIN_PRICE = 150.0
 MAX_PRICE = 3000.0
-MIN_GAIN_PCT = 3.5
+MIN_GAIN_PCT = 6.0
+MAX_GAIN_PCT = 9.0
 MAX_INTRADAY_LOOKBACK_DAYS = 60
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ def scan_nifty500(target_date=None, progress_callback=None):
                     op = float(candle["Open"])
                     close = float(candle["Close"])
                     gain = ((close - op) / op) * 100 if op > 0 else -999
-                    if MIN_PRICE <= close <= MAX_PRICE and gain >= MIN_GAIN_PCT:
+                    if MIN_PRICE <= close <= MAX_PRICE and MIN_GAIN_PCT <= gain <= MAX_GAIN_PCT:
                         item = metadata[ticker]
                         results.append({
                             "symbol": item["symbol"],
