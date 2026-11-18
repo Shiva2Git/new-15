@@ -4,7 +4,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from database import get_agent_results, get_agent_alerts, get_watchlist
-from agent_coordinator import run_three_agents
+from agent_coordinator import run_three_agents, collect_watchlist_news
+from telegram_alerts import send_agent_news_digest
 
 IST = ZoneInfo("Asia/Kolkata")
 st.set_page_config(page_title="Three-Agent Intelligence", page_icon="🧠", layout="wide")
@@ -20,8 +21,20 @@ else:
     with st.expander("Today's scanner-selected stocks"):
         st.dataframe(pd.DataFrame([dict(x) for x in stocks])[["symbol", "company", "close", "gain_pct", "volume"]], use_container_width=True, hide_index=True)
 
-    if st.button("Run agents now", type="primary"):
-        with st.spinner("Running news, volume/order-flow and five-minute entry analysis..."):
+    news_col, run_col = st.columns(2)
+    with news_col:
+        if st.button("Send 7-day news digest to Telegram"):
+            with st.spinner("Collecting recent company headlines and sending Telegram digest..."):
+                try:
+                    news_items = collect_watchlist_news(stocks)
+                    sent = send_agent_news_digest(news_items)
+                    st.success(f"Telegram news digest sent: {sent['stocks_included']} stocks across {sent['messages_sent']} message(s).")
+                except Exception as exc:
+                    st.error(f"Could not send news digest: {exc}")
+    with run_col:
+        run_now = st.button("Run agents now", type="primary")
+    if run_now:
+        with st.spinner("Running news, volume and five-minute entry analysis..."):
             outcome = run_three_agents()
         st.success(f"Checked {outcome.get('checked', 0)} stocks · sent {outcome.get('alerts', 0)} new alerts.")
         if outcome.get("message"):
@@ -37,7 +50,6 @@ if results:
             "Confidence (research score)": x["confidence"],
             "News": x["news"].get("sentiment", "UNKNOWN"),
             "Relative 5m volume": x["volume"].get("relative_volume", 0),
-            "Order-book": x["volume"].get("orderbook", {}).get("pressure", "UNAVAILABLE"),
             "Entry state": x["entry"].get("status", "WAITING"),
             "Updated": x["updated_at"],
         })
@@ -56,7 +68,7 @@ if results:
                 if x["news"].get("error"):
                     st.caption(x["news"]["error"])
             with right:
-                st.markdown("**Agent 2 · Volume & order flow**")
+                st.markdown("**Agent 2 · Volume & daily momentum**")
                 st.json(x["volume"])
             st.markdown("**Agent 3 · Five-minute entry intelligence**")
             st.write(x["entry"].get("status", "WAITING"), "—", x["entry"].get("reason", ""))
@@ -80,4 +92,4 @@ if alerts:
 else:
     st.caption("No early setup or confirmed entry alerts recorded yet.")
 
-st.caption("News keyword sentiment is a lightweight headline filter, not verified fundamental research. Market depth is aggregated displayed liquidity, not confirmed executions. Scores are heuristic and unvalidated. This dashboard never places orders.")
+st.caption("Agent 1 scans Google News RSS headlines from the last 7 days. Sentiment is a keyword-based screening aid, not verified fundamental research. Agent 2 uses 5-minute relative volume and 5D/10D/20D returns. Agent 3 checks completed 5-minute candles for a bullish liquidity sweep, displacement, FVG and retest. Scores are heuristic and unvalidated. This dashboard never places orders.")
