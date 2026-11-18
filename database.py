@@ -173,6 +173,8 @@ def save_scan(rows, scanned_count, source, status="success", message="", trade_d
         trade_date = trade_date.isoformat()
     trade_date = str(trade_date)
     with connection() as conn:
+        if status == "success":
+            conn.execute("DELETE FROM daily_watchlist WHERE trade_date = ?", (trade_date,))
         for row in rows:
             conn.execute("""
                 INSERT INTO daily_watchlist
