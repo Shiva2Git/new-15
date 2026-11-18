@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from database import init_db, save_scan
+from database import get_app_setting, init_db, save_scan
 from fib_monitor import monitor_fibonacci_watchlist
 from orderbook_monitor import evaluate_orderbook_alerts
 from scanner import scan_nifty500
@@ -19,8 +19,9 @@ def scheduled_scan():
     if datetime.now(IST).weekday() >= 5:
         return
     try:
-        rows, scanned = scan_nifty500()
-        save_scan(rows, scanned, "scheduler", message="Scheduled 9:31 AM IST scan completed.")
+        gain_mode = get_app_setting("opening_gain_mode", "open_close")
+        rows, scanned = scan_nifty500(gain_mode=gain_mode)
+        save_scan(rows, scanned, "scheduler", message=f"Scheduled 9:31 AM IST scan completed · gain method: {gain_mode}.")
         logger.info("Scheduled opening scan: %s scanned, %s selected", scanned, len(rows))
     except Exception as exc:
         logger.exception("Scheduled opening scan failed")
