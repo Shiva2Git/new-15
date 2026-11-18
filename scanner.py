@@ -60,7 +60,24 @@ def first_candle(data, ticker, target_date):
     data = data[(data.index.time >= time(9, 15)) & (data.index.time < time(9, 30))]
     return (data.iloc[0], data.index[0]) if not data.empty else None
 
-def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAIN_PCT, max_gain_pct=MAX_GAIN_PCT):
+def calculate_candle_gain(candle, gain_mode="open_close"):
+    mode = str(gain_mode).strip().lower().replace("-", "_").replace(" ", "_")
+    if mode in ("open_to_close", "open_close"):
+        base = float(candle["Open"])
+        numerator = float(candle["Close"]) - base
+    elif mode in ("low_to_high", "low_high"):
+        base = float(candle["Low"])
+        numerator = float(candle["High"]) - base
+    else:
+        raise ValueError("gain_mode must be 'open_close' or 'low_high'.")
+    return (numerator / base) * 100 if base > 0 else -999
+
+
+def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAIN_PCT, max_gain_pct=MAX_GAIN_PCT, gain_mode="open_close"):
+    gain_mode = str(gain_mode).strip().lower().replace("-", "_").replace(" ", "_")
+    if gain_mode not in ("open_close", "open_to_close", "low_high", "low_to_high"):
+        raise ValueError("gain_mode must be 'open_close' or 'low_high'.")
+    gain_mode = "low_high" if gain_mode in ("low_high", "low_to_high") else "open_close"
     if min_gain_pct > max_gain_pct:
         raise ValueError("Minimum gain cannot exceed maximum gain.")
     now = datetime.now(IST)
@@ -118,7 +135,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAI
                 try:
                     op = float(candle["Open"])
                     close = float(candle["Close"])
-                    gain = ((close - op) / op) * 100 if op > 0 else -999
+                    gain = calculate_candle_gain(candle, gain_mode)
                     if MIN_PRICE <= close <= MAX_PRICE and min_gain_pct <= gain <= max_gain_pct:
                         item = metadata[ticker]
                         results.append({
@@ -130,7 +147,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAI
                             "low": float(candle["Low"]),
                             "close": close,
                             "volume": int(candle.get("Volume", 0) or 0),
-                            "gain_pct": round(gain, 3)
+                            "gain_pct": round(gain, 3),
+                            "gain_mode": gain_mode
                         })
                 except (TypeError, ValueError, KeyError):
                     logger.exception("Invalid candle: %s", ticker)
