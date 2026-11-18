@@ -41,7 +41,8 @@ with st.sidebar:
     st.divider()
     st.markdown("**Strategy rules**")
     st.write("• Candle: 9:15–9:30 AM")
-    st.write(f"• Default 15m Open-to-Close gain: {MIN_GAIN_PCT:.1f}%–{MAX_GAIN_PCT:.1f}%")
+    st.write(f"• Selected 15m gain method: {'Low-to-High' if st.session_state.get('opening_gain_mode') == 'Low-to-High' else 'Open-to-Close'}")
+    st.write(f"• Gain filter: {MIN_GAIN_PCT:.1f}%–{MAX_GAIN_PCT:.1f}%")
     st.write("• Price: ₹50–₹3,000")
     st.write("• Auto scan: 9:31 AM IST")
     st.divider()
@@ -81,6 +82,19 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
+st.markdown("### 15-minute candle gain calculation")
+gain_mode_label = st.segmented_control(
+    "Choose calculation method",
+    options=["Open-to-Close", "Low-to-High"],
+    default="Open-to-Close",
+    key="opening_gain_mode",
+    selection_mode="single",
+)
+gain_mode = "low_high" if gain_mode_label == "Low-to-High" else "open_close"
+st.caption(
+    "Open-to-Close: (Close − Open) ÷ Open × 100 · "
+    "Low-to-High: (High − Low) ÷ Low × 100"
+)
 st.markdown("### Opening candle gain filter")
 gain_col1, gain_col2 = st.columns(2)
 with gain_col1:
@@ -109,7 +123,7 @@ if not gain_filter_valid:
 
 c1,c2,c3,c4 = st.columns(4)
 c1.metric("Universe","Nifty 500 EQ")
-c2.metric("15m candle gain",f"{min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
+c2.metric(f"15m gain · {'Low-to-High' if gain_mode == 'low_high' else 'Open-to-Close'}",f"{min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
 c3.metric("Price range",f"₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
 market_open = now.weekday()<5 and time(9,15)<=now.time()<=time(15,30)
 c4.metric("Market session","Open" if market_open else "Outside hours")
@@ -147,10 +161,10 @@ if fetch:
             status.caption(f"{pct}% complete")
         try:
             with st.spinner(f"Fetching opening candle data for {selected_date:%d %b %Y}..."):
-                selected,scanned = scan_nifty500(selected_date,update,min_gain_pct=min_gain_pct,max_gain_pct=max_gain_pct)
+                selected,scanned = scan_nifty500(selected_date,update,min_gain_pct=min_gain_pct,max_gain_pct=max_gain_pct,gain_mode=gain_mode)
             save_scan(
                 selected,scanned,"date_fetch",
-                message=f"Date-specific fetch for {selected_date.isoformat()}",
+                message=f"Date-specific fetch for {selected_date.isoformat()} · gain method: {gain_mode}",
                 trade_date=selected_date
             )
             st.success(f"{selected_date:%d %b %Y}: checked {scanned} EQ stocks and found {len(selected)} qualifying stocks.")
@@ -180,7 +194,7 @@ if selected_rows:
     st.markdown("#### Selected stock")
     st.write(f"**{detail['company']} ({selected_symbol})**")
     d1,d2,d3,d4 = st.columns(4)
-    d1.metric("Opening gain",f"{detail['gain_pct']:.2f}%")
+    d1.metric(f"Opening gain · {'Low-to-High' if detail.get('gain_mode') == 'low_high' else 'Open-to-Close'}",f"{detail['gain_pct']:.2f}%")
     d2.metric("Opening close",f"₹{detail['close']:.2f}")
     d3.metric("15m volume",f"{int(detail['volume']):,}")
     d4.metric("Candle time",str(detail["candle_time"])[11:16])
