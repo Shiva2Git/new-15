@@ -93,7 +93,7 @@ def collect_watchlist_news(stocks):
     digest = []
     for stock in stocks or []:
         symbol = str(stock["symbol"])
-        company = str(stock.get("company") or symbol)
+        company = str(stock["company"] or symbol)
         digest.append({
             "symbol": symbol,
             "company": company,
