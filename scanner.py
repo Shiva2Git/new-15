@@ -10,7 +10,7 @@ IST = ZoneInfo("Asia/Kolkata")
 UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty500.csv"
 MIN_PRICE = 150.0
 MAX_PRICE = 3000.0
-MIN_GAIN_PCT = 3.0
+MIN_GAIN_PCT = 3.5
 MAX_GAIN_PCT = 9.0
 MAX_INTRADAY_LOOKBACK_DAYS = 60
 logger = logging.getLogger(__name__)
@@ -60,7 +60,9 @@ def first_candle(data, ticker, target_date):
     data = data[(data.index.time >= time(9, 15)) & (data.index.time < time(9, 30))]
     return (data.iloc[0], data.index[0]) if not data.empty else None
 
-def scan_nifty500(target_date=None, progress_callback=None):
+def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAIN_PCT, max_gain_pct=MAX_GAIN_PCT):
+    if min_gain_pct > max_gain_pct:
+        raise ValueError("Minimum gain cannot exceed maximum gain.")
     now = datetime.now(IST)
     target_date = target_date or now.date()
     if isinstance(target_date, datetime):
@@ -117,7 +119,7 @@ def scan_nifty500(target_date=None, progress_callback=None):
                     op = float(candle["Open"])
                     close = float(candle["Close"])
                     gain = ((close - op) / op) * 100 if op > 0 else -999
-                    if MIN_PRICE <= close <= MAX_PRICE and MIN_GAIN_PCT <= gain <= MAX_GAIN_PCT:
+                    if MIN_PRICE <= close <= MAX_PRICE and min_gain_pct <= gain <= max_gain_pct:
                         item = metadata[ticker]
                         results.append({
                             "symbol": item["symbol"],
