@@ -41,7 +41,7 @@ with st.sidebar:
     st.divider()
     st.markdown("**Strategy rules**")
     st.write("• Candle: 9:15–9:30 AM")
-    st.write(f"• 15m Open-to-Close gain: {min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
+    st.write(f"• Default 15m Open-to-Close gain: {MIN_GAIN_PCT:.1f}%–{MAX_GAIN_PCT:.1f}%")
     st.write("• Price: ₹50–₹3,000")
     st.write("• Auto scan: 9:31 AM IST")
     st.divider()
