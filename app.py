@@ -97,13 +97,14 @@ st.caption(
     "Low-to-High: (High − Low) ÷ Low × 100. The selected method is also used by the automatic 9:31 AM scan."
 )
 st.markdown("### Opening candle gain filter")
+st.caption("Default range: 6%–9%. After switching the calculation method, click Fetch Selected Date to recalculate and refresh that date's saved watchlist.")
 gain_col1, gain_col2 = st.columns(2)
 with gain_col1:
     min_gain_pct = st.number_input(
         "Minimum gain (%)",
         min_value=0.0,
         max_value=100.0,
-        value=3.5,
+        value=6.0,
         step=0.5,
         format="%.1f",
         key="opening_min_gain_pct",
