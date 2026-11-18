@@ -86,11 +86,11 @@ st.markdown("### 15-minute candle gain calculation")
 gain_mode_label = st.segmented_control(
     "Choose calculation method",
     options=["Open-to-Close", "Low-to-High"],
-    default=get_app_setting("opening_gain_mode", "open_close").replace("_", "-").title(),
+    default="Low-to-High" if get_app_setting("opening_gain_mode", "open_close") == "low_high" else "Open-to-Close",
     key="opening_gain_mode",
     selection_mode="single",
 )
-gain_mode = "low_high" if gain_mode_label == "Low-To-High" else "open_close"
+gain_mode = "low_high" if gain_mode_label == "Low-to-High" else "open_close"
 set_app_setting("opening_gain_mode", gain_mode)
 st.caption(
     "Open-to-Close: (Close − Open) ÷ Open × 100 · "
