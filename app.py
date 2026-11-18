@@ -180,6 +180,13 @@ if fetch:
 
 st.markdown(f"### Watchlist for {selected_date:%A, %d %B %Y}")
 selected_rows = get_watchlist(selected_date.isoformat())
+saved_modes = {str(row["gain_mode"] or "open_close") for row in selected_rows}
+if saved_modes and saved_modes != {gain_mode}:
+    st.warning(
+        f"The saved watchlist was generated using {', '.join(sorted(saved_modes))}. "
+        f"You selected {gain_mode}. Fetch this date again to replace the old list with stocks that qualify under the selected calculation."
+    )
+    selected_rows = []
 
 if selected_rows:
     frame = pd.DataFrame([dict(row) for row in selected_rows])
