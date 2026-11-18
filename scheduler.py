@@ -8,7 +8,9 @@ from apscheduler.triggers.cron import CronTrigger
 from database import get_app_setting, init_db, save_scan
 from fib_monitor import monitor_fibonacci_watchlist
 from scanner import scan_nifty500
-from agent_coordinator import run_three_agents
+from agent_coordinator import run_three_agents, collect_watchlist_news
+from telegram_alerts import send_agent_news_digest
+from database import get_watchlist, set_app_setting
 
 IST = ZoneInfo("Asia/Kolkata")
 _scheduler = None
@@ -25,6 +27,26 @@ def scheduled_scan():
     except Exception as exc:
         logger.exception("Scheduled opening scan failed")
         save_scan([], 0, "scheduler", status="error", message=str(exc))
+
+def scheduled_news_digest():
+    now = datetime.now(IST)
+    if now.weekday() >= 5:
+        return
+    digest_key = f"news_digest_sent_{now.date().isoformat()}"
+    if get_app_setting(digest_key, "0") == "1":
+        return
+    stocks = get_watchlist(now.date().isoformat())
+    if not stocks:
+        logger.info("News digest skipped: today's opening watchlist is empty.")
+        return
+    try:
+        items = collect_watchlist_news(stocks)
+        outcome = send_agent_news_digest(items)
+        set_app_setting(digest_key, "1")
+        logger.info("Scheduled news digest sent: %s", outcome)
+    except Exception:
+        logger.exception("Scheduled Telegram news digest failed")
+
 
 def scheduled_fibonacci_monitor():
     now = datetime.now(IST)
@@ -56,6 +78,13 @@ def start_scheduler():
         "coalesce": True,
         "misfire_grace_time": 300,
     }
+    _scheduler.add_job(
+        scheduled_news_digest,
+        CronTrigger(day_of_week="mon-fri", hour=9, minute=36, timezone=IST),
+        id="three_agent_daily_news_digest", replace_existing=True,
+        max_instances=1, coalesce=True, misfire_grace_time=600
+    )
+
     _scheduler.add_job(
         scheduled_fibonacci_monitor,
         CronTrigger(day_of_week="mon-fri", hour=9, minute=46, timezone=IST),
