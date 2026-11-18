@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
-from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, init_db, save_scan
+from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, get_app_setting, set_app_setting, init_db, save_scan
 from constant import angelone_configured, telegram_configured, get_telegram_configuration_error
 from telegram_alerts import send_telegram_test_message, send_fib_alert_photo
 from fib_chart import create_telegram_test_chart
@@ -86,14 +86,15 @@ st.markdown("### 15-minute candle gain calculation")
 gain_mode_label = st.segmented_control(
     "Choose calculation method",
     options=["Open-to-Close", "Low-to-High"],
-    default="Open-to-Close",
+    default=get_app_setting("opening_gain_mode", "open_close").replace("_", "-").title(),
     key="opening_gain_mode",
     selection_mode="single",
 )
-gain_mode = "low_high" if gain_mode_label == "Low-to-High" else "open_close"
+gain_mode = "low_high" if gain_mode_label == "Low-To-High" else "open_close"
+set_app_setting("opening_gain_mode", gain_mode)
 st.caption(
     "Open-to-Close: (Close − Open) ÷ Open × 100 · "
-    "Low-to-High: (High − Low) ÷ Low × 100"
+    "Low-to-High: (High − Low) ÷ Low × 100. The selected method is also used by the automatic 9:31 AM scan."
 )
 st.markdown("### Opening candle gain filter")
 gain_col1, gain_col2 = st.columns(2)
