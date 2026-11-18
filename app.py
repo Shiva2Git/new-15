@@ -39,13 +39,6 @@ with st.sidebar:
     st.markdown("## 📈 NSE Momentum")
     st.caption("Nifty 500 · EQ series · Opening 15-minute scanner")
     st.divider()
-    st.markdown("**Opening gain filter**")
-    min_gain_pct = st.number_input("Minimum gain (%)", min_value=0.0, max_value=100.0, value=3.5, step=0.5, format="%.1f")
-    max_gain_pct = st.number_input("Maximum gain (%)", min_value=0.0, max_value=100.0, value=9.0, step=0.5, format="%.1f")
-    gain_filter_valid = min_gain_pct <= max_gain_pct
-    if not gain_filter_valid:
-        st.error("Minimum gain cannot exceed maximum gain.")
-    st.divider()
     st.markdown("**Strategy rules**")
     st.write("• Candle: 9:15–9:30 AM")
     st.write(f"• 15m Open-to-Close gain: {min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
@@ -87,6 +80,32 @@ st.markdown("""
 <p>Select any trading date to fetch its opening momentum stocks or review saved results.</p>
 </div>
 """, unsafe_allow_html=True)
+
+st.markdown("### Opening candle gain filter")
+gain_col1, gain_col2 = st.columns(2)
+with gain_col1:
+    min_gain_pct = st.number_input(
+        "Minimum gain (%)",
+        min_value=0.0,
+        max_value=100.0,
+        value=3.5,
+        step=0.5,
+        format="%.1f",
+        key="opening_min_gain_pct",
+    )
+with gain_col2:
+    max_gain_pct = st.number_input(
+        "Maximum gain (%)",
+        min_value=0.0,
+        max_value=100.0,
+        value=9.0,
+        step=0.5,
+        format="%.1f",
+        key="opening_max_gain_pct",
+    )
+gain_filter_valid = min_gain_pct <= max_gain_pct
+if not gain_filter_valid:
+    st.error("Minimum gain cannot exceed maximum gain.")
 
 c1,c2,c3,c4 = st.columns(4)
 c1.metric("Universe","Nifty 500 EQ")
