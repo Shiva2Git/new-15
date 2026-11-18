@@ -41,6 +41,10 @@ def init_db():
             )
         """)
 
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_watchlist)").fetchall()}
+        if "gain_mode" not in columns:
+            conn.execute("ALTER TABLE daily_watchlist ADD COLUMN gain_mode TEXT NOT NULL DEFAULT 'open_close'")
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS fib_alerts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,13 +169,18 @@ def save_scan(rows, scanned_count, source, status="success", message="", trade_d
             conn.execute("""
                 INSERT INTO daily_watchlist
                 (trade_date, symbol, company, candle_time, open, high, low, close,
-                 volume, gain_pct, fetched_at, source)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(trade_date, symbol) DO NOTHING
+                 volume, gain_pct, gain_mode, fetched_at, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(trade_date, symbol) DO UPDATE SET
+                    company=excluded.company, candle_time=excluded.candle_time,
+                    open=excluded.open, high=excluded.high, low=excluded.low,
+                    close=excluded.close, volume=excluded.volume,
+                    gain_pct=excluded.gain_pct, gain_mode=excluded.gain_mode,
+                    fetched_at=excluded.fetched_at, source=excluded.source
             """, (
                 trade_date, row["symbol"], row.get("company", ""), row["candle_time"],
                 row["open"], row["high"], row["low"], row["close"],
-                int(row.get("volume", 0)), row["gain_pct"], now, source
+                int(row.get("volume", 0)), row["gain_pct"], row.get("gain_mode", "open_close"), now, source
             ))
         conn.execute("""
             INSERT INTO scan_runs
