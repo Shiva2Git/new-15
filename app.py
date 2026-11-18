@@ -41,7 +41,7 @@ with st.sidebar:
     st.divider()
     st.markdown("**Strategy rules**")
     st.write("• Candle: 9:15–9:30 AM")
-    st.write("• 15m Open-to-Close gain: 6%–9%")
+    st.write(f"• 15m Open-to-Close gain: {min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
     st.write("• Price: ₹50–₹3,000")
     st.write("• Auto scan: 9:31 AM IST")
     st.divider()
@@ -81,9 +81,35 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
+st.markdown("### Opening candle gain filter")
+gain_col1, gain_col2 = st.columns(2)
+with gain_col1:
+    min_gain_pct = st.number_input(
+        "Minimum gain (%)",
+        min_value=0.0,
+        max_value=100.0,
+        value=3.5,
+        step=0.5,
+        format="%.1f",
+        key="opening_min_gain_pct",
+    )
+with gain_col2:
+    max_gain_pct = st.number_input(
+        "Maximum gain (%)",
+        min_value=0.0,
+        max_value=100.0,
+        value=9.0,
+        step=0.5,
+        format="%.1f",
+        key="opening_max_gain_pct",
+    )
+gain_filter_valid = min_gain_pct <= max_gain_pct
+if not gain_filter_valid:
+    st.error("Minimum gain cannot exceed maximum gain.")
+
 c1,c2,c3,c4 = st.columns(4)
 c1.metric("Universe","Nifty 500 EQ")
-c2.metric("15m candle gain",f"{MIN_GAIN_PCT:.1f}%–{MAX_GAIN_PCT:.1f}%")
+c2.metric("15m candle gain",f"{min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
 c3.metric("Price range",f"₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
 market_open = now.weekday()<5 and time(9,15)<=now.time()<=time(15,30)
 c4.metric("Market session","Open" if market_open else "Outside hours")
@@ -110,6 +136,8 @@ if fetch:
         st.warning("The selected date is a weekend. Choose an NSE trading day.")
     elif selected_date == today and now.time() < time(9,31):
         st.warning("Today's first 15-minute candle is not complete. Fetch after 9:31 AM IST.")
+    elif not gain_filter_valid:
+        st.warning("Correct the opening gain range before fetching.")
     else:
         progress = st.progress(0,text="Preparing Nifty 500 EQ scan")
         status = st.empty()
@@ -119,7 +147,7 @@ if fetch:
             status.caption(f"{pct}% complete")
         try:
             with st.spinner(f"Fetching opening candle data for {selected_date:%d %b %Y}..."):
-                selected,scanned = scan_nifty500(selected_date,update)
+                selected,scanned = scan_nifty500(selected_date,update,min_gain_pct=min_gain_pct,max_gain_pct=max_gain_pct)
             save_scan(
                 selected,scanned,"date_fetch",
                 message=f"Date-specific fetch for {selected_date.isoformat()}",
