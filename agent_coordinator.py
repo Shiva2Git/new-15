@@ -10,7 +10,6 @@ import requests
 
 from angelone_provider import get_5m_candles, get_daily_candles, get_nse_eq_token_map
 from database import get_watchlist, save_agent_result, claim_agent_alert, finish_agent_alert
-from orderbook_monitor import get_orderbook_status
 from telegram_alerts import send_agent_alert
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -45,32 +44,62 @@ def _news_for(symbol, company):
     cached = _news_cache.get(symbol)
     if cached and now - cached["at"] < 900:
         return cached["data"]
-    query = quote(f"{company or symbol} NSE stock company India")
-    url = f"https://news.google.com/rss/search?q={query}+when:2d&hl=en-IN&gl=IN&ceid=IN:en"
-    result = {"sentiment": "UNKNOWN", "headlines": [], "checked_at": datetime.now(IST).isoformat(timespec="minutes")}
+    query = quote(f'"{company or symbol}" India company stock')
+    url = f"https://news.google.com/rss/search?q={query}+when:7d&hl=en-IN&gl=IN&ceid=IN:en"
+    result = {
+        "sentiment": "UNKNOWN", "headlines": [],
+        "window": "7 days", "checked_at": datetime.now(IST).isoformat(timespec="minutes"),
+        "source": "Google News RSS"
+    }
     try:
-        response = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        response = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
         response.raise_for_status()
         root = ET.fromstring(response.content)
-        positive = ("order win", "contract", "profit", "growth", "expansion", "approval", "partnership", "acquisition", "record", "upgrade", "dividend", "capacity")
-        negative = ("fraud", "default", "loss", "probe", "ban", "downgrade", "resign", "penalty", "warning", "insolvency", "recall")
+        positive = ("order win", "contract", "profit", "growth", "expansion", "approval", "partnership", "acquisition", "record", "upgrade", "dividend", "capacity", "strong results", "raises guidance")
+        negative = ("fraud", "default", "loss", "probe", "ban", "downgrade", "resign", "penalty", "warning", "insolvency", "recall", "investigation", "weak results", "cuts guidance")
         score = 0
-        for item in root.findall(".//item")[:8]:
+        for item in root.findall(".//item")[:10]:
             title = (item.findtext("title") or "").strip()
             link = (item.findtext("link") or "").strip()
             published = (item.findtext("pubDate") or "").strip()
             low = title.lower()
-            score += sum(1 for word in positive if word in low)
-            score -= sum(1 for word in negative if word in low)
+            positive_hits = sum(1 for word in positive if word in low)
+            negative_hits = sum(1 for word in negative if word in low)
+            headline_sentiment = "POSITIVE" if positive_hits > negative_hits else "NEGATIVE" if negative_hits > positive_hits else "NEUTRAL"
+            try:
+                published_dt = parsedate_to_datetime(published)
+                if published_dt.tzinfo is None:
+                    published_dt = published_dt.replace(tzinfo=IST)
+                age_days = max(0, (datetime.now(IST) - published_dt.astimezone(IST)).total_seconds() / 86400)
+                if age_days > 7.5:
+                    continue
+            except (TypeError, ValueError, OverflowError):
+                age_days = None
+            score += positive_hits - negative_hits
             if title:
-                result["headlines"].append({"title": title, "url": link, "published": published})
+                result["headlines"].append({
+                    "title": title, "url": link, "published": published,
+                    "age_days": round(age_days, 1) if age_days is not None else None,
+                    "sentiment": headline_sentiment
+                })
         result["sentiment"] = "POSITIVE" if score > 0 else "NEGATIVE" if score < 0 else "NEUTRAL" if result["headlines"] else "UNKNOWN"
-        result["source"] = "Google News RSS"
     except Exception as exc:
         result["error"] = str(exc)[:240]
     _news_cache[symbol] = {"at": now, "data": result}
     return result
 
+
+def collect_watchlist_news(stocks):
+    digest = []
+    for stock in stocks or []:
+        symbol = str(stock["symbol"])
+        company = str(stock.get("company") or symbol)
+        digest.append({
+            "symbol": symbol,
+            "company": company,
+            "news": _news_for(symbol, company)
+        })
+    return digest
 
 def _daily_stats(symbol, token, now):
     cached = _daily_cache.get(symbol)
@@ -150,21 +179,6 @@ def _entry_analysis(candles, state, symbol):
     return {"status": "WAITING", "reason": "No complete liquidity-sweep + displacement + bullish FVG sequence yet."}
 
 
-def _orderbook_for(symbol):
-    try:
-        for row in get_orderbook_status().get("rows", []):
-            if row.get("symbol") == symbol:
-                ltp = float(row.get("ltp") or 0)
-                bids = row.get("bids") or []
-                asks = row.get("asks") or []
-                bid_qty = sum(int(x.get("quantity", 0)) for x in bids if float(x.get("price", 0)) <= ltp and ltp - float(x.get("price", 0)) <= 0.30)
-                ask_qty = sum(int(x.get("quantity", 0)) for x in asks if float(x.get("price", 0)) >= ltp and float(x.get("price", 0)) - ltp <= 0.30)
-                return {"available": bool(ltp and bids), "ltp": ltp, "near_bid_qty": bid_qty, "near_ask_qty": ask_qty, "pressure": "BID_HEAVY" if bid_qty > ask_qty * 1.2 else "ASK_HEAVY" if ask_qty > bid_qty * 1.2 else "BALANCED"}
-    except Exception:
-        logger.exception("Could not read order-book status for %s", symbol)
-    return {"available": False, "pressure": "UNAVAILABLE"}
-
-
 def _volume_stats(candles, daily):
     vols = [x["volume"] for x in candles[:-1][-20:] if x["volume"] > 0]
     latest = candles[-1]["volume"] if candles else 0
@@ -202,13 +216,11 @@ def run_three_agents():
             news = _news_for(symbol, stock["company"] or symbol)
             daily = _daily_stats(symbol, token, now)
             volume = _volume_stats(candles, daily)
-            volume["orderbook"] = _orderbook_for(symbol)
             entry = _entry_analysis(candles, _signal_state, symbol)
             news_score = 1 if news["sentiment"] == "POSITIVE" else -1 if news["sentiment"] == "NEGATIVE" else 0
             vol_score = min(max((volume["relative_volume"] - 1) / 2, 0), 1)
-            flow_score = 0.5 if volume["orderbook"].get("pressure") == "BID_HEAVY" else 0 if volume["orderbook"].get("pressure") == "BALANCED" else -0.25
             tech_score = 1 if entry["status"] == "ENTRY_CONFIRMED" else 0.65 if entry["status"] == "SETUP_FORMED" else 0
-            confidence = round(max(0, min(100, 20 * (news_score + 1) / 2 + 20 * vol_score + 10 * max(flow_score, 0) + 50 * tech_score)), 1)
+            confidence = round(max(0, min(100, 20 * (news_score + 1) / 2 + 20 * vol_score + 60 * tech_score)), 1)
             decision = "ENTRY_CONFIRMED" if entry["status"] == "ENTRY_CONFIRMED" else "EARLY_SETUP" if entry["status"] == "SETUP_FORMED" else "WAIT"
             result = {
                 "symbol": symbol, "company": stock["company"] or "",
