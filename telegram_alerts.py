@@ -113,3 +113,50 @@ def send_agent_alert(alert):
         "⚠️ Research alert only. Confirm live price, liquidity and risk manually; no order is placed."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
+def send_agent_news_digest(items):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    blocks = [
+        "📰 <b>NEW-15 · 7-DAY STOCK NEWS DIGEST</b>",
+        "Recent company headlines and a keyword-based tone check. Verify the linked source before trading."
+    ]
+    for item in items or []:
+        news = item.get("news", {})
+        symbol = html.escape(str(item.get("symbol", "")))
+        company = html.escape(str(item.get("company", "")))
+        sentiment = html.escape(str(news.get("sentiment", "UNKNOWN")))
+        lines = [f"\n<b>{symbol} · {company}</b> — <b>{sentiment}</b>"]
+        headlines = news.get("headlines", [])
+        if not headlines:
+            lines.append("• No matching headline found in the last 7 days.")
+        for headline in headlines[:6]:
+            title = html.escape(str(headline.get("title", "")))
+            link = html.escape(str(headline.get("url", "")), quote=True)
+            published = html.escape(str(headline.get("published", "Date unavailable")))
+            if link.startswith("https://") or link.startswith("http://"):
+                lines.append(f'• <a href="{link}">{title}</a> <i>({published})</i>')
+            else:
+                lines.append(f"• {title} <i>({published})</i>")
+        if news.get("error"):
+            lines.append("⚠️ News fetch issue: " + html.escape(str(news["error"])[:180]))
+        blocks.append("\n".join(lines))
+    messages = []
+    current = ""
+    for block in blocks:
+        candidate = (current + "\n\n" + block).strip()
+        if len(candidate) > 3800 and current:
+            messages.append(current)
+            current = block
+        else:
+            current = candidate
+    if current:
+        messages.append(current)
+    results = []
+    for message in messages:
+        results.append(_post_telegram(
+            url, token,
+            json={"chat_id": chat_id, "text": message, "parse_mode": "HTML", "disable_web_page_preview": True}
+        ))
+    return {"messages_sent": len(results), "stocks_included": len(items or [])}
