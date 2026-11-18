@@ -46,6 +46,14 @@ def init_db():
             conn.execute("ALTER TABLE daily_watchlist ADD COLUMN gain_mode TEXT NOT NULL DEFAULT 'open_close'")
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS fib_alerts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -546,3 +554,20 @@ def update_historical_download_job(next_symbol_index, total_saved, completed_chu
         """, (int(next_symbol_index), int(total_saved), int(completed_chunks),
               int(failed_chunks), json.dumps(errors, ensure_ascii=False),
               str(status), now))
+
+
+def get_app_setting(key, default=None):
+    init_db()
+    with connection() as conn:
+        row = conn.execute("SELECT setting_value FROM app_settings WHERE setting_key=?", (str(key),)).fetchone()
+    return row["setting_value"] if row else default
+
+
+def set_app_setting(key, value):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute(
+            "INSERT INTO app_settings(setting_key,setting_value,updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value, updated_at=excluded.updated_at",
+            (str(key), str(value), now)
+        )
