@@ -316,12 +316,12 @@ else:
     st.info("No saved qualifying stocks for this date yet. Select the date and click Fetch Selected Date to retrieve its data.")
 
 st.markdown("### Fibonacci sweep monitor")
-st.caption("A Fibonacci sweep is only a setup, not a BUY alert. Alerts wait for a later completed bullish 15-minute candle to close above the sweep candle high.")
+st.caption("A Fibonacci touch is only a location filter. BUY alerts require a sell-side swing-low sweep and reclaim, bullish market-structure shift, and displacement on completed 15-minute candles.")
 monitor_col, monitor_help = st.columns([1,2])
 with monitor_col:
     run_monitor = st.button("🔎 Run Fibonacci Check Now", use_container_width=True)
 with monitor_help:
-    st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. Sweep setups are tracked silently; BUY confirmation must arrive within the next 4 completed candles.")
+    st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. A valid sweep must reclaim the prior 5-candle swing low; within 4 candles, price must break the pre-sweep structure high with a bullish displacement candle (body at least 1.25x the prior median and close in the upper 35%).")
 
 if run_monitor:
     if selected_date != today:
