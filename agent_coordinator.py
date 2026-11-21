@@ -103,22 +103,26 @@ def collect_watchlist_news(stocks):
     return digest
 
 def _daily_stats(symbol, token, now):
-    cached = _daily_cache.get(symbol)
+    cache_key = f"{now.date().isoformat()}:{symbol}"
+    cached = _daily_cache.get(cache_key)
     if cached and time.time() - cached["at"] < 1800:
         return cached["data"]
     result = {"return_5d": 0.0, "return_10d": 0.0, "return_20d": 0.0, "daily_volume": 0}
     try:
         rows = _parse_rows(get_daily_candles(symbol, token, now, 50))
         if rows:
-            closes = [x["close"] for x in rows]
-            last = closes[-1]
-            for n, key in ((5, "return_5d"), (10, "return_10d"), (20, "return_20d")):
-                if len(closes) > n and closes[-n-1]:
-                    result[key] = round((last / closes[-n-1] - 1) * 100, 2)
-            result["daily_volume"] = int(rows[-1]["volume"])
+            completed_days = [row for row in rows if row["time"].date() < now.date()]
+            if completed_days:
+                closes = [row["close"] for row in completed_days]
+                last_close = closes[-1]
+                for n, key in ((5, "return_5d"), (10, "return_10d"), (20, "return_20d")):
+                    if len(closes) > n and closes[-n-1]:
+                        result[key] = round((last_close / closes[-n-1] - 1) * 100, 2)
+            today_rows = [row for row in rows if row["time"].date() == now.date()]
+            result["daily_volume"] = int(today_rows[-1]["volume"] if today_rows else rows[-1]["volume"])
     except Exception as exc:
         result["error"] = str(exc)[:200]
-    _daily_cache[symbol] = {"at": time.time(), "data": result}
+    _daily_cache[cache_key] = {"at": time.time(), "data": result}
     return result
 
 
@@ -162,6 +166,11 @@ def _entry_analysis(candles, state, symbol):
         }
     if current.get("status") == "SETUP_FORMED" and candle_id != current.get("setup_candle"):
         lo, hi = current["fvg_low"], current["fvg_high"]
+        if last["low"] <= current["stop_loss"]:
+            current["status"] = "INVALIDATED"
+            current["invalidation_candle"] = candle_id
+            state[symbol] = current
+            return {"status": "INVALIDATED", "reason": "Price touched or broke the setup stop level; setup invalidated.", **current}
         retested = last["low"] <= hi and last["high"] >= lo
         reclaimed = last["close"] > (lo + hi) / 2 and last["close"] > last["open"]
         if retested and reclaimed:
@@ -171,18 +180,15 @@ def _entry_analysis(candles, state, symbol):
             current["last_alert"] = "ENTRY_CONFIRMED"
             state[symbol] = current
             return {"status": "ENTRY_CONFIRMED", "reason": "FVG retest held and a bullish five-minute candle closed above the FVG midpoint.", **current}
-        if last["close"] < current["stop_loss"]:
-            current["status"] = "INVALIDATED"
-            state[symbol] = current
-            return {"status": "INVALIDATED", "reason": "Price closed below the setup invalidation level.", **current}
     if current:
         return {"status": current.get("status", "WAITING"), "reason": "Monitoring the existing FVG setup for a retest and bullish reclaim.", **current}
     return {"status": "WAITING", "reason": "No complete liquidity-sweep + displacement + bullish FVG sequence yet."}
 
 
 def _volume_stats(candles, daily):
-    vols = [x["volume"] for x in candles[:-1][-20:] if x["volume"] > 0]
-    latest = candles[-1]["volume"] if candles else 0
+    completed = [x for x in candles if x["time"] + timedelta(minutes=5) <= datetime.now(IST)]
+    vols = [x["volume"] for x in completed[-21:-1] if x["volume"] > 0]
+    latest = completed[-1]["volume"] if completed else 0
     average = sum(vols) / len(vols) if vols else 0
     return {
         "latest_5m_volume": int(latest),
