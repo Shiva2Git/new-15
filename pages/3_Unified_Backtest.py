@@ -35,7 +35,8 @@ with st.expander("Strategy rules", expanded=False):
         """
         **Strategy 1 — Opening-range breakout**
         - 09:15 candle closes bullish.
-        - 09:30 candle closes inside candle 1's range and has a lower wick.
+        - 09:30 candle is bearish, closes inside candle 1's range, and has both upper and lower wicks.
+        - The 09:30 candle body must be smaller than each wick (matching the screenshot's small-body rejection candle).
         - 09:45 candle trades above candle 2 high.
 
         **Strategy 2 — Fibonacci reversal**
