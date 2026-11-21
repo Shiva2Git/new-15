@@ -379,21 +379,38 @@ def get_agent_results(trade_date=None):
         output.append(item)
     return output
 
-def claim_agent_alert(alert):
+def claim_agent_alert(alert, stale_after_minutes=10):
     import json
-    now = datetime.now(IST).isoformat(timespec="seconds")
+    now_dt = datetime.now(IST)
+    now = now_dt.isoformat(timespec="seconds")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        cur = conn.execute("""
-            INSERT OR IGNORE INTO agent_alerts
+        existing = conn.execute(
+            "SELECT status, updated_at FROM agent_alerts WHERE alert_key=?",
+            (alert["alert_key"],)
+        ).fetchone()
+        if existing and existing["status"] == "sent":
+            return False
+        if existing and existing["status"] == "sending":
+            try:
+                age = (now_dt - datetime.fromisoformat(existing["updated_at"])).total_seconds()
+                if age < stale_after_minutes * 60:
+                    return False
+            except (TypeError, ValueError):
+                pass
+        conn.execute("""
+            INSERT INTO agent_alerts
             (alert_key,symbol,alert_type,timeframe,candle_time,payload_json,status,error,created_at,updated_at)
             VALUES(?,?,?,?,?,?,'sending','',?,?)
+            ON CONFLICT(alert_key) DO UPDATE SET
+                payload_json=excluded.payload_json,
+                status='sending', error='', updated_at=excluded.updated_at
         """, (
             alert["alert_key"], alert["symbol"], alert["alert_type"],
             alert.get("timeframe", "5m"), alert["candle_time"],
             json.dumps(alert.get("payload", {}), ensure_ascii=False), now, now
         ))
-        return cur.rowcount == 1
+        return True
 
 def finish_agent_alert(alert_key, status, error=""):
     now = datetime.now(IST).isoformat(timespec="seconds")
