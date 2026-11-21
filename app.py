@@ -350,12 +350,12 @@ if run_opening_monitor:
             st.error(f"Opening-range monitor failed: {exc}")
 
 st.markdown("### Fibonacci sweep monitor")
-st.caption("A Fibonacci touch is only a location filter. BUY alerts require a sell-side swing-low sweep and reclaim, bullish market-structure shift, and displacement on completed 15-minute candles.")
+st.caption("A Fibonacci touch alone is not a BUY. The previous 15m candle must not sweep a level; the next candle must sweep and reclaim a Fib level; the third must close above the first candle's high; and the fourth must close bullish above the third.")
 monitor_col, monitor_help = st.columns([1,2])
 with monitor_col:
     run_monitor = st.button("🔎 Run Fibonacci Check Now", use_container_width=True)
 with monitor_help:
-    st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. A valid sweep must reclaim the prior 5-candle swing low; within 4 candles, price must break the pre-sweep structure high with a bullish displacement candle (body at least 1.25x the prior median and close in the upper 35%).")
+    st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. BUY confirmation follows the exact A/B/C/D sequence on completed 15m candles: A no Fib sweep, B Fib sweep and reclaim, C closes above A's high, D closes bullish above C's close. Entry is D's close; stop reference is B's low.")
 
 if run_monitor:
     if selected_date != today:
