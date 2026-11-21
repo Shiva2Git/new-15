@@ -513,12 +513,20 @@ def get_historical_15m_dates():
     return [row["trade_date"] for row in rows]
 
 
-def get_historical_15m_symbols():
+def get_historical_15m_symbols(trade_date=None):
     init_db()
     with connection() as conn:
-        rows = conn.execute("""
-            SELECT DISTINCT symbol FROM historical_15m_candles ORDER BY symbol
-        """).fetchall()
+        if trade_date is None:
+            rows = conn.execute("""
+                SELECT DISTINCT symbol FROM historical_15m_candles ORDER BY symbol
+            """).fetchall()
+        else:
+            day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
+            rows = conn.execute("""
+                SELECT DISTINCT symbol FROM historical_15m_candles
+                WHERE substr(candle_time, 1, 10) = ?
+                ORDER BY symbol
+            """, (day,)).fetchall()
     return [row["symbol"] for row in rows]
 
 
