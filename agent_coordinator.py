@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from angelone_provider import get_5m_candles, get_daily_candles, get_nse_eq_token_map
-from database import get_watchlist, save_agent_result, claim_agent_alert, finish_agent_alert
+from database import (get_watchlist, save_agent_result, claim_agent_alert, finish_agent_alert, get_agent_setup_state, save_agent_setup_state, clear_expired_agent_setup_state)
 from telegram_alerts import send_agent_alert
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 _news_cache = {}
 _daily_cache = {}
 _signal_state = {}
+_signal_state_date = None
 _last_run = 0.0
 
 
@@ -192,8 +193,12 @@ def _volume_stats(candles, daily):
 
 
 def run_three_agents():
-    global _last_run
+    global _last_run, _signal_state, _signal_state_date
     now = datetime.now(IST)
+    if _signal_state_date != now.date().isoformat():
+        clear_expired_agent_setup_state(now.date().isoformat())
+        _signal_state = get_agent_setup_state(now.date().isoformat())
+        _signal_state_date = now.date().isoformat()
     if now.weekday() >= 5 or now.time() < datetime.strptime("09:30", "%H:%M").time() or now.time() > datetime.strptime("15:30", "%H:%M").time():
         return {"checked": 0, "alerts": 0}
     if time.time() - _last_run < 45:
@@ -217,6 +222,8 @@ def run_three_agents():
             daily = _daily_stats(symbol, token, now)
             volume = _volume_stats(candles, daily)
             entry = _entry_analysis(candles, _signal_state, symbol)
+            if symbol in _signal_state:
+                save_agent_setup_state(symbol, now.date().isoformat(), _signal_state[symbol])
             news_score = 1 if news["sentiment"] == "POSITIVE" else -1 if news["sentiment"] == "NEGATIVE" else 0
             vol_score = min(max((volume["relative_volume"] - 1) / 2, 0), 1)
             tech_score = 1 if entry["status"] == "ENTRY_CONFIRMED" else 0.65 if entry["status"] == "SETUP_FORMED" else 0
