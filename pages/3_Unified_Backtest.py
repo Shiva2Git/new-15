@@ -1,34 +1,33 @@
 import json
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
-from angelone_provider import get_historical_candles, get_nse_eq_token_map
-from constant import angelone_configured
 from database import (
     get_app_setting,
     get_historical_15m_candles,
-    get_historical_15m_dates,
     get_historical_15m_symbols,
     set_app_setting,
     save_historical_15m_candles,
 )
-from fib_strategy import calculate_fib_levels, backtest_fib_reversal_sequences, normalize_candle_rows
+from fib_strategy import calculate_fib_levels, backtest_fib_reversal_sequences
 from opening_range_strategy import backtest_opening_range_buy
 from telegram_alerts import send_backtest_report
+from yfinance_backtest_data import download_yfinance_15m_batch
 
 IST = ZoneInfo("Asia/Kolkata")
-BATCH_SIZE = 10
-STATE_PREFIX = "unified_backtest_pipeline_"
+SOURCE = "Yahoo Finance"
+BATCH_SIZE = 20
+STATE_PREFIX = "unified_yf_backtest_pipeline_v1_"
 
 st.set_page_config(page_title="Unified Strategy Backtest", page_icon="🧪", layout="wide")
 st.title("🧪 Unified Historical Backtest")
 st.caption(
-    "Choose one NSE trading date. One click downloads that date for the complete EQ universe, "
-    "runs both strategies automatically, and sends matching setups to Telegram."
+    "Yahoo Finance 15-minute data only. Select one trading day, download the full EQ universe, "
+    "run both strategies, and send matching setups to Telegram. Angel One is not used by this page."
 )
 
 with st.expander("Strategy rules", expanded=False):
@@ -76,16 +75,16 @@ try:
 except Exception as exc:
     st.error(f"Could not load the EQ stock universe: {exc}")
 
-existing_dates = [date.fromisoformat(value) for value in get_historical_15m_dates()]
-default_day = existing_dates[-1] if existing_dates else datetime.now(IST).date()
-
+now = datetime.now(IST)
+oldest_day = now.date() - timedelta(days=59)
 date_col, universe_col = st.columns([2, 1])
 with date_col:
     selected_day = st.date_input(
         "Select one trading date",
-        value=default_day,
-        max_value=datetime.now(IST).date(),
-        help="The selected date is the historical session downloaded and tested.",
+        value=max(oldest_day, now.date() - timedelta(days=1)),
+        min_value=oldest_day,
+        max_value=now.date(),
+        help="Yahoo Finance 15-minute history is generally available for only the latest 60 days.",
     )
 with universe_col:
     st.metric("EQ stocks in universe", f"{len(universe):,}")
@@ -108,25 +107,22 @@ def save_pipeline(value):
 
 pipeline = load_pipeline()
 status = pipeline.get("status", "idle")
-completed = int(pipeline.get("next_index", 0))
-total = len(pipeline.get("symbols", []))
-already_downloaded = len(get_historical_15m_symbols(selected_day))
+already_downloaded = len(get_historical_15m_symbols(selected_day, SOURCE))
 
 summary_col1, summary_col2, summary_col3 = st.columns(3)
 summary_col1.metric("Selected date", selected_day.strftime("%d %b %Y"))
-summary_col2.metric("Stocks already archived", f"{already_downloaded:,}")
+summary_col2.metric("Yahoo stocks archived", f"{already_downloaded:,}")
 summary_col3.metric("Pipeline status", status.replace("_", " ").title())
 
 if selected_day.weekday() >= 5:
     st.warning("The selected date is a weekend. Choose an NSE trading day.")
-elif selected_day == datetime.now(IST).date() and datetime.now(IST).time() < time(15, 31):
+elif selected_day == now.date() and now.time() < time(15, 31):
     st.warning("Today's session is not complete yet. Run the full-day historical backtest after 3:31 PM IST.")
 
 start_disabled = (
     not universe
     or selected_day.weekday() >= 5
-    or (selected_day == datetime.now(IST).date() and datetime.now(IST).time() < time(15, 31))
-    or (not angelone_configured() and already_downloaded < len(universe))
+    or (selected_day == now.date() and now.time() < time(15, 31))
 )
 
 start = st.button(
@@ -136,29 +132,25 @@ start = st.button(
     disabled=start_disabled,
 )
 
-resume = False
 if start:
-    if not angelone_configured() and already_downloaded < len(universe):
-        st.error("Configure Angel One SmartAPI credentials before downloading the selected date.")
-    else:
-        pipeline = {
-            "status": "downloading",
-            "symbols": universe,
-            "next_index": 0,
-            "downloaded_count": 0,
-            "no_candle_count": 0,
-            "errors": [],
-            "results": [],
-            "selected_day": selected_day.isoformat(),
-            "universe_count": len(universe),
-        }
-        save_pipeline(pipeline)
-        st.rerun()
+    pipeline = {
+        "status": "downloading",
+        "symbols": universe,
+        "next_index": 0,
+        "downloaded_count": 0,
+        "no_candle_count": 0,
+        "errors": [],
+        "results": [],
+        "selected_day": selected_day.isoformat(),
+        "universe_count": len(universe),
+        "data_source": SOURCE,
+    }
+    save_pipeline(pipeline)
+    st.rerun()
 
 if status == "download_error":
-    st.error(pipeline.get("fatal_error", "The historical download stopped unexpectedly."))
-    resume = st.button("▶ Resume full-universe download", use_container_width=True)
-    if resume:
+    st.error(pipeline.get("fatal_error", "The Yahoo Finance download stopped unexpectedly."))
+    if st.button("▶ Resume full-universe download", use_container_width=True):
         pipeline["status"] = "downloading"
         pipeline.pop("fatal_error", None)
         save_pipeline(pipeline)
@@ -177,65 +169,42 @@ if status == "downloading":
         st.rerun()
 
     st.info(
-        f"Downloading selected-day 15-minute candles: {next_index:,}/{len(symbols):,} stocks completed. "
-        "The app automatically continues in small batches to respect Angel One request limits."
+        f"Downloading Yahoo Finance 15-minute candles: {next_index:,}/{len(symbols):,} stocks completed. "
+        "The app continues in batches of 20."
     )
     progress = st.progress(
         next_index / max(len(symbols), 1),
-        text=f"Download progress: {next_index:,}/{len(symbols):,}",
+        text=f"Yahoo Finance download: {next_index:,}/{len(symbols):,}",
     )
     try:
-        token_map = get_nse_eq_token_map(batch)
+        downloaded = download_yfinance_15m_batch(batch, selected_day)
     except Exception as exc:
         pipeline["status"] = "download_error"
-        pipeline["fatal_error"] = f"Could not load Angel One instrument tokens: {str(exc)[:240]}"
+        pipeline["fatal_error"] = f"Yahoo Finance batch failed: {str(exc)[:240]}"
         save_pipeline(pipeline)
         st.error(pipeline["fatal_error"])
         st.stop()
 
-    downloaded = int(pipeline.get("downloaded_count", 0))
     no_candles = int(pipeline.get("no_candle_count", 0))
     errors = list(pipeline.get("errors", []))
-
+    saved_symbols = 0
     for offset, symbol in enumerate(batch, start=1):
-        token = token_map.get(symbol)
-        if not token:
-            no_candles += 1
-            errors.append(f"{symbol}: Angel One EQ token not found")
+        candles = downloaded.get(symbol, [])
+        if candles:
+            save_historical_15m_candles(symbol, candles, SOURCE)
+            saved_symbols += 1
         else:
-            try:
-                raw = get_historical_candles(
-                    symbol,
-                    token,
-                    "FIFTEEN_MINUTE",
-                    f"{selected_day.isoformat()} 09:15",
-                    f"{selected_day.isoformat()} 15:30",
-                )
-                normalized = normalize_candle_rows(raw, IST)
-                normalized = [
-                    row for row in normalized
-                    if row["timestamp"].date() == selected_day
-                    and time(9, 15) <= row["timestamp"].time().replace(tzinfo=None) < time(15, 30)
-                ]
-                if normalized:
-                    downloaded += 1
-                    save_historical_15m_candles(symbol, normalized, "Angel One SmartAPI")
-                else:
-                    no_candles += 1
-                    errors.append(f"{symbol}: no 15-minute candles returned for {selected_day.isoformat()}")
-            except Exception as exc:
-                no_candles += 1
-                errors.append(f"{symbol}: {str(exc)[:180]}")
-
+            no_candles += 1
+            errors.append(f"{symbol}: Yahoo Finance returned no valid 15-minute candles.")
         done = next_index + offset
         progress.progress(
             done / max(len(symbols), 1),
-            text=f"Downloading {symbol} · {done:,}/{len(symbols):,}",
+            text=f"Downloaded {symbol} · {done:,}/{len(symbols):,}",
         )
 
     pipeline.update({
         "next_index": next_index + len(batch),
-        "downloaded_count": downloaded,
+        "downloaded_count": int(pipeline.get("downloaded_count", 0)) + saved_symbols,
         "no_candle_count": no_candles,
         "errors": errors[-1000:],
     })
@@ -248,18 +217,18 @@ if status == "backtesting":
     symbols = pipeline.get("symbols", universe)
     results = []
     errors = list(pipeline.get("errors", []))
-    progress = st.progress(0, text="Running both strategies on the downloaded historical candles...")
+    progress = st.progress(0, text="Running both strategies on Yahoo Finance candles...")
 
     for index, symbol in enumerate(symbols, start=1):
         try:
-            candles = get_historical_15m_candles(symbol, selected_day)
+            candles = get_historical_15m_candles(symbol, selected_day, SOURCE)
             candles = [
                 candle for candle in candles
                 if candle["timestamp"].astimezone(IST).date() == selected_day
                 and time(9, 15) <= candle["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)
             ]
             if not candles:
-                progress.progress(index / max(len(symbols), 1), text=f"{symbol}: no saved candles")
+                progress.progress(index / max(len(symbols), 1), text=f"{symbol}: no Yahoo candles")
                 continue
 
             opening_result = backtest_opening_range_buy(candles, 2.0)
@@ -314,7 +283,7 @@ if status == "backtesting":
             errors.append(f"{symbol}: backtest error: {str(exc)[:180]}")
         progress.progress(index / max(len(symbols), 1), text=f"Backtesting {symbol} · {index:,}/{len(symbols):,}")
 
-    data_symbols = set(get_historical_15m_symbols(selected_day))
+    data_symbols = set(get_historical_15m_symbols(selected_day, SOURCE))
     missing_count = max(len(symbols) - len(data_symbols), 0)
     pipeline.update({
         "status": "report_pending",
@@ -364,12 +333,12 @@ if status == "completed":
         f"Backtest completed for {selected_day.isoformat()}: "
         f"{pipeline.get('scanned_count', 0):,} EQ stocks scanned · "
         f"{len(results):,} strategy matches · "
-        f"{pipeline.get('missing_count', 0):,} stocks without archived candles."
+        f"{pipeline.get('missing_count', 0):,} stocks without Yahoo Finance candles."
     )
     if pipeline.get("telegram_sent"):
         st.success("Telegram report sent successfully.")
     elif results:
-        st.warning("Matching setups were found, but no Telegram report was sent. Check the Telegram error above or retry the report.")
+        st.warning("Matching setups were found, but no Telegram report was sent. Retry the report if needed.")
 
     if results:
         frame = pd.DataFrame(results)
@@ -394,7 +363,7 @@ if status == "completed":
             "text/csv",
         )
     else:
-        st.info("No stocks matched either strategy on the selected date. No Telegram report was sent.")
+        st.info("No stocks matched either strategy. No Telegram message was sent.")
 
     errors = pipeline.get("errors", [])
     if errors:
@@ -406,14 +375,13 @@ if status in {"downloading", "backtesting", "report_pending"}:
     progress_total = max(len(pipeline.get("symbols", [])), 1)
     progress_done = int(pipeline.get("next_index", 0))
     st.info(
-        f"Pipeline is active for {selected_day.isoformat()}. "
-        f"Download progress: {progress_done:,}/{progress_total:,}. "
-        "The app continues automatically in small batches."
+        f"Pipeline active for {selected_day.isoformat()}. "
+        f"Download progress: {progress_done:,}/{progress_total:,}."
     )
 
 st.warning(
-    "Research limitations: all symbols are downloaded from Angel One in rate-limited batches. "
-    "Historical results use 15-minute OHLC candles; when stop and target are both inside the same candle, "
-    "stop is assumed first. Brokerage, taxes, spread, slippage, partial fills and intrabar sequencing are excluded. "
-    "This is historical research only, not a live trading recommendation."
+    "Yahoo Finance intraday history is limited to approximately 60 days and may omit or throttle symbols. "
+    "Only rows saved with source=Yahoo Finance are used in this backtest. When stop and target are both "
+    "inside the same candle, stop is assumed first. Brokerage, taxes, spread, slippage and partial fills "
+    "are excluded. Historical research only; no orders are placed."
 )
