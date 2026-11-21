@@ -241,21 +241,15 @@ if available_dates:
             )
         with c2:
             growth_target = st.number_input(
-                "Growth target after recovery (%)",
+                "Growth target after confirmed entry (%)",
                 min_value=0.1,
                 max_value=20.0,
                 value=1.0,
                 step=0.1,
-                help="A target hit is measured from the recovery confirmation candle close.",
+                help="A target hit is measured from the live strategy confirmation candle close.",
             )
-        max_recovery_bars = st.number_input(
-            "Maximum wait for recovery (15-minute candles)",
-            min_value=1,
-            max_value=24,
-            value=8,
-            step=1,
-            help="Recovery must happen within this many completed candles after the sweep. 8 candles = 2 hours.",
-        )
+        max_recovery_bars = 4
+        st.caption("Production confirmation window: maximum four completed 15-minute candles after the sweep.")
 
         if not isinstance(date_range, (tuple, list)) or len(date_range) != 2:
             st.warning("Select both a start date and an end date.")
@@ -415,7 +409,7 @@ if results is not None:
 
     st.divider()
     st.subheader("Backtest results")
-    st.caption(f"Successfully checked {checked}/{tested} stock-days · Recovery window: {recovery_bars} candles ({recovery_bars * 15} minutes) · Growth target: {target:.1f}% after recovery")
+    st.caption(f"Successfully checked {checked}/{tested} stock-days · Confirmation window: {recovery_bars} candles ({recovery_bars * 15} minutes) · Growth target: {target:.1f}% after recovery")
     if errors:
         with st.expander(f"Data/errors ({len(errors)})"):
             for error in errors[:100]:
