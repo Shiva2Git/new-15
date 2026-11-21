@@ -88,18 +88,18 @@ class OpeningRangeStrategyTests(unittest.TestCase):
             self.first,
             self.second,
             self.third,
-            candle(10, 0, 105.5, 112, 105, 111.5),
+            candle(10, 0, 105.5, 115, 105, 114.5),
         ]
         result = backtest_opening_range_buy(rows, 2.0)
         self.assertIsNotNone(result)
         self.assertEqual(result["outcome"], "Target hit")
-        self.assertAlmostEqual(result["entry_price"], 104.5)
+        self.assertAlmostEqual(result["entry_price"], 105.5)
         self.assertAlmostEqual(result["stop_price"], 101)
-        self.assertAlmostEqual(result["target_price"], 111.5)
+        self.assertAlmostEqual(result["target_price"], 114.5)
         self.assertTrue(result["target_hit"])
 
     def test_backtest_same_candle_stop_target_is_conservative(self):
-        third = candle(9, 45, 103, 112, 100, 105.5)
+        third = candle(9, 45, 103, 115, 100, 105.5)
         result = backtest_opening_range_buy([self.first, self.second, third], 2.0)
         self.assertEqual(result["outcome"], "Stop first (same-candle ambiguity)")
         self.assertTrue(result["stop_hit"])
