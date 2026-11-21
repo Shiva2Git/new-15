@@ -143,7 +143,7 @@ def _entry_analysis(candles, state, symbol):
     formed = bool(swept and displacement and fvg_low is not None)
     current = state.get(symbol, {})
     candle_id = last["time"].isoformat()
-    if formed and current.get("setup_candle") != candle_id:
+    if formed and current.get("status") != "SETUP_FORMED" and current.get("setup_candle") != candle_id:
         risk_low = min(last["low"], recent_low)
         risk = max(last["close"] - risk_low, 0.01)
         current = {
