@@ -43,6 +43,13 @@ class FibonacciReversalTests(unittest.TestCase):
 
     def test_new_low_invalidates(self):
         rows=self.base+[c(6,109,109.6,107,108.8),c(7,108.8,109,106.8,108),c(8,109,112,108.9,111.6)]
+        result=detect_bullish_reversals(rows,self.levels)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["sweep_time"],7)
+        self.assertEqual(result[0]["candle_time"],8)
+
+    def test_stop_touch_on_confirmation_candle_invalidates(self):
+        rows=self.base+[c(6,109,109.6,107,108.8),c(7,109,112,107,111.6)]
         self.assertEqual(detect_bullish_reversals(rows,self.levels),[])
 
     def test_mss_without_displacement_no_buy(self):
