@@ -16,24 +16,21 @@ from database import (
     get_historical_download_job, start_historical_download_job,
     update_historical_download_job,
 )
-from fib_strategy import FIB_LEVELS, detect_bullish_sweeps, normalize_candle_rows
+from fib_strategy import FIB_LEVELS, backtest_bullish_reversals, normalize_candle_rows
 from stock_chart import build_stock_chart
 
 IST = ZoneInfo("Asia/Kolkata")
 
 st.set_page_config(page_title="Fibonacci Backtest", page_icon="🧪", layout="wide")
 
-st.title("🧪 Fibonacci Growth Backtest")
+st.title("🧪 Fibonacci Reversal Backtest")
 st.caption(
-    "Test the same opening-range Fibonacci sweep rule used by the live monitor. "
+    "Test the exact sweep, reclaim, MSS and displacement confirmation used by the live monitor. "
     "This is a historical research tool, not a live signal or a guarantee of future returns."
 )
 
 st.info(
-    "Signal rule: use the saved 9:15–9:30 opening candle high/low to calculate 0.50, "
-    "0.618 and 0.786 retracement levels. A signal occurs when a later completed 15-minute "
-    "candle trades below a level and closes back above it. Growth is measured only using "
-    "candles after that signal on the same trading day."
+    "Signal rule: a completed 15-minute candle must sweep the prior five-candle swing low and a Fibonacci level, close back above the swing low, then receive bullish MSS and displacement confirmation within four candles. Entry is the confirmation close; stop is the sweep low."
 )
 
 
@@ -357,124 +354,40 @@ if run:
                     for ratio in FIB_LEVELS
                 }
 
-                for signal_candle in day_candles:
-                    signals = detect_bullish_sweeps(signal_candle, fib_levels)
-                    if not signals:
-                        continue
-                    later = [
-                        candle for candle in day_candles
-                        if candle["timestamp"] > signal_candle["timestamp"]
-                    ]
-                    if not later:
-                        continue
-
-                    for signal in signals:
-                        sweep_low = float(signal["candle_low"])
-                        sweep_high = float(signal["candle_high"])
-                        recovery = None
-                        recovery_index = None
-                        recovery_window = later[:int(max_recovery_bars)]
-                        for offset, candidate in enumerate(recovery_window):
-                            if float(candidate["close"]) < sweep_low:
-                                break
-                            if float(candidate["close"]) > sweep_high:
-                                recovery = candidate
-                                recovery_index = offset
-                                break
-
-                        base = {
-                            "Date": trade_day.isoformat(),
-                            "Symbol": symbol,
-                            "Company": stock["company"] or symbol,
-                            "Fib Level": f"{signal['fib_ratio']:.3f}",
-                            "Fib Price (₹)": round(float(signal["fib_price"]), 2),
-                            "Sweep Time": signal_candle["timestamp"].strftime("%H:%M"),
-                            "Sweep Low (₹)": round(sweep_low, 2),
-                            "Sweep High (₹)": round(sweep_high, 2),
-                            "Sweep Close (₹)": round(float(signal["candle_close"]), 2),
-                            "Recovery Found": recovery is not None,
-                            "Recovery Time": recovery["timestamp"].strftime("%H:%M") if recovery else "",
-                            "Minutes to Recovery": round((recovery["timestamp"] - signal_candle["timestamp"]).total_seconds() / 60, 1) if recovery else None,
-                            "Recovery Entry (₹)": round(float(recovery["close"]), 2) if recovery else None,
-                            "Recovery Wait Bars": recovery_index + 1 if recovery else None,
-                        }
-
-                        if recovery is None:
-                            results.append({
-                                **base,
-                                "Recovery Status": "Invalidated" if any(float(x["close"]) < sweep_low for x in recovery_window) else "No recovery in window",
-                                "Later High (₹)": None,
-                                "Max Gain After Recovery (%)": None,
-                                "Max Drawdown After Recovery (%)": None,
-                                "End Close (₹)": None,
-                                "End Return (%)": None,
-                                "Growth Target Hit": False,
-                                "Target Hit Time": "",
-                                "Stop Hit": False,
-                                "Outcome": "No recovery",
-                                "Candles After Recovery": 0,
-                            })
-                            continue
-
-                        entry = float(recovery["close"])
-                        after_recovery = later[recovery_index + 1:]
-                        tracking = after_recovery
-                        if not tracking:
-                            results.append({
-                                **base,
-                                "Recovery Status": "Confirmed",
-                                "Later High (₹)": round(entry, 2),
-                                "Max Gain After Recovery (%)": 0.0,
-                                "Max Drawdown After Recovery (%)": 0.0,
-                                "End Close (₹)": round(entry, 2),
-                                "End Return (%)": 0.0,
-                                "Growth Target Hit": False,
-                                "Target Hit Time": "",
-                                "Stop Hit": False,
-                                "Outcome": "No candles after confirmation",
-                                "Candles After Recovery": 0,
-                            })
-                            continue
-
-                        later_high = max(float(x["high"]) for x in tracking)
-                        later_low = min(float(x["low"]) for x in tracking)
-                        final_close = float(tracking[-1]["close"])
-                        max_growth = ((later_high - entry) / entry) * 100 if entry else 0.0
-                        max_drawdown = ((later_low - entry) / entry) * 100 if entry else 0.0
-                        close_return = ((final_close - entry) / entry) * 100 if entry else 0.0
-                        target_price = entry * (1 + float(growth_target) / 100)
-                        target_time = ""
-                        stop_hit = False
-                        outcome = "Target not reached"
-                        for candle in tracking:
-                            touched_stop = float(candle["low"]) <= sweep_low
-                            touched_target = float(candle["high"]) >= target_price
-                            if touched_stop and touched_target:
-                                stop_hit = True
-                                outcome = "Stop first (same-candle ambiguity)"
-                                break
-                            if touched_stop:
-                                stop_hit = True
-                                outcome = "Stop hit"
-                                break
-                            if touched_target:
-                                target_time = candle["timestamp"].strftime("%H:%M")
-                                outcome = "Target hit"
-                                break
-                        results.append({
-                            **base,
-                            "Recovery Status": "Confirmed",
-                            "Later High (₹)": round(later_high, 2),
-                            "Max Gain After Recovery (%)": round(max_growth, 2),
-                            "Max Drawdown After Recovery (%)": round(max_drawdown, 2),
-                            "End Close (₹)": round(final_close, 2),
-                            "End Return (%)": round(close_return, 2),
-                            "Growth Target Hit": outcome == "Target hit",
-                            "Target Hit Time": target_time,
-                            "Stop Hit": stop_hit,
-                            "Outcome": outcome,
-                            "Candles After Recovery": len(tracking),
-                        })
+                if int(max_recovery_bars) != 4:
+                    st.warning("The live strategy confirms within four 15-minute candles. The backtest always uses that production rule.")
+                evaluated = backtest_bullish_reversals(day_candles, fib_levels, float(growth_target))
+                for signal in evaluated:
+                    sweep_time = signal["sweep_time"]
+                    confirm_time = signal["candle_time"]
+                    entry = signal["entry_price"]
+                    results.append({
+                        "Date": trade_day.isoformat(),
+                        "Symbol": symbol,
+                        "Company": stock["company"] or symbol,
+                        "Fib Level": f"{signal['fib_ratio']:.3f}",
+                        "Fib Price (₹)": round(float(signal["fib_price"]), 2),
+                        "Sweep Time": sweep_time.strftime("%H:%M"),
+                        "Sweep Low (₹)": round(float(signal["sweep_low"]), 2),
+                        "Sweep High (₹)": round(float(signal["sweep_high"]), 2),
+                        "Sweep Close (₹)": round(float(signal["sweep_close"]), 2),
+                        "Recovery Found": True,
+                        "Recovery Status": "Confirmed",
+                        "Recovery Time": confirm_time.strftime("%H:%M"),
+                        "Minutes to Recovery": round((confirm_time - sweep_time).total_seconds() / 60, 1),
+                        "Recovery Entry (₹)": round(entry, 2),
+                        "Recovery Wait Bars": int(signal["confirmation_bars"]),
+                        "Later High (₹)": round(entry * (1 + signal["max_gain_pct"] / 100), 2),
+                        "Max Gain After Recovery (%)": round(signal["max_gain_pct"], 2),
+                        "Max Drawdown After Recovery (%)": round(signal["max_drawdown_pct"], 2),
+                        "End Close (₹)": round(signal["exit_price"], 2),
+                        "End Return (%)": round(signal["return_pct"], 2),
+                        "Growth Target Hit": bool(signal["target_hit"]),
+                        "Target Hit Time": signal["exit_time"].strftime("%H:%M") if signal["target_hit"] else "",
+                        "Stop Hit": bool(signal["stop_hit"]),
+                        "Outcome": signal["outcome"],
+                        "Candles After Recovery": int(signal["bars_to_exit"]),
+                    })
             except Exception as exc:
                 errors.append(f"{trade_day.isoformat()} {symbol}: {exc}")
             progress.progress(index / max(len(work), 1), text=f"Backtest progress: {index}/{len(work)} stocks")
