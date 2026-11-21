@@ -34,9 +34,9 @@ The coordinator runs every 60 seconds during NSE market hours. It uses completed
 
 - One page: **Unified Historical Backtest** (`pages/3_Unified_Backtest.py`) replaces the separate Opening Range and Fibonacci backtest pages.
 - Select one trading date and click **Download all stocks & run both backtests**.
-- The page downloads 15-minute candles for the full EQ universe from Angel One in rate-limited batches of 10, persisting progress in SQLite so the job can resume after a rerun.
+- The page downloads 15-minute candles for the full EQ universe from Yahoo Finance (`.NS` tickers) in batches of 20, persisting progress in SQLite so the job can resume after a rerun. This page does not call Angel One.
 - Once all symbols have been processed, both strategies run automatically for the selected session and matching symbols are reported to Telegram.
-- Download/API failures are shown separately; a stock without returned candles is not silently counted as a successful download.
+- Yahoo Finance failures and missing symbols are shown separately. The date picker is restricted to the latest approximately 60 days supported by Yahoo Finance intraday history. The backtest reads only SQLite rows tagged `Yahoo Finance`, never Angel One archive rows.
 - Results can be downloaded as CSV. This is historical-data retrieval and research only; it does not place orders.
 
 ## Existing features retained
