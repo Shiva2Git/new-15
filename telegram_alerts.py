@@ -160,3 +160,30 @@ def send_agent_news_digest(items):
             json={"chat_id": chat_id, "text": message, "parse_mode": "HTML", "disable_web_page_preview": True}
         ))
     return {"messages_sent": len(results), "stocks_included": len(items or [])}
+
+
+
+def send_opening_range_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    payload = alert.get("payload", {})
+    signal = payload
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(payload.get("company", symbol)))
+    message = (
+        "🟢 <b>15M OPENING-RANGE BUY BREAKOUT</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"🕯️ <b>First 15m candle:</b> bullish close ₹{float(signal['first_close']):.2f} "
+        f"inside ₹{float(signal['first_low']):.2f}–₹{float(signal['first_high']):.2f}\n"
+        f"🕯️ <b>Second 15m candle:</b> close ₹{float(signal['second_close']):.2f} inside first range; "
+        f"lower wick ₹{float(signal['sell_side_wick']):.2f}\n"
+        f"📍 <b>Second-candle range:</b> ₹{float(signal['range_low']):.2f}–₹{float(signal['range_high']):.2f}\n"
+        f"🚀 <b>Breakout:</b> 5m high ₹{float(signal['breakout_5m_high']):.2f} crossed above "
+        f"₹{float(signal['entry_level']):.2f}\n"
+        f"💰 <b>Entry reference:</b> ₹{float(signal['entry_level']):.2f}\n"
+        f"🛑 <b>Invalidation reference:</b> ₹{float(signal['invalidation_level']):.2f}\n"
+        f"🎯 <b>Illustrative 2R target:</b> ₹{float(signal['target_2r_reference']):.2f}\n"
+        f"🕒 <b>Breakout candle:</b> {html.escape(str(signal['breakout_5m_time']))}\n\n"
+        "⚠️ <b>Research alert only:</b> no order is placed. Confirm the live quote, spread and risk manually."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
