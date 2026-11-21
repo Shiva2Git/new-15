@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from angelone_provider import get_15m_candles, get_nse_eq_token_map
 from database import claim_fib_alert, finish_fib_alert, get_watchlist
 from fib_chart import create_fib_chart
-from fib_strategy import calculate_fib_levels, detect_bullish_reversals, normalize_candle_rows
+from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences, normalize_candle_rows
 from telegram_alerts import send_fib_alert_photo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -49,11 +49,11 @@ def monitor_fibonacci_watchlist(trade_date=None):
                 and candle["timestamp"] + timedelta(minutes=15) <= now
             ]
             stats["checked"] += 1
-            if len(completed) < 6:
+            if len(completed) < 5:
                 continue
 
             fib_levels = calculate_fib_levels(float(stock["low"]), float(stock["high"]))
-            signals = detect_bullish_reversals(completed, fib_levels)
+            signals = detect_fib_reversal_sequences(completed, fib_levels)
             sweep_count = sum(
                 1 for candle in completed
                 if any(float(candle["low"]) < level and float(candle["close"]) > level for level in fib_levels.values())
@@ -94,9 +94,9 @@ def monitor_fibonacci_watchlist(trade_date=None):
                         f"📌 <b>Stock:</b> <code>{symbol}</code> · {safe_company}\n"
                         f"🎯 <b>Fib location:</b> <code>{signal['fib_ratio']:.3f}</code> at <code>₹{signal['fib_price']:.2f}</code>\n"
                         f"🧹 <b>Sell-side sweep:</b> <code>{signal['sweep_time'].strftime('%H:%M')} IST</code> · low <code>₹{signal['sweep_low']:.2f}</code>\n"
-                        f"↩️ <b>Liquidity reclaimed:</b> close above prior swing low <code>₹{signal['swept_swing_low']:.2f}</code>\n"
-                        f"📐 <b>Bullish MSS:</b> 15m close broke <code>₹{signal['structure_break_level']:.2f}</code>\n"
-                        f"💥 <b>Displacement:</b> body <code>{signal['displacement_body_ratio']:.2f}x</code> prior median; close in upper 35%\n\n"
+                        f"🧭 <b>Previous candle:</b> no bullish sweep at a watched Fib level\n"
+                        f"📐 <b>Breakout:</b> third candle closed above previous candle high <code>₹{signal['structure_break_level']:.2f}</code>\n"
+                        f"📈 <b>Follow-through:</b> next candle closed bullish above breakout close\n\n"
                         f"🕯️ <b>Confirmation:</b> <code>{signal['candle_time'].strftime('%H:%M')} IST</code>\n"
                         f"💰 <b>BUY reference:</b> <code>₹{signal['candle_close']:.2f}</code>\n"
                         f"🛑 <b>Invalidation:</b> <code>₹{signal['invalidation_price']:.2f}</code> (sweep low)\n"
