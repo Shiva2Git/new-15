@@ -65,7 +65,7 @@ if job and job.get("status") == "running" and job.get("symbols") != universe:
 action_col, info_col = st.columns([1, 2])
 with action_col:
     start_download = st.button("⬇️ Start / Restart full EQ download", type="primary", use_container_width=True, disabled=not universe)
-    resume_download = st.button("▶ Resume next batch", use_container_width=True, disabled=not job or job.get("status") == "completed")
+    resume_download = st.button("▶ Resume next batch", use_container_width=True, disabled=not job or job.get("status") in ("completed", "completed_with_errors"))
 with info_col:
     st.caption("Data source: Angel One SmartAPI · 15-minute candles · 183 calendar days · saved to SQLite.")
     st.caption("Each run handles up to 10 stocks (about 100 date-batch requests). Continue with Resume until all symbols finish.")
@@ -173,12 +173,14 @@ if resume_download and job:
             stock_metric.metric("Stocks completed", f"{next_index + processed_symbols:,}/{len(symbols):,}")
 
         new_index = next_index + processed_symbols
-        final_status = "completed" if new_index >= len(symbols) else "running"
+        final_status = ("completed_with_errors" if failed_chunks else "completed") if new_index >= len(symbols) else "running"
         update_historical_download_job(
             new_index, total_saved, completed_chunks, failed_chunks, errors, final_status
         )
         if final_status == "completed":
-            task_status.success("Full EQ universe download completed.")
+            task_status.success("All EQ symbols and date batches downloaded without recorded errors.")
+        elif final_status == "completed_with_errors":
+            task_status.warning(f"All symbols processed, but {failed_chunks} date batches failed. The archive is incomplete; inspect errors and restart the download to retry the full universe.")
         else:
             task_status.success(f"Batch completed. {new_index:,}/{len(symbols):,} stocks processed. Click Resume next batch to continue.")
         st.rerun()
@@ -202,7 +204,9 @@ if job:
             for message in job["errors"][-100:]:
                 st.write("• " + message)
     if job.get("status") == "completed":
-        st.success("All EQ symbols have been processed. The local archive is ready for backtesting.")
+        st.success("All EQ symbols and date batches completed without recorded errors. Check archive coverage before interpreting results.")
+    elif job.get("status") == "completed_with_errors":
+        st.error("All symbols were processed, but some date batches failed. This archive is incomplete and must not be treated as a complete six-month dataset. Restart the download to retry.")
     else:
         st.info("Download is resumable. Use Resume next batch to continue from the saved stock index.")
 
