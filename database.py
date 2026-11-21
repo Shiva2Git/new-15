@@ -465,24 +465,25 @@ def save_historical_15m_candles(symbol, rows, source="Angel One SmartAPI"):
     return saved
 
 
-def get_historical_15m_candles(symbol, trade_date=None):
+def get_historical_15m_candles(symbol, trade_date=None, source=None):
     init_db()
     symbol = str(symbol).strip().upper()
+    clauses = ["symbol=?"]
+    params = [symbol]
+    if trade_date is not None:
+        day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
+        clauses.append("substr(candle_time,1,10)=?")
+        params.append(day)
+    if source is not None:
+        clauses.append("source=?")
+        params.append(str(source))
+    query = (
+        "SELECT candle_time AS timestamp, open, high, low, close, volume "
+        "FROM historical_15m_candles WHERE " + " AND ".join(clauses) +
+        " ORDER BY candle_time"
+    )
     with connection() as conn:
-        if trade_date is None:
-            rows = conn.execute("""
-                SELECT candle_time AS timestamp, open, high, low, close, volume
-                FROM historical_15m_candles
-                WHERE symbol=? ORDER BY candle_time
-            """, (symbol,)).fetchall()
-        else:
-            day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
-            rows = conn.execute("""
-                SELECT candle_time AS timestamp, open, high, low, close, volume
-                FROM historical_15m_candles
-                WHERE symbol=? AND substr(candle_time,1,10)=?
-                ORDER BY candle_time
-            """, (symbol, day)).fetchall()
+        rows = conn.execute(query, tuple(params)).fetchall()
     output = []
     for row in rows:
         item = dict(row)
@@ -491,42 +492,23 @@ def get_historical_15m_candles(symbol, trade_date=None):
     return output
 
 
-def get_historical_15m_stats():
+def get_historical_15m_symbols(trade_date=None, source=None):
     init_db()
+    clauses = []
+    params = []
+    if trade_date is not None:
+        day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
+        clauses.append("substr(candle_time,1,10)=?")
+        params.append(day)
+    if source is not None:
+        clauses.append("source=?")
+        params.append(str(source))
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     with connection() as conn:
-        row = conn.execute("""
-            SELECT COUNT(*) AS candles, COUNT(DISTINCT symbol) AS symbols,
-                   MIN(substr(candle_time,1,10)) AS first_date,
-                   MAX(substr(candle_time,1,10)) AS last_date
-            FROM historical_15m_candles
-        """).fetchone()
-    return dict(row) if row else {"candles": 0, "symbols": 0, "first_date": None, "last_date": None}
-
-
-def get_historical_15m_dates():
-    init_db()
-    with connection() as conn:
-        rows = conn.execute("""
-            SELECT DISTINCT substr(candle_time,1,10) AS trade_date
-            FROM historical_15m_candles ORDER BY trade_date
-        """).fetchall()
-    return [row["trade_date"] for row in rows]
-
-
-def get_historical_15m_symbols(trade_date=None):
-    init_db()
-    with connection() as conn:
-        if trade_date is None:
-            rows = conn.execute("""
-                SELECT DISTINCT symbol FROM historical_15m_candles ORDER BY symbol
-            """).fetchall()
-        else:
-            day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
-            rows = conn.execute("""
-                SELECT DISTINCT symbol FROM historical_15m_candles
-                WHERE substr(candle_time, 1, 10) = ?
-                ORDER BY symbol
-            """, (day,)).fetchall()
+        rows = conn.execute(
+            "SELECT DISTINCT symbol FROM historical_15m_candles" + where + " ORDER BY symbol",
+            tuple(params),
+        ).fetchall()
     return [row["symbol"] for row in rows]
 
 
