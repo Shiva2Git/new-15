@@ -6,6 +6,26 @@ FIRST_START = time(9, 15)
 SECOND_START = time(9, 30)
 THIRD_START = time(9, 45)
 THIRD_END = time(10, 0)
+MIN_OPENING_GAIN_PCT = 3.5
+MAX_OPENING_GAIN_PCT = 9.0
+
+
+def opening_candle_gain_pct(first):
+    if not first:
+        return None
+    try:
+        first_open = float(first["open"])
+        first_close = float(first["close"])
+        if first_open <= 0:
+            return None
+        return ((first_close - first_open) / first_open) * 100.0
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def is_opening_gain_eligible(first):
+    gain_pct = opening_candle_gain_pct(first)
+    return gain_pct is not None and MIN_OPENING_GAIN_PCT <= gain_pct <= MAX_OPENING_GAIN_PCT
 
 
 def _stamp(candle):
@@ -60,7 +80,7 @@ def build_opening_range_setup(first, second):
     second_low = float(second["low"])
     second_close = float(second["close"])
 
-    if first_close <= first_open:
+    if not is_opening_gain_eligible(first):
         return None
     if first_high <= first_low or second_high <= second_low:
         return None
@@ -84,6 +104,7 @@ def build_opening_range_setup(first, second):
         "first_high": first_high,
         "first_low": first_low,
         "first_close": first_close,
+        "first_candle_gain_pct": opening_candle_gain_pct(first),
         "second_candle_time": _stamp(second),
         "second_open": second_open,
         "second_high": second_high,
