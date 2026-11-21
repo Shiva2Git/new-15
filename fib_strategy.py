@@ -223,3 +223,172 @@ def backtest_bullish_reversals(candles, fib_levels, growth_target_pct=1.0):
             ),
         })
     return results
+
+
+def detect_fib_reversal_sequences(candles, fib_levels):
+    """Confirm a Fibonacci sweep using the exact A/B/C/D four-candle sequence."""
+    from datetime import timedelta
+
+    rows = sorted(candles, key=lambda item: item["timestamp"])
+    signals = []
+
+    for index in range(1, len(rows) - 3):
+        first, sweep, breakout, follow_through = rows[index:index + 4]
+        sequence = (first, sweep, breakout, follow_through)
+        timestamps = [item["timestamp"] for item in sequence]
+
+        if any(
+            current - previous != timedelta(minutes=15)
+            or current.date() != previous.date()
+            for previous, current in zip(timestamps, timestamps[1:])
+        ):
+            continue
+
+        if detect_bullish_sweeps(first, fib_levels):
+            continue
+
+        swept = detect_bullish_sweeps(sweep, fib_levels)
+        if not swept:
+            continue
+
+        sweep_low = float(sweep["low"])
+        if float(breakout["low"]) <= sweep_low or float(follow_through["low"]) <= sweep_low:
+            continue
+
+        structure_high = float(first["high"])
+        if float(breakout["close"]) <= structure_high:
+            continue
+
+        follow_open = float(follow_through["open"])
+        follow_close = float(follow_through["close"])
+        if follow_close <= follow_open or follow_close <= float(breakout["close"]):
+            continue
+
+        selected = max(swept, key=lambda item: float(item["fib_ratio"]))
+        ratio = float(selected["fib_ratio"])
+        level = float(selected["fib_price"])
+        signals.append({
+            "fib_ratio": ratio,
+            "fib_price": level,
+            "swept_levels": [
+                {"ratio": float(item["fib_ratio"]), "price": float(item["fib_price"])}
+                for item in swept
+            ],
+            "first_pattern_time": first["timestamp"],
+            "first_pattern_high": structure_high,
+            "first_pattern_low": float(first["low"]),
+            "first_pattern_close": float(first["close"]),
+            "sweep_time": sweep["timestamp"],
+            "sweep_open": float(sweep["open"]),
+            "sweep_high": float(sweep["high"]),
+            "sweep_low": sweep_low,
+            "sweep_close": float(sweep["close"]),
+            "structure_break_level": structure_high,
+            "breakout_time": breakout["timestamp"],
+            "breakout_close": float(breakout["close"]),
+            "candle_time": follow_through["timestamp"],
+            "candle_open": follow_open,
+            "candle_high": float(follow_through["high"]),
+            "candle_low": float(follow_through["low"]),
+            "candle_close": follow_close,
+            "confirmation_bars": 2,
+            "invalidation_price": sweep_low,
+            "reclaim_confirmed": True,
+            "mss_confirmed": True,
+            "displacement_confirmed": True,
+        })
+
+    by_confirmation = {}
+    for signal in signals:
+        key = signal["candle_time"]
+        current = by_confirmation.get(key)
+        if current is None or signal["fib_ratio"] > current["fib_ratio"]:
+            by_confirmation[key] = signal
+    return sorted(by_confirmation.values(), key=lambda item: item["candle_time"])
+
+
+def backtest_fib_reversal_sequences(candles, fib_levels, growth_target_pct=1.0):
+    """Backtest the production A/B/C/D sequence using the confirmation close as entry."""
+    rows = sorted(candles, key=lambda item: item["timestamp"])
+    signals = detect_fib_reversal_sequences(rows, fib_levels)
+    results = []
+
+    for signal in signals:
+        confirmation_index = next(
+            (
+                index for index, candle in enumerate(rows)
+                if candle["timestamp"] == signal["candle_time"]
+            ),
+            None,
+        )
+        if confirmation_index is None:
+            continue
+
+        day = signal["candle_time"].date()
+        session = [row for row in rows if row["timestamp"].date() == day]
+        session_index = next(
+            (index for index, candle in enumerate(session)
+             if candle["timestamp"] == signal["candle_time"]),
+            None,
+        )
+        if session_index is None:
+            continue
+
+        entry = float(signal["candle_close"])
+        stop = float(signal["invalidation_price"])
+        risk = entry - stop
+        if risk <= 0:
+            continue
+
+        target = entry * (1 + float(growth_target_pct) / 100)
+        tracking = session[session_index + 1:]
+        exit_price = float(tracking[-1]["close"]) if tracking else entry
+        exit_time = tracking[-1]["timestamp"] if tracking else signal["candle_time"]
+        outcome = "End of session"
+        target_hit = False
+        stop_hit = False
+        max_high = entry
+        min_low = entry
+        bars_to_exit = len(tracking)
+
+        for offset, candle in enumerate(tracking):
+            high = float(candle["high"])
+            low = float(candle["low"])
+            max_high = max(max_high, high)
+            min_low = min(min_low, low)
+            hit_stop = low <= stop
+            hit_target = high >= target
+
+            if hit_stop:
+                stop_hit = True
+                outcome = "Stop first (same-candle ambiguity)" if hit_target else "Stop hit"
+                exit_price = stop
+                exit_time = candle["timestamp"]
+                bars_to_exit = offset + 1
+                break
+
+            if hit_target:
+                target_hit = True
+                outcome = "Target hit"
+                exit_price = target
+                exit_time = candle["timestamp"]
+                bars_to_exit = offset + 1
+                break
+
+        results.append({
+            **signal,
+            "entry_price": entry,
+            "stop_price": stop,
+            "target_price": target,
+            "exit_price": exit_price,
+            "exit_time": exit_time,
+            "outcome": outcome,
+            "target_hit": target_hit,
+            "stop_hit": stop_hit,
+            "return_pct": ((exit_price / entry) - 1) * 100 if entry else 0.0,
+            "max_gain_pct": ((max_high / entry) - 1) * 100 if entry else 0.0,
+            "max_drawdown_pct": ((min_low / entry) - 1) * 100 if entry else 0.0,
+            "bars_to_exit": bars_to_exit,
+        })
+
+    return results
