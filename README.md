@@ -29,7 +29,14 @@ The coordinator runs every 60 seconds during NSE market hours. It uses completed
 - A completed 5-minute candle in the third 15-minute window (09:45–10:00 IST) must trade strictly above candle 2 high.
 - The monitor checks every 60 seconds until 10:05 AM and sends at most one Telegram alert per symbol per day. It uses Angel One 5-minute data and ignores unfinished bars.
 - The alert's entry is a reference at candle 2 high; stop/invalidation is candle 2 low. The illustrative 2R target is informational, not a recommendation.
-- Backtest page: **Opening Range Backtest**. It uses only the SQLite 15-minute archive, one result per symbol/session, and conservatively counts stop first if stop and target occur in the same candle. It does not model brokerage, taxes, slippage, or intrabar ordering.
+
+## Unified historical backtest
+
+- One page: **Unified Historical Backtest** (`pages/3_Unified_Backtest.py`) replaces the separate Opening Range and Fibonacci backtest pages.
+- Select one trading date and test every stock with archived 15-minute candles against both strategies.
+- Matching symbols and strategy, entry, stop, target, exit and outcome are shown in the page and sent to Telegram after the user clicks Run.
+- The selected date is treated as the simulated session; the backtest never fetches current prices or places orders.
+- Results can be downloaded as CSV. Backtests use the local SQLite archive only and require that the selected day's candles are already archived.
 
 ## Existing features retained
 
