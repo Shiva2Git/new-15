@@ -10,7 +10,6 @@ from database import (
 )
 from fib_strategy import normalize_candle_rows
 from opening_range_strategy import detect_live_opening_range_buy
-from telegram_alerts import send_opening_range_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
@@ -90,7 +89,8 @@ def monitor_opening_range_watchlist(trade_date=None):
                 continue
 
             try:
-                send_opening_range_alert(alert)
+                import telegram_alerts
+                telegram_alerts.send_opening_range_alert(alert)
                 finish_agent_alert(alert_key, "sent", "")
                 stats["alerts_sent"] += 1
             except Exception as exc:
