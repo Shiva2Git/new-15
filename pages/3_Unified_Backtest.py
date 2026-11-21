@@ -14,7 +14,7 @@ from database import (
     save_historical_15m_candles,
 )
 from fib_strategy import calculate_fib_levels, backtest_fib_reversal_sequences
-from opening_range_strategy import backtest_opening_range_buy
+from opening_range_strategy import backtest_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
 from telegram_alerts import send_backtest_report
 from yfinance_backtest_data import download_yfinance_15m_batch
 
@@ -33,6 +33,11 @@ st.caption(
 with st.expander("Strategy rules", expanded=False):
     st.markdown(
         """
+        **Mandatory stock-selection filter (applies to both strategies)**
+        - Only consider a stock when its 09:15–09:30 first 15-minute candle closes 3.5% to 9.0% above its open, inclusive.
+        - Gain formula: ((09:30 close − 09:15 open) / 09:15 open) × 100.
+        - Stocks outside this range are excluded before either strategy is evaluated.
+
         **Strategy 1 — Opening-range breakout**
         - 09:15 candle closes bullish.
         - 09:30 candle is bearish, closes inside candle 1's range, and has both upper and lower wicks.
@@ -218,7 +223,9 @@ if status == "backtesting":
     symbols = pipeline.get("symbols", universe)
     results = []
     errors = list(pipeline.get("errors", []))
-    progress = st.progress(0, text="Running both strategies on Yahoo Finance candles...")
+    eligible_count = 0
+    opening_filter_rejected = 0
+    progress = st.progress(0, text="Applying the 3.5%–9% first-candle stock filter, then running both strategies...")
 
     for index, symbol in enumerate(symbols, start=1):
         try:
@@ -232,6 +239,23 @@ if status == "backtesting":
                 progress.progress(index / max(len(symbols), 1), text=f"{symbol}: no Yahoo candles")
                 continue
 
+            first_opening_candle = next(
+                (
+                    candle for candle in candles
+                    if candle["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)
+                ),
+                None,
+            )
+            if not is_opening_gain_eligible(first_opening_candle):
+                opening_filter_rejected += 1
+                progress.progress(
+                    index / max(len(symbols), 1),
+                    text=f"{symbol}: excluded by 3.5%–9% first-candle gain filter",
+                )
+                continue
+            eligible_count += 1
+            first_candle_gain = opening_candle_gain_pct(first_opening_candle)
+
             opening_result = backtest_opening_range_buy(candles, 2.0)
             if opening_result:
                 results.append({
@@ -239,6 +263,7 @@ if status == "backtesting":
                     "symbol": symbol,
                     "company": company_by_symbol.get(symbol, symbol),
                     "strategy": "Strategy 1 · Opening Range",
+                    "first_15m_gain_pct": first_candle_gain,
                     "signal_time": opening_result["breakout_candle_time"].strftime("%H:%M"),
                     "fib_level": "—",
                     "entry": float(opening_result["entry_price"]),
@@ -269,6 +294,7 @@ if status == "backtesting":
                         "symbol": symbol,
                         "company": company_by_symbol.get(symbol, symbol),
                         "strategy": "Strategy 2 · Fibonacci Reversal",
+                        "first_15m_gain_pct": first_candle_gain,
                         "signal_time": fib_result["candle_time"].strftime("%H:%M"),
                         "fib_level": f"{fib_result['fib_ratio']:.3f} · ₹{fib_result['fib_price']:.2f}",
                         "entry": float(fib_result["entry_price"]),
@@ -290,6 +316,8 @@ if status == "backtesting":
         "status": "report_pending",
         "results": results,
         "scanned_count": len(symbols),
+        "eligible_count": eligible_count,
+        "opening_filter_rejected": opening_filter_rejected,
         "missing_count": missing_count,
         "errors": errors[-1000:],
     })
@@ -333,6 +361,7 @@ if status == "completed":
     st.success(
         f"Backtest completed for {selected_day.isoformat()}: "
         f"{pipeline.get('scanned_count', 0):,} EQ stocks scanned · "
+        f"{pipeline.get('eligible_count', 0):,} passed the 3.5%–9% first-candle filter · "
         f"{len(results):,} strategy matches · "
         f"{pipeline.get('missing_count', 0):,} stocks without Yahoo Finance candles."
     )
@@ -349,6 +378,11 @@ if status == "completed":
         net_r = float(frame["realized_r"].sum())
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Matching setups", f"{total:,}")
+        st.caption(
+            f"First 15-minute gain filter: {pipeline.get('eligible_count', 0):,} eligible · "
+            f"{pipeline.get('opening_filter_rejected', 0):,} rejected. "
+            "Gain is measured from the 09:15 open to the 09:30 close."
+        )
         m2.metric("Positive outcomes", f"{winners:,}")
         m3.metric("Average return", f"{average_return:.2f}%")
         m4.metric("Net R", f"{net_r:.2f}R")
