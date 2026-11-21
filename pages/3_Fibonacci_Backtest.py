@@ -16,7 +16,7 @@ from database import (
     get_historical_download_job, start_historical_download_job,
     update_historical_download_job,
 )
-from fib_strategy import FIB_LEVELS, backtest_bullish_reversals, normalize_candle_rows
+from fib_strategy import FIB_LEVELS, backtest_fib_reversal_sequences, normalize_candle_rows
 from stock_chart import build_stock_chart
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -25,12 +25,12 @@ st.set_page_config(page_title="Fibonacci Backtest", page_icon="🧪", layout="wi
 
 st.title("🧪 Fibonacci Reversal Backtest")
 st.caption(
-    "Test the exact sweep, reclaim, MSS and displacement confirmation used by the live monitor. "
+    "Test the exact four-candle Fibonacci sweep and bullish follow-through sequence used by the live monitor. "
     "This is a historical research tool, not a live signal or a guarantee of future returns."
 )
 
 st.info(
-    "Signal rule: a completed 15-minute candle must sweep the prior five-candle swing low and a Fibonacci level, close back above the swing low, then receive bullish MSS and displacement confirmation within four candles. Entry is the confirmation close; stop is the sweep low."
+    "Signal rule: using the 09:15 opening candle's Fib levels, candle A must not reclaim-sweep a level; candle B must wick below a Fib level and close back above it; candle C must close above A's high; candle D must be bullish and close above C's close. Entry is D's close; stop reference is B's low."
 )
 
 
@@ -248,8 +248,8 @@ if available_dates:
                 step=0.1,
                 help="A target hit is measured from the live strategy confirmation candle close.",
             )
-        max_recovery_bars = 4
-        st.caption("Production confirmation window: maximum four completed 15-minute candles after the sweep.")
+        max_recovery_bars = 2
+        st.caption("Exact confirmation sequence: candle C breaks candle A's high, then candle D closes bullish above candle C.")
 
         if not isinstance(date_range, (tuple, list)) or len(date_range) != 2:
             st.warning("Select both a start date and an end date.")
@@ -352,7 +352,7 @@ if run:
                     for ratio in FIB_LEVELS
                 }
 
-                evaluated = backtest_bullish_reversals(day_candles, fib_levels, float(growth_target))
+                evaluated = backtest_fib_reversal_sequences(day_candles, fib_levels, float(growth_target))
                 for signal in evaluated:
                     sweep_time = signal["sweep_time"]
                     confirm_time = signal["candle_time"]
@@ -428,10 +428,10 @@ if results is not None:
         average_growth = recovered["Max Gain After Recovery (%)"].dropna().mean() if recovery_count else 0.0
         average_close_return = recovered["End Return (%)"].dropna().mean() if recovery_count else 0.0
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Fib sweeps", f"{signal_count:,}")
-        m2.metric("Recovered above sweep high", f"{recovery_count:,}", f"{recovery_count / signal_count * 100:.1f}%")
-        m3.metric(f"Target hit after recovery (≥{target:.1f}%)", f"{hit_rate:.1f}%", f"{target_hits}/{recovery_count}")
-        m4.metric("Average max gain after recovery", f"{average_growth:.2f}%")
+        m1.metric("Confirmed reversal setups", f"{signal_count:,}")
+        m2.metric("Target hits", f"{target_hits:,}", f"{hit_rate:.1f}% of setups")
+        m3.metric("Average max gain", f"{average_growth:.2f}%")
+        m4.metric("Average end return", f"{average_close_return:.2f}%")
 
         st.markdown("#### Performance by Fibonacci level")
         summary = (
@@ -459,7 +459,7 @@ if results is not None:
             x="Fib Level",
             y="Recovery Rate (%)",
             text="Recovery Rate (%)",
-            title="How often each Fibonacci level recovers above the sweep candle high",
+            title="Target hit rate after the four-candle Fibonacci reversal sequence",
         )
         chart.update_layout(
             template="plotly_dark",
