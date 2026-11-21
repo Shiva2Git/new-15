@@ -27,16 +27,18 @@ def candle(hour, minute, open_price, high, low, close):
 class OpeningRangeStrategyTests(unittest.TestCase):
     def setUp(self):
         self.first = candle(9, 15, 100, 105, 99, 104)
-        self.second = candle(9, 30, 104, 104.5, 101, 103)
+        self.second = candle(9, 30, 104, 105.5, 101, 103)
         self.third = candle(9, 45, 103, 106, 102, 105.5)
 
     def test_valid_opening_range_breakout(self):
         signal = detect_opening_range_buy([self.first, self.second, self.third])
         self.assertIsNotNone(signal)
-        self.assertEqual(signal["range_high"], 104.5)
+        self.assertEqual(signal["range_high"], 105.5)
         self.assertEqual(signal["range_low"], 101)
         self.assertEqual(signal["sell_side_wick"], 2)
-        self.assertEqual(signal["entry_level"], 104.5)
+        self.assertEqual(signal["buy_side_wick"], 1.5)
+        self.assertEqual(signal["second_body_size"], 1)
+        self.assertEqual(signal["entry_level"], 105.5)
 
     def test_first_candle_must_be_bullish(self):
         first = candle(9, 15, 105, 106, 99, 104)
@@ -46,9 +48,15 @@ class OpeningRangeStrategyTests(unittest.TestCase):
         second = candle(9, 30, 106, 107, 101, 106)
         self.assertIsNone(build_opening_range_setup(self.first, second))
 
-    def test_second_candle_must_have_lower_wick(self):
-        second = candle(9, 30, 103, 104, 103, 104)
-        self.assertIsNone(build_opening_range_setup(self.first, second))
+    def test_second_candle_requires_both_wicks_and_small_bearish_body(self):
+        no_upper_wick = candle(9, 30, 104, 104, 101, 103)
+        no_lower_wick = candle(9, 30, 104, 105.5, 104, 103)
+        bullish = candle(9, 30, 103, 105.5, 101, 104)
+        large_body = candle(9, 30, 105, 106, 101, 102)
+        self.assertIsNone(build_opening_range_setup(self.first, no_upper_wick))
+        self.assertIsNone(build_opening_range_setup(self.first, no_lower_wick))
+        self.assertIsNone(build_opening_range_setup(self.first, bullish))
+        self.assertIsNone(build_opening_range_setup(self.first, large_body))
 
     def test_equal_high_is_not_a_breakout(self):
         third = candle(9, 45, 103, 104.5, 102, 104)
