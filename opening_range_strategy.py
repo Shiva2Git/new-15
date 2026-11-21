@@ -67,8 +67,15 @@ def build_opening_range_setup(first, second):
     if second_close < first_low or second_close > first_high:
         return None
 
+    if second_close >= second_open:
+        return None
+
     lower_wick = min(second_open, second_close) - second_low
-    if lower_wick <= 0:
+    upper_wick = second_high - max(second_open, second_close)
+    body_size = abs(second_open - second_close)
+    if lower_wick <= 0 or upper_wick <= 0:
+        return None
+    if body_size >= min(lower_wick, upper_wick):
         return None
 
     return {
@@ -85,7 +92,10 @@ def build_opening_range_setup(first, second):
         "range_high": second_high,
         "range_low": second_low,
         "sell_side_wick": lower_wick,
+        "buy_side_wick": upper_wick,
+        "second_body_size": body_size,
         "sell_side_wick_pct_of_range": (lower_wick / (second_high - second_low)) * 100,
+        "buy_side_wick_pct_of_range": (upper_wick / (second_high - second_low)) * 100,
     }
 
 
