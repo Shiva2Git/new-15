@@ -61,6 +61,10 @@ def monitor_fibonacci_watchlist(trade_date=None):
             stats["pending_sweeps"] += max(0, sweep_count - len(signals))
 
             for signal in signals:
+                signal_age = now - signal["candle_time"]
+                if signal_age < timedelta(0) or signal_age > timedelta(minutes=20):
+                    logger.info("Skipping stale Fibonacci signal for %s at %s (age %s)", symbol, signal["candle_time"], signal_age)
+                    continue
                 confirmation = next(c for c in completed if c["timestamp"] == signal["candle_time"])
                 alert = {
                     "trade_date": trade_date.isoformat(),
