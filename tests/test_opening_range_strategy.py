@@ -7,6 +7,8 @@ from opening_range_strategy import (
     build_opening_range_setup,
     detect_live_opening_range_buy,
     detect_opening_range_buy,
+    is_opening_gain_eligible,
+    opening_candle_gain_pct,
 )
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -40,8 +42,16 @@ class OpeningRangeStrategyTests(unittest.TestCase):
         self.assertEqual(signal["second_body_size"], 1)
         self.assertEqual(signal["entry_level"], 105.5)
 
-    def test_first_candle_must_be_bullish(self):
-        first = candle(9, 15, 105, 106, 99, 104)
+    def test_opening_candle_gain_must_be_between_3_5_and_9_percent(self):
+        self.assertAlmostEqual(opening_candle_gain_pct(self.first), 4.0)
+        self.assertTrue(is_opening_gain_eligible(self.first))
+        self.assertFalse(is_opening_gain_eligible(candle(9, 15, 100, 103, 99, 103.49)))
+        self.assertTrue(is_opening_gain_eligible(candle(9, 15, 100, 110, 99, 103.5)))
+        self.assertTrue(is_opening_gain_eligible(candle(9, 15, 100, 110, 99, 109)))
+        self.assertFalse(is_opening_gain_eligible(candle(9, 15, 100, 111, 99, 109.01)))
+
+    def test_first_candle_must_be_bullish_and_meet_gain_filter(self):
+        first = candle(9, 15, 100, 106, 99, 103)
         self.assertIsNone(build_opening_range_setup(first, self.second))
 
     def test_second_close_must_be_inside_first_range(self):
