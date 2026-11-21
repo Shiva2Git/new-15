@@ -232,7 +232,7 @@ def detect_fib_reversal_sequences(candles, fib_levels):
     rows = sorted(candles, key=lambda item: item["timestamp"])
     signals = []
 
-    for index in range(1, len(rows) - 3):
+    for index in range(0, len(rows) - 3):
         first, sweep, breakout, follow_through = rows[index:index + 4]
         sequence = (first, sweep, breakout, follow_through)
         timestamps = [item["timestamp"] for item in sequence]
