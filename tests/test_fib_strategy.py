@@ -80,5 +80,85 @@ class FibonacciReversalTests(unittest.TestCase):
         rows.append(c(11,109,112,108.9,111.6))
         self.assertEqual(detect_bullish_reversals(rows,self.levels),[])
 
+
+    def test_four_candle_sequence_confirms_only_after_follow_through(self):
+        from datetime import datetime, timedelta
+        from fib_strategy import detect_fib_reversal_sequences
+
+        start = datetime(2026, 11, 20, 9, 15)
+        def timed(offset, o, h, l, close):
+            return {
+                "timestamp": start + timedelta(minutes=15 * offset),
+                "open": o, "high": h, "low": l, "close": close, "volume": 1000,
+            }
+
+        rows = [
+            timed(0, 111, 112, 110.5, 111.5),
+            timed(1, 111.5, 111.8, 107, 109),
+            timed(2, 109, 114, 108, 113),
+            timed(3, 113, 116, 112.5, 115),
+        ]
+        signals = detect_fib_reversal_sequences(rows, self.levels)
+        self.assertEqual(len(signals), 1)
+        signal = signals[0]
+        self.assertEqual(signal["sweep_time"], rows[1]["timestamp"])
+        self.assertEqual(signal["breakout_time"], rows[2]["timestamp"])
+        self.assertEqual(signal["candle_time"], rows[3]["timestamp"])
+        self.assertEqual(signal["invalidation_price"], 107)
+        self.assertEqual(signal["fib_ratio"], 0.618)
+
+    def test_first_pattern_candle_sweep_blocks_sequence(self):
+        from datetime import datetime, timedelta
+        from fib_strategy import detect_fib_reversal_sequences
+
+        start = datetime(2026, 11, 20, 9, 15)
+        rows = [
+            c(start, 111, 112, 109, 111.5),
+            c(start + timedelta(minutes=15), 111.5, 111.8, 107, 109),
+            c(start + timedelta(minutes=30), 109, 114, 108, 113),
+            c(start + timedelta(minutes=45), 113, 116, 112.5, 115),
+        ]
+        self.assertEqual(detect_fib_reversal_sequences(rows, self.levels), [])
+
+    def test_third_candle_must_close_above_first_high(self):
+        from datetime import datetime, timedelta
+        from fib_strategy import detect_fib_reversal_sequences
+
+        start = datetime(2026, 11, 20, 9, 15)
+        rows = [
+            c(start, 111, 112, 110.5, 111.5),
+            c(start + timedelta(minutes=15), 111.5, 111.8, 107, 109),
+            c(start + timedelta(minutes=30), 109, 113, 108, 111.9),
+            c(start + timedelta(minutes=45), 112, 116, 111.5, 115),
+        ]
+        self.assertEqual(detect_fib_reversal_sequences(rows, self.levels), [])
+
+    def test_fourth_candle_must_be_bullish_and_close_above_breakout(self):
+        from datetime import datetime, timedelta
+        from fib_strategy import detect_fib_reversal_sequences
+
+        start = datetime(2026, 11, 20, 9, 15)
+        rows = [
+            c(start, 111, 112, 110.5, 111.5),
+            c(start + timedelta(minutes=15), 111.5, 111.8, 107, 109),
+            c(start + timedelta(minutes=30), 109, 114, 108, 113),
+            c(start + timedelta(minutes=45), 114, 114.5, 112, 112.5),
+        ]
+        self.assertEqual(detect_fib_reversal_sequences(rows, self.levels), [])
+
+    def test_new_low_after_sweep_invalidates_sequence(self):
+        from datetime import datetime, timedelta
+        from fib_strategy import detect_fib_reversal_sequences
+
+        start = datetime(2026, 11, 20, 9, 15)
+        rows = [
+            c(start, 111, 112, 110.5, 111.5),
+            c(start + timedelta(minutes=15), 111.5, 111.8, 107, 109),
+            c(start + timedelta(minutes=30), 109, 114, 106.9, 113),
+            c(start + timedelta(minutes=45), 113, 116, 112.5, 115),
+        ]
+        self.assertEqual(detect_fib_reversal_sequences(rows, self.levels), [])
+
+
 if __name__ == "__main__":
     unittest.main()
