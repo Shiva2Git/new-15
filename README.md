@@ -20,6 +20,17 @@ The new **Three-Agent Intelligence** page consumes only symbols already saved by
 
 The coordinator runs every 60 seconds during NSE market hours. It uses completed five-minute candles, rejects stale intraday bars, persists setup state in SQLite, and can retry failed or abandoned Telegram alert claims. Telegram sends early setup and confirmed entry alerts separately. The research score is heuristic, not backtested or calibrated; it is not a probability or guaranteed win rate. Fibonacci alerts older than 20 minutes and three-agent setups with five-minute data older than 10 minutes are suppressed to reduce delayed live alerts.
 
+## Strategy 1 — 15-minute opening-range breakout
+
+- Uses the same day's saved opening-momentum watchlist.
+- Candle 1 (09:15–09:30 IST) must close above its open.
+- Candle 2 (09:30–09:45 IST) must close within candle 1's high–low range and have a positive lower wick.
+- Candle 2 high and low define the breakout range and invalidation reference.
+- A completed 5-minute candle in the third 15-minute window (09:45–10:00 IST) must trade strictly above candle 2 high.
+- The monitor checks every 60 seconds until 10:05 AM and sends at most one Telegram alert per symbol per day. It uses Angel One 5-minute data and ignores unfinished bars.
+- The alert's entry is a reference at candle 2 high; stop/invalidation is candle 2 low. The illustrative 2R target is informational, not a recommendation.
+- Backtest page: **Opening Range Backtest**. It uses only the SQLite 15-minute archive, one result per symbol/session, and conservatively counts stop first if stop and target occur in the same candle. It does not model brokerage, taxes, slippage, or intrabar ordering.
+
 ## Existing features retained
 
 - Fibonacci sweep/reclaim monitor on the opening candle's 0.500, 0.618 and 0.786 levels, using completed 15-minute Angel One candles.
