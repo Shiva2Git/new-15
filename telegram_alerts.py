@@ -187,3 +187,52 @@ def send_opening_range_alert(alert):
         "⚠️ <b>Research alert only:</b> no order is placed. Confirm the live quote, spread and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
+
+def send_backtest_report(trade_date, results, scanned, missing, errors=None):
+    import html
+
+    url, chat_id, token = _telegram_api("sendMessage")
+    results = results or []
+    blocks = [
+        "🧪 <b>NEW-15 · HISTORICAL STRATEGY SCAN</b>",
+        f"📅 <b>Selected session:</b> <code>{html.escape(str(trade_date))}</code>",
+        f"🔎 <b>Stocks scanned:</b> {int(scanned)}",
+        f"📦 <b>Stocks without archive data:</b> {int(missing)}",
+        f"✅ <b>Matching stocks:</b> {len(results)}",
+    ]
+    for item in results:
+        symbol = html.escape(str(item.get("symbol", "")))
+        company = html.escape(str(item.get("company", symbol)))
+        blocks.append(
+            f"\n<b>{symbol} · {company}</b>\n"
+            f"Strategy: <code>{html.escape(str(item.get('strategy', '')))}</code>\n"
+            f"Entry reference: <code>₹{float(item.get('entry', 0)):.2f}</code>\n"
+            f"Stop reference: <code>₹{float(item.get('stop', 0)):.2f}</code>\n"
+            f"Exit: <code>₹{float(item.get('exit', 0)):.2f}</code> · "
+            f"Result: <b>{html.escape(str(item.get('outcome', '')))}</b>\n"
+            f"Return: <code>{float(item.get('return_pct', 0)):.2f}%</code>"
+        )
+    if errors:
+        blocks.append("\n⚠️ Some symbols could not be tested: " + html.escape(", ".join(str(x) for x in errors[:8])))
+    blocks.append("\n⚠️ Historical research only. No orders placed. Results exclude brokerage, taxes and slippage.")
+    messages = []
+    current = ""
+    for block in blocks:
+        candidate = (current + "\n\n" + block).strip()
+        if len(candidate) > 3800 and current:
+            messages.append(current)
+            current = block
+        else:
+            current = candidate
+    if current:
+        messages.append(current)
+    sent = 0
+    for message in messages:
+        _post_telegram(
+            url, token,
+            json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"}
+        )
+        sent += 1
+    return {"messages_sent": sent, "matches": len(results)}
