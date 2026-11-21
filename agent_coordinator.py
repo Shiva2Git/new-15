@@ -131,6 +131,9 @@ def _entry_analysis(candles, state, symbol):
     if len(completed) < 15:
         return {"status": "WAITING", "reason": "Waiting for at least 15 completed five-minute candles."}
     last = completed[-1]
+    candle_age = datetime.now(IST) - last["time"]
+    if last["time"].date() != datetime.now(IST).date() or candle_age > timedelta(minutes=10):
+        return {"status": "WAITING", "reason": f"Latest completed five-minute candle is stale ({int(candle_age.total_seconds() // 60)} minutes old); no fresh alert will be generated."}
     prior = completed[:-1]
     lows = [x["low"] for x in prior[-12:]]
     recent_low = min(lows) if lows else last["low"]
