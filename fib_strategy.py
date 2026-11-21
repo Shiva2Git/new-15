@@ -100,7 +100,7 @@ def detect_bullish_reversals(
         for confirm_index in range(index + 1, min(len(rows), index + max_confirmation_bars + 1)):
             candidate = rows[confirm_index]
             candidate_low = float(candidate["low"])
-            if candidate_low < sweep_low:
+            if candidate_low <= sweep_low:
                 break
 
             close = float(candidate["close"])
