@@ -164,3 +164,62 @@ def normalize_candle_rows(raw_rows, timezone):
             "volume": int(float(raw[5] or 0)),
         })
     return sorted(normalized, key=lambda item: item["timestamp"])
+
+
+
+def backtest_bullish_reversals(candles, fib_levels, growth_target_pct=1.0):
+    """Evaluate the production reversal rule with conservative candle-level exits."""
+    rows = sorted(candles, key=lambda item: item["timestamp"])
+    signals = detect_bullish_reversals(rows, fib_levels)
+    results = []
+    for signal in signals:
+        confirmation_index = next(
+            (i for i, candle in enumerate(rows) if candle["timestamp"] == signal["candle_time"]),
+            None,
+        )
+        if confirmation_index is None:
+            continue
+        entry = float(signal["candle_close"])
+        stop = float(signal["invalidation_price"])
+        target = entry * (1 + float(growth_target_pct) / 100)
+        tracking = rows[confirmation_index + 1:]
+        exit_price = float(tracking[-1]["close"]) if tracking else entry
+        exit_time = tracking[-1]["timestamp"] if tracking else signal["candle_time"]
+        outcome = "End of session"
+        target_hit = False
+        stop_hit = False
+        max_high = entry
+        min_low = entry
+        for candle in tracking:
+            high, low = float(candle["high"]), float(candle["low"])
+            max_high, min_low = max(max_high, high), min(min_low, low)
+            hit_stop, hit_target = low <= stop, high >= target
+            if hit_stop:
+                stop_hit = True
+                outcome = "Stop hit" if not hit_target else "Stop first (same-candle ambiguity)"
+                exit_price, exit_time = stop, candle["timestamp"]
+                break
+            if hit_target:
+                target_hit = True
+                outcome = "Target hit"
+                exit_price, exit_time = target, candle["timestamp"]
+                break
+        results.append({
+            **signal,
+            "entry_price": entry,
+            "stop_price": stop,
+            "target_price": target,
+            "exit_price": exit_price,
+            "exit_time": exit_time,
+            "outcome": outcome,
+            "target_hit": target_hit,
+            "stop_hit": stop_hit,
+            "return_pct": ((exit_price / entry) - 1) * 100 if entry else 0.0,
+            "max_gain_pct": ((max_high / entry) - 1) * 100 if entry else 0.0,
+            "max_drawdown_pct": ((min_low / entry) - 1) * 100 if entry else 0.0,
+            "bars_to_exit": next(
+                (i + 1 for i, candle in enumerate(tracking) if candle["timestamp"] == exit_time),
+                0,
+            ),
+        })
+    return results
