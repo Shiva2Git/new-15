@@ -10,6 +10,7 @@ from constant import angelone_configured, telegram_configured, get_telegram_conf
 from telegram_alerts import send_telegram_test_message, send_fib_alert_photo
 from fib_chart import create_telegram_test_chart
 from fib_monitor import monitor_fibonacci_watchlist
+from opening_range_monitor import monitor_opening_range_watchlist
 from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
@@ -314,6 +315,39 @@ if selected_rows:
 
 else:
     st.info("No saved qualifying stocks for this date yet. Select the date and click Fetch Selected Date to retrieve its data.")
+
+st.markdown("### Strategy 1 · 15-minute opening-range breakout")
+st.caption("First 15m candle bullish → second 15m candle closes inside the first range with a lower wick → buy alert when a completed 5m candle in the 09:45–10:00 third candle trades above the second candle high.")
+opening_col, opening_help = st.columns([1, 2])
+with opening_col:
+    run_opening_monitor = st.button("🚀 Check Opening-Range Breakout", use_container_width=True)
+with opening_help:
+    st.info("Automatic checks run every 60 seconds from 9:46 to 10:05 AM IST. One alert per stock per day. Alert-only; no orders are placed.")
+
+if run_opening_monitor:
+    if selected_date != today:
+        st.warning("Live opening-range monitoring is available only for today's saved opening watchlist.")
+    elif not angelone_configured():
+        st.error("Add Angel One credentials to Streamlit secrets before running the monitor.")
+    elif not telegram_configured():
+        st.error("Add Telegram bot token and chat ID to Streamlit secrets before running alerts.")
+    elif now.weekday() >= 5 or now.time() < time(9,46) or now.time() > time(10,5):
+        st.warning("Run the opening-range monitor between 9:46 AM and 10:05 AM IST.")
+    else:
+        try:
+            with st.spinner("Checking completed 5-minute candles for the opening-range breakout..."):
+                opening_result = monitor_opening_range_watchlist(selected_date)
+            st.success(
+                f"Checked {opening_result['checked']}/{opening_result['stocks']} stocks · "
+                f"BUY alerts sent: {opening_result['alerts_sent']}."
+            )
+            if opening_result["missing_tokens"]:
+                st.warning("Instrument tokens missing: " + ", ".join(opening_result["missing_tokens"]))
+            if opening_result["errors"]:
+                st.error("Monitor errors: " + " | ".join(opening_result["errors"][:8]))
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Opening-range monitor failed: {exc}")
 
 st.markdown("### Fibonacci sweep monitor")
 st.caption("A Fibonacci touch is only a location filter. BUY alerts require a sell-side swing-low sweep and reclaim, bullish market-structure shift, and displacement on completed 15-minute candles.")
