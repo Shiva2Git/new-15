@@ -33,7 +33,7 @@ The coordinator runs every 60 seconds during NSE market hours. It uses completed
 
 ## Existing features retained
 
-- Fibonacci sweep/reclaim monitor on the opening candle's 0.500, 0.618 and 0.786 levels, using completed 15-minute Angel One candles.
+- Fibonacci reversal monitor on the opening candle's 0.500, 0.618 and 0.786 levels. BUY requires the exact A/B/C/D sequence: A no Fib sweep; B sweeps and reclaims a Fib level; C closes above A high; D closes bullish above C close. Entry reference is D close and invalidation reference is B low. Uses completed 15-minute Angel One candles.
 - Order-book monitoring implementation is present in `orderbook_monitor.py`; the current `pages/` tree does not expose a dedicated order-book dashboard page.
 - Existing Telegram credential decoding and alert-only workflow.
 - Date-based watchlist history and SQLite storage.
