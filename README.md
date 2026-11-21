@@ -33,10 +33,11 @@ The coordinator runs every 60 seconds during NSE market hours. It uses completed
 ## Unified historical backtest
 
 - One page: **Unified Historical Backtest** (`pages/3_Unified_Backtest.py`) replaces the separate Opening Range and Fibonacci backtest pages.
-- Select one trading date and test every stock with archived 15-minute candles against both strategies.
-- Matching symbols and strategy, entry, stop, target, exit and outcome are shown in the page and sent to Telegram after the user clicks Run.
-- The selected date is treated as the simulated session; the backtest never fetches current prices or places orders.
-- Results can be downloaded as CSV. Backtests use the local SQLite archive only and require that the selected day's candles are already archived.
+- Select one trading date and click **Download all stocks & run both backtests**.
+- The page downloads 15-minute candles for the full EQ universe from Angel One in rate-limited batches of 10, persisting progress in SQLite so the job can resume after a rerun.
+- Once all symbols have been processed, both strategies run automatically for the selected session and matching symbols are reported to Telegram.
+- Download/API failures are shown separately; a stock without returned candles is not silently counted as a successful download.
+- Results can be downloaded as CSV. This is historical-data retrieval and research only; it does not place orders.
 
 ## Existing features retained
 
