@@ -1,5 +1,5 @@
 import unittest
-from fib_strategy import calculate_fib_levels, detect_bullish_reversals, detect_bullish_sweep, detect_bullish_sweeps
+from fib_strategy import calculate_fib_levels, detect_bullish_reversals, detect_bullish_sweep, detect_bullish_sweeps, backtest_bullish_reversals
 
 def c(i, o, h, l, cl):
     return {"timestamp": i, "open": o, "high": h, "low": l, "close": cl, "volume": 1000}
@@ -48,6 +48,24 @@ class FibonacciReversalTests(unittest.TestCase):
     def test_mss_without_displacement_no_buy(self):
         rows=self.base+[c(6,109,109.6,107,108.8),c(7,111.1,111.4,110.9,111.2)]
         self.assertEqual(detect_bullish_reversals(rows,self.levels),[])
+
+    def test_backtest_uses_live_confirmation_and_stops_at_first_exit(self):
+        rows = self.valid() + [c(8,111.6,113,111,112.5), c(9,112.5,114,112,113.5)]
+        result = backtest_bullish_reversals(rows, self.levels, 1.0)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["candle_time"], 7)
+        self.assertEqual(result[0]["entry_price"], 111.6)
+        self.assertEqual(result[0]["outcome"], "Target hit")
+        self.assertTrue(result[0]["target_hit"])
+        self.assertFalse(result[0]["stop_hit"])
+
+    def test_backtest_conservatively_counts_same_candle_stop_and_target(self):
+        rows = self.valid() + [c(8,111.6,114,107,112.5)]
+        result = backtest_bullish_reversals(rows, self.levels, 1.0)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["outcome"], "Stop first (same-candle ambiguity)")
+        self.assertTrue(result[0]["stop_hit"])
+        self.assertFalse(result[0]["target_hit"])
 
     def test_expired_confirmation_no_buy(self):
         rows=self.base+[c(6,109,109.6,107,108.8)]

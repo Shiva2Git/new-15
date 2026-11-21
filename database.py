@@ -90,6 +90,15 @@ def init_db():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_setup_state (
+                symbol TEXT PRIMARY KEY,
+                trade_date TEXT NOT NULL,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS agent_results (
                 symbol TEXT PRIMARY KEY,
                 trade_date TEXT NOT NULL,
@@ -573,3 +582,39 @@ def set_app_setting(key, value):
             "ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value, updated_at=excluded.updated_at",
             (str(key), str(value), now)
         )
+
+
+def get_agent_setup_state(trade_date):
+    import json
+    init_db()
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT symbol, state_json FROM agent_setup_state WHERE trade_date=?",
+            (str(trade_date),)
+        ).fetchall()
+    state = {}
+    for row in rows:
+        try:
+            state[row["symbol"]] = json.loads(row["state_json"] or "{}")
+        except (TypeError, ValueError):
+            continue
+    return state
+
+
+def save_agent_setup_state(symbol, trade_date, state):
+    import json
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("""
+            INSERT INTO agent_setup_state(symbol, trade_date, state_json, updated_at)
+            VALUES(?,?,?,?)
+            ON CONFLICT(symbol) DO UPDATE SET
+                trade_date=excluded.trade_date,
+                state_json=excluded.state_json,
+                updated_at=excluded.updated_at
+        """, (str(symbol), str(trade_date), json.dumps(state, ensure_ascii=False), now))
+
+
+def clear_expired_agent_setup_state(trade_date):
+    with connection() as conn:
+        conn.execute("DELETE FROM agent_setup_state WHERE trade_date<>?", (str(trade_date),))
