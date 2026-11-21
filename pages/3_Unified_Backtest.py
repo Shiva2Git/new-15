@@ -1,12 +1,15 @@
 from datetime import date, datetime, time
 from pathlib import Path
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
-from database import get_historical_15m_candles, get_historical_15m_dates, get_historical_15m_symbols
-from fib_strategy import FIB_LEVELS, calculate_fib_levels, backtest_fib_reversal_sequences
+from angelone_provider import get_historical_candles, get_nse_eq_token_map
+from constant import angelone_configured
+from database import get_historical_15m_candles, get_historical_15m_dates, get_historical_15m_symbols, save_historical_15m_candles
+from fib_strategy import calculate_fib_levels, backtest_fib_reversal_sequences, normalize_candle_rows
 from opening_range_strategy import backtest_opening_range_buy
 from telegram_alerts import send_backtest_report
 
@@ -50,6 +53,85 @@ with c2:
     st.metric("Archived stocks", f"{len(archive_symbols):,}")
 with c3:
     st.metric("Archived trading days", f"{len(archive_dates):,}")
+
+csv_path = Path(__file__).resolve().parents[1] / "nifty500.csv"
+universe = []
+try:
+    universe_frame = pd.read_csv(csv_path)
+    if not {"SYMBOL", " SERIES"}.issubset(universe_frame.columns):
+        raise ValueError("nifty500.csv must contain SYMBOL and SERIES columns.")
+    universe = sorted({
+        str(symbol).strip().upper()
+        for symbol, series in zip(universe_frame["SYMBOL"], universe_frame[" SERIES"])
+        if pd.notna(symbol) and str(series).strip().upper() == "EQ"
+    })
+except Exception as exc:
+    st.error(f"Could not load the EQ universe: {exc}")
+
+download_key = f"backtest_download_{selected_day.isoformat()}"
+if download_key not in st.session_state:
+    st.session_state[download_key] = 0
+
+with st.expander("📥 Download / complete historical candles for this date", expanded=False):
+    st.caption("Downloads the selected date's 15-minute candles from Angel One in resumable batches of 20 stocks. Each batch is saved to SQLite before the next one.")
+    download_col, progress_col = st.columns([1, 2])
+    with download_col:
+        download_batch = st.button(
+            "Download / Resume next 20 stocks",
+            disabled=not universe or not angelone_configured(),
+            use_container_width=True,
+        )
+    with progress_col:
+        st.caption(
+            f"Universe progress: {min(st.session_state[download_key], len(universe)):,}/"
+            f"{len(universe):,} stocks for {selected_day.isoformat()}"
+        )
+    if not angelone_configured():
+        st.info("Configure Angel One SmartAPI credentials in Streamlit Secrets to download missing dates.")
+    if download_batch:
+        start_index = int(st.session_state[download_key])
+        batch = universe[start_index:start_index + 20]
+        if not batch:
+            st.success("All EQ stocks have been processed for this date.")
+        else:
+            try:
+                token_map = get_nse_eq_token_map(batch)
+                progress = st.progress(0, text="Downloading selected-date candles...")
+                saved = 0
+                failures = []
+                for i, symbol in enumerate(batch, start=1):
+                    token = token_map.get(symbol)
+                    if not token:
+                        failures.append(f"{symbol}: instrument token not found")
+                    else:
+                        try:
+                            raw = get_historical_candles(
+                                symbol, token, "FIFTEEN_MINUTE",
+                                f"{selected_day.isoformat()} 09:15",
+                                f"{selected_day.isoformat()} 15:30",
+                            )
+                            normalized = normalize_candle_rows(raw, IST)
+                            normalized = [
+                                row for row in normalized
+                                if row["timestamp"].date() == selected_day
+                                and time(9, 15) <= row["timestamp"].time().replace(tzinfo=None) < time(15, 30)
+                            ]
+                            saved += save_historical_15m_candles(symbol, normalized, "Angel One SmartAPI")
+                        except Exception as exc:
+                            failures.append(f"{symbol}: {str(exc)[:140]}")
+                    progress.progress(i / len(batch), text=f"{symbol} · {i}/{len(batch)}")
+                st.session_state[download_key] = start_index + len(batch)
+                st.success(
+                    f"Batch completed: {len(batch)} stocks processed · {saved} new candles saved · "
+                    f"{len(failures)} errors."
+                )
+                if failures:
+                    with st.expander("Download errors"):
+                        for failure in failures:
+                            st.write("• " + failure)
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not download this batch: {exc}")
 
 day_symbols = []
 if selected_day.isoformat() in set(get_historical_15m_dates()):
