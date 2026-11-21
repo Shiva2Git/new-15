@@ -340,7 +340,7 @@ if run:
                 day_candles = [
                     candle for candle in candles
                     if candle["timestamp"].date() == trade_day
-                    and time(9, 30) <= candle["timestamp"].time() < time(15, 30)
+                    and time(9, 15) <= candle["timestamp"].time() < time(15, 30)
                     and candle["timestamp"] + timedelta(minutes=15)
                     <= datetime.combine(trade_day, time(15, 30), tzinfo=IST)
                 ]
