@@ -1,6 +1,5 @@
 from datetime import date, datetime, time
 from pathlib import Path
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -245,7 +244,7 @@ if run:
             })
         try:
             send_backtest_report(
-                selected_day.isoformat(), report_items, len(day_symbols), 0, errors
+                selected_day.isoformat(), report_items, len(day_symbols), max(len(universe) - len(day_symbols), 0), errors
             )
             st.session_state["unified_backtest_telegram_sent"] = True
             st.success(f"Telegram report sent for {len(result_frame)} strategy matches.")
