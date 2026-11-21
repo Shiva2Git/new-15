@@ -7,7 +7,7 @@ Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, in
 - Weekday automatic scan at 09:31 AM Asia/Kolkata.
 - Stock universe loaded locally from nifty500.csv; only SERIES = EQ rows are included.
 - Uses the first 15-minute candle (09:15–09:30 IST).
-- Filters: gain >= 3.5% and candle close between ₹150 and ₹3,000.
+- Default filters in `scanner.py`: gain 6%–9% (configurable in the dashboard) and candle close between ₹150 and ₹3,000.
 - Uses Yahoo Finance 15-minute candles and stores qualifying opening candles in SQLite by trading date and symbol.
 
 ## Three-agent intelligence
@@ -18,12 +18,12 @@ The new **Three-Agent Intelligence** page consumes only symbols already saved by
 2. **Agent 2 — Volume and order flow:** reads Angel One five-minute volume, compares the latest bar with the prior 20 completed bars, calculates 5/10/20-session daily returns, and displays existing Angel One DEPTH WebSocket near-LTP bid/ask pressure when available. Daily history is cached for 30 minutes. Displayed depth is not proof of executed or institutional buying.
 3. **Agent 3 — Entry intelligence:** uses completed five-minute candles. An early setup requires a sweep below the prior 12-bar liquidity low with reclaim, bullish displacement body at least 1.2 times the median of the prior eight candle bodies, and a bullish three-candle FVG. A confirmed entry requires a later FVG retest and bullish close above the FVG midpoint. A close below setup invalidation marks it invalidated. Telegram/dashboard include FVG, reference price, invalidation and a 2R reference target.
 
-The coordinator runs every 60 seconds during NSE market hours. Telegram sends early setup and confirmed entry alerts separately. SQLite alert keys prevent duplicate sends for the same stock, signal state and candle. The research score is heuristic, not backtested or calibrated; it is not a probability or guaranteed win rate.
+The coordinator runs every 60 seconds during NSE market hours. It uses completed five-minute candles, rejects stale intraday bars, persists setup state in SQLite, and can retry failed or abandoned Telegram alert claims. Telegram sends early setup and confirmed entry alerts separately. The research score is heuristic, not backtested or calibrated; it is not a probability or guaranteed win rate. Fibonacci alerts older than 20 minutes and three-agent setups with five-minute data older than 10 minutes are suppressed to reduce delayed live alerts.
 
 ## Existing features retained
 
 - Fibonacci sweep/reclaim monitor on the opening candle's 0.500, 0.618 and 0.786 levels, using completed 15-minute Angel One candles.
-- Live buy-order pressure page using Angel One DEPTH + LTP WebSocket, subscribing to today's opening watchlist.
+- Order-book monitoring implementation is present in `orderbook_monitor.py`; the current `pages/` tree does not expose a dedicated order-book dashboard page.
 - Existing Telegram credential decoding and alert-only workflow.
 - Date-based watchlist history and SQLite storage.
 
@@ -47,6 +47,6 @@ Add credentials in Streamlit Secrets; never commit real credentials.
 
 ## Reliability and limitations
 
-APScheduler, the WebSocket and agent loop run inside the Streamlit Python process. Hosted app sleep/restarts can interrupt monitoring. For dependable unattended monitoring use a persistent worker. Angel One API throttling/session expiry, data delays, network failure and provider availability can cause missed updates. Google News RSS coverage can be incomplete. News sentiment is a keyword heuristic; technical rules and confidence score require historical validation before live reliance.
+APScheduler and the agent loop run inside the Streamlit Python process. The order-book monitor module is not started by the main app in the current branch. Hosted app sleep/restarts can interrupt monitoring. For dependable unattended monitoring use a persistent worker. Angel One API throttling/session expiry, data delays, network failure and provider availability can cause missed updates. Google News RSS coverage can be incomplete. News sentiment is a keyword heuristic; technical rules and confidence score require historical validation before live reliance.
 
 **Alert-only:** this app does not connect to a trading execution endpoint and never places orders. Every signal requires manual review and risk control.
