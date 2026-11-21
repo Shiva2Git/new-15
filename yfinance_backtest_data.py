@@ -139,3 +139,23 @@ def download_yfinance_15m_batch(symbols, trade_date, retries=2):
         if rows:
             results[str(symbol).strip().upper()] = rows
     return results
+
+
+def opening_candle_gain_percent(candles):
+    """Return the 09:15 candle's open-to-close gain percentage, or None."""
+    opening = next(
+        (
+            candle for candle in candles
+            if candle["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)
+        ),
+        None,
+    )
+    if not opening or float(opening["open"]) <= 0:
+        return None
+    return (float(opening["close"]) - float(opening["open"])) / float(opening["open"]) * 100.0
+
+
+def is_opening_candle_gain_candidate(candles, minimum=3.0, maximum=9.0):
+    """Only select stocks whose first 15-minute candle gains within the inclusive range."""
+    gain = opening_candle_gain_percent(candles)
+    return gain is not None and float(minimum) <= gain <= float(maximum)
