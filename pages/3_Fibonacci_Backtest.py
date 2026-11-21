@@ -275,7 +275,7 @@ else:
     run = False
     eligible_dates = []
     growth_target = 1.0
-    max_recovery_bars = 8
+    max_recovery_bars = 4
 
 def fetch_candles(symbol, trade_day):
     return get_historical_15m_candles(symbol, trade_day)
@@ -352,8 +352,6 @@ if run:
                     for ratio in FIB_LEVELS
                 }
 
-                if int(max_recovery_bars) != 4:
-                    st.warning("The live strategy confirms within four 15-minute candles. The backtest always uses that production rule.")
                 evaluated = backtest_bullish_reversals(day_candles, fib_levels, float(growth_target))
                 for signal in evaluated:
                     sweep_time = signal["sweep_time"]
