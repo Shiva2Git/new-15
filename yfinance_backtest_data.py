@@ -1,6 +1,6 @@
 import logging
 import time as sleep_time
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -105,7 +105,7 @@ def download_yfinance_15m_batch(symbols, trade_date, retries=2):
             downloaded = yf.download(
                 tickers=tickers,
                 start=trade_date.isoformat(),
-                end=(trade_date + pd.Timedelta(days=1)).date().isoformat(),
+                end=(trade_date + timedelta(days=1)).isoformat(),
                 interval="15m",
                 group_by="ticker",
                 auto_adjust=False,
