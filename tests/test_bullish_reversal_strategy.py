@@ -100,6 +100,10 @@ class BullishReversalStrategyTests(unittest.TestCase):
         self.assertLessEqual(signal["quality_score"], signal["quality_max_score"])
         self.assertIn("higher_low", signal["quality_factors"])
         self.assertIn("volume_expansion", signal["quality_factors"])
+        self.assertIn("bearish_structure_before_reversal", signal["quality_factors"])
+        self.assertIn("lower_wick_rejection", signal["quality_factors"])
+        self.assertIn("bullish_displacement", signal["quality_factors"])
+        self.assertEqual(signal["quality_max_score"], 7)
 
     def test_missing_volume_does_not_reject_valid_breakout(self):
         rows = [dict(row, volume=None) for row in self.rows[:2]]
