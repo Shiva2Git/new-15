@@ -1,0 +1,94 @@
+import unittest
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from bullish_reversal_strategy import (
+    backtest_bullish_reversal_breakout,
+    detect_bullish_reversal_breakout,
+)
+
+IST = ZoneInfo("Asia/Kolkata")
+DAY = date(2026, 11, 20)
+
+
+def candle(offset, open_price, high, low, close):
+    return {
+        "timestamp": datetime.combine(DAY, time(9, 15), tzinfo=IST) + timedelta(minutes=15 * offset),
+        "open": open_price,
+        "high": high,
+        "low": low,
+        "close": close,
+        "volume": 1000,
+    }
+
+
+class BullishReversalStrategyTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            candle(0, 100, 105, 99, 104),
+            candle(1, 104, 104.5, 101, 102),
+            candle(2, 102, 104, 100, 103),
+        ]
+
+    def test_third_candle_must_close_bullish_above_first_high(self):
+        rows = self.rows + [candle(3, 103, 106, 102, 105.5)]
+        signal = detect_bullish_reversal_breakout(rows)
+        self.assertIsNotNone(signal)
+        self.assertEqual(signal["confirmation_candle_number"], 3)
+        self.assertEqual(signal["reference_high"], 105)
+        self.assertEqual(signal["confirmation_candle_close"], 105.5)
+
+    def test_wick_above_first_high_without_close_does_not_trigger(self):
+        rows = self.rows + [candle(3, 103, 106, 102, 104.8)]
+        self.assertIsNone(detect_bullish_reversal_breakout(rows))
+
+    def test_later_candle_can_confirm_delayed_breakout(self):
+        rows = self.rows + [
+            candle(3, 103, 105, 102, 104),
+            candle(4, 104, 105.2, 103, 104.5),
+            candle(5, 104.5, 107, 104, 106),
+        ]
+        signal = detect_bullish_reversal_breakout(rows)
+        self.assertEqual(signal["confirmation_candle_number"], 6)
+        self.assertEqual(signal["bars_waited_after_third"], 3)
+
+    def test_first_candle_gain_filter_applies(self):
+        rows = [
+            candle(0, 100, 103, 99, 103.4),
+            *self.rows[1:],
+            candle(3, 103, 106, 102, 105.5),
+        ]
+        self.assertIsNone(detect_bullish_reversal_breakout(rows))
+
+    def test_red_candle_close_above_high_is_not_bullish_confirmation(self):
+        rows = self.rows + [candle(3, 106, 107, 105, 105.5)]
+        self.assertIsNone(detect_bullish_reversal_breakout(rows))
+
+    def test_first_valid_confirmation_only(self):
+        rows = self.rows + [
+            candle(3, 103, 106, 102, 105.5),
+            candle(4, 105.5, 110, 105, 109),
+        ]
+        signal = detect_bullish_reversal_breakout(rows)
+        self.assertEqual(signal["confirmation_candle_number"], 3)
+
+    def test_backtest_uses_first_confirmation_and_conservative_exit(self):
+        rows = self.rows + [
+            candle(3, 103, 106, 102, 105.5),
+            candle(4, 105.5, 110, 105, 109),
+        ]
+        result = backtest_bullish_reversal_breakout(rows, 2.0)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["confirmation_candle_number"], 3)
+        self.assertEqual(result["entry_price"], 105.5)
+        self.assertEqual(result["stop_price"], 99)
+        self.assertEqual(result["target_price"], 118.5)
+        self.assertEqual(result["outcome"], "End of session")
+
+    def test_invalid_target_multiple_rejected(self):
+        with self.assertRaises(ValueError):
+            backtest_bullish_reversal_breakout(self.rows, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
