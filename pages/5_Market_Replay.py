@@ -374,10 +374,12 @@ if state and state.get("date") == selected_day.isoformat():
             st.rerun()
         controls[2].caption(f"{current['seconds_per_candle']} sec / candle")
 
+        eligible_symbols = sorted(item["symbol"] for item in current["eligible_symbols"])
         visible_rows = []
         if idx >= 0:
             current_stamp = current["timestamps"][idx]
-            for symbol, rows in current["candles_by_symbol"].items():
+            for symbol in eligible_symbols:
+                rows = current["candles_by_symbol"].get(symbol, [])
                 row = next((item for item in reversed(rows) if item["timestamp"] <= current_stamp), None)
                 if row:
                     visible_rows.append({
@@ -390,12 +392,11 @@ if state and state.get("date") == selected_day.isoformat():
                         "Close": float(row["close"]),
                         "Volume": int(row.get("volume", 0)),
                     })
-        st.markdown("#### Market watch · latest revealed candle per stock")
+        st.markdown("#### Selected stocks · passed 3%–9% filter only")
         if visible_rows:
             market_frame = pd.DataFrame(visible_rows).sort_values("Symbol")
             st.dataframe(market_frame, use_container_width=True, hide_index=True, height=360)
-            chart_symbols = sorted(current["candles_by_symbol"])
-            selected_chart_symbol = st.selectbox("Chart symbol", chart_symbols, key="market_replay_chart_symbol")
+            selected_chart_symbol = st.selectbox("Chart symbol · eligible stocks only", eligible_symbols, key="market_replay_chart_symbol")
             chart_rows = [row for row in current["candles_by_symbol"][selected_chart_symbol] if idx >= 0 and row["timestamp"] <= current["timestamps"][idx]]
             if chart_rows:
                 chart_frame = pd.DataFrame(chart_rows)
@@ -415,8 +416,10 @@ if state and state.get("date") == selected_day.isoformat():
                     xaxis_rangeslider_visible=False,
                 )
                 st.plotly_chart(figure, use_container_width=True)
+        elif not eligible_symbols:
+            st.info("No stocks have passed the mandatory 3%–9% opening-candle filter yet.")
         else:
-            st.info("Waiting for the first 15-minute candle to close.")
+            st.info("Waiting for the first completed candle from the selected stocks.")
 
         st.markdown("#### Telegram BUY alerts")
         if current["alerts"]:
