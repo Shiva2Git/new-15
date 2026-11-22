@@ -43,7 +43,7 @@ class OpeningRangeStrategyTests(unittest.TestCase):
         self.assertEqual(signal["second_body_size"], 1)
         self.assertEqual(signal["entry_level"], 105.5)
 
-    def test_opening_candle_gain_must_be_between_3_5_and_9_percent(self):
+    def test_0925_five_minute_gain_must_be_between_3_and_9_percent(self):
         self.assertAlmostEqual(opening_candle_gain_pct(self.eligibility), 4.0)
         self.assertTrue(is_opening_gain_eligible(self.eligibility))
         self.assertFalse(is_opening_gain_eligible(candle(9, 25, 100, 103, 99, 102.99)))
@@ -71,7 +71,7 @@ class OpeningRangeStrategyTests(unittest.TestCase):
 
     def test_equal_high_is_not_a_breakout(self):
         third = candle(9, 45, 103, 104.5, 102, 104)
-        self.assertIsNone(detect_opening_range_buy([self.first, self.second, third]))
+        self.assertIsNone(detect_opening_range_buy([self.first, self.second, third], [self.eligibility]))
 
     def test_live_trigger_uses_completed_five_minute_bars(self):
         rows = [
