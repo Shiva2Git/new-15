@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ml_learning import add_outcome, backup_bytes, load_state, restore_bytes, save_state, train
+from ml_learning import add_outcome, backup_bytes, load_state, reset_persistent_state, restore_bytes, save_state, train
 
 st.set_page_config(page_title="Local ML/DL Model Lab", page_icon="🧠", layout="wide")
 st.title("🧠 Local ML / Deep Learning Model Lab")
@@ -15,6 +15,26 @@ except Exception as exc:
 
 if storage_error:
     st.error(f"Could not load persistent model state: {storage_error}")
+    st.warning("Your GitHub Gist file exists but its contents cannot currently be parsed. This is a backup-file problem, not Streamlit's ephemeral filesystem.")
+    st.subheader("Recover model storage")
+    recovery_file = st.file_uploader("Restore a previously downloaded valid model backup", type=["json"], key="recovery_backup")
+    if recovery_file and st.button("Validate and restore backup to GitHub Gist"):
+        try:
+            restored = restore_bytes(recovery_file.getvalue())
+            save_state(restored)
+            st.success("Backup validated and restored. Reloading Model Lab.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Backup restore failed: {exc}")
+    st.divider()
+    st.caption("Only use this if you do not have a valid backup: it replaces the unreadable Gist model file with a fresh empty state. Previous training examples and weights in that file will no longer be available from the current Gist revision.")
+    if st.button("Replace unreadable Gist file with a fresh empty model", type="secondary"):
+        try:
+            reset_persistent_state()
+            st.success("Persistent model storage initialized. Reloading Model Lab.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Could not initialize model storage: {exc}")
 elif state is not None:
     a, b, c = st.columns(3)
     a.metric("Model version", state.get("model_version", 0))
