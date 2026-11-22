@@ -2,10 +2,11 @@ import logging
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from angelone_provider import get_15m_candles, get_nse_eq_token_map
+from angelone_provider import get_5m_candles, get_15m_candles, get_nse_eq_token_map
 from bullish_reversal_strategy import detect_bullish_reversal_breakout
 from database import claim_agent_alert, finish_agent_alert, get_watchlist
 from fib_strategy import normalize_candle_rows
+from opening_range_strategy import eligibility_candle_from_five_minute
 from telegram_alerts import send_bullish_reversal_alert
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -47,6 +48,9 @@ def monitor_bullish_reversal_watchlist(trade_date=None):
         try:
             raw = get_15m_candles(symbol, token, trade_date, now)
             candles = normalize_candle_rows(raw, IST)
+            raw_five = get_5m_candles(symbol, token, now)
+            five_minute = normalize_candle_rows(raw_five, IST)
+            eligibility_candle = eligibility_candle_from_five_minute(five_minute, trade_date)
             completed = [
                 candle for candle in candles
                 if candle["timestamp"].date() == trade_date
@@ -54,7 +58,7 @@ def monitor_bullish_reversal_watchlist(trade_date=None):
                 and candle["timestamp"] + timedelta(minutes=15) <= now
             ]
             stats["checked"] += 1
-            signal = detect_bullish_reversal_breakout(completed, trade_date)
+            signal = detect_bullish_reversal_breakout(completed, trade_date, eligibility_candle)
             if signal is None:
                 continue
 
