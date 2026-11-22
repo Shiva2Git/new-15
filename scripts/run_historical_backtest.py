@@ -92,7 +92,7 @@ def metric_rows(trades, strategy):
     }
 
 
-def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signal, entry, stop, target, exit_price, exit_time, outcome, return_pct, realized_r, fib_level="—"):
+def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signal, entry, stop, target, exit_price, exit_time, outcome, return_pct, realized_r, fib_level="—", strategy_details=None):
     trades.append({
         "date": day.isoformat(),
         "symbol": symbol,
@@ -109,6 +109,11 @@ def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signa
         "outcome": str(outcome),
         "return_pct": float(return_pct),
         "realized_r": float(realized_r),
+        "quality_score": (strategy_details or {}).get("quality_score"),
+        "quality_max_score": (strategy_details or {}).get("quality_max_score"),
+        "quality_label": (strategy_details or {}).get("quality_label"),
+        "quality_factors": json.dumps((strategy_details or {}).get("quality_factors", {}), sort_keys=True),
+        "relative_breakout_volume": (strategy_details or {}).get("relative_breakout_volume"),
     })
 
 
@@ -205,6 +210,7 @@ def main():
                     result["confirmation_candle_time"], result["entry_price"], result["stop_price"],
                     result["target_price"], result["exit_price"], result["exit_time"],
                     result["outcome"], result["return_pct"], result["realized_r"],
+                    strategy_details=result,
                 )
         except Exception as exc:
             errors.append({"stage": "strategy_3", "symbol": symbol, "error": str(exc)[:300]})
@@ -252,6 +258,8 @@ def main():
         "notes": [
             "Eligibility is exclusively the 09:15–09:30 fifteen-minute candle open-to-close gain, inclusive 3.0% to 9.0%.",
             "Strategy 1 and Strategy 3 use their production backtest functions with 2R targets.",
+            "Strategy 3 quality factors are informational only and never filter a valid core breakout.",
+            "Strategy 3 quality factors: prior selling pressure, consolidation base, higher low and relative breakout volume (>=1.2x prior available candle-volume mean).",
             "Strategy 2 uses its production A/B/C/D Fibonacci sequence and existing 1.0% target setting.",
             "If stop and target are touched in the same candle, the strategy backtest assumes stop first.",
             "This is one selected-day cross-sectional backtest, not a multi-month robustness study.",
