@@ -3,9 +3,13 @@ import json
 import logging
 import math
 import time
+import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 import pandas as pd
 
@@ -22,7 +26,6 @@ from yfinance_backtest_data import (
 )
 
 IST = ZoneInfo("Asia/Kolkata")
-ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "backtest_artifacts"
 
 
