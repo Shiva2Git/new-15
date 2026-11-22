@@ -2,10 +2,6 @@ import streamlit as st
 
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-
-import pandas as pd
-
-from database import get_app_setting, set_app_setting
 from ml_historical_training import (
     backtest_symbol,
     download_symbol_history,
