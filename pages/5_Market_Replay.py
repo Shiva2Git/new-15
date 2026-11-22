@@ -12,6 +12,7 @@ from yfinance_backtest_data import download_yfinance_15m_batch
 from opening_range_strategy import detect_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
 from bullish_reversal_strategy import detect_bullish_reversal_breakout
 from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
+from box_range_strategy import detect_box_range_breakout
 from telegram_alerts import send_market_replay_buy_alert
 from stock_chart import build_stock_chart
 
@@ -299,6 +300,15 @@ def _process_replay_step(state, step_index):
                     state, symbol, "Strategy 2 · Fibonacci Reversal", stamp, entry, stop,
                     f"Fib {float(fib_signal['fib_ratio']):.3f} sweep/reclaim + A/B/C/D confirmation · 09:15 gain {gain:.2f}%",
                 )
+
+        box_signal = detect_box_range_breakout(visible)
+        if box_signal and box_signal["signal_time"] == stamp:
+            entry = float(box_signal["entry_price"])
+            stop = float(box_signal["stop_price"])
+            _send_replay_signal(
+                state, symbol, "Strategy 4 · Box Range Breakout + Retest", stamp, entry, stop,
+                f"Bullish close above consolidation box ₹{box_signal['box_high']:.2f}, followed by bullish retest hold · box low ₹{box_signal['box_low']:.2f} · {box_signal['box_candles']} box candles · upper/lower touches {box_signal['upper_touches']}/{box_signal['lower_touches']} · 09:15 gain {gain:.2f}%",
+            )
 
 state = st.session_state.get("market_replay_state")
 if state and state.get("date") == selected_day.isoformat():
