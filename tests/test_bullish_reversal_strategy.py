@@ -31,7 +31,7 @@ class BullishReversalStrategyTests(unittest.TestCase):
         ]
 
     def test_third_candle_must_close_bullish_above_first_high(self):
-        rows = self.rows + [candle(3, 103, 106, 102, 105.5)]
+        rows = self.rows[:2] + [candle(2, 103, 106, 102, 105.5)]
         signal = detect_bullish_reversal_breakout(rows)
         self.assertIsNotNone(signal)
         self.assertEqual(signal["confirmation_candle_number"], 3)
@@ -39,7 +39,7 @@ class BullishReversalStrategyTests(unittest.TestCase):
         self.assertEqual(signal["confirmation_candle_close"], 105.5)
 
     def test_wick_above_first_high_without_close_does_not_trigger(self):
-        rows = self.rows + [candle(3, 103, 106, 102, 104.8)]
+        rows = self.rows[:2] + [candle(2, 103, 106, 102, 104.8)]
         self.assertIsNone(detect_bullish_reversal_breakout(rows))
 
     def test_later_candle_can_confirm_delayed_breakout(self):
@@ -55,27 +55,27 @@ class BullishReversalStrategyTests(unittest.TestCase):
     def test_first_candle_gain_filter_applies(self):
         rows = [
             candle(0, 100, 103, 99, 103.4),
-            *self.rows[1:],
-            candle(3, 103, 106, 102, 105.5),
+            *self.rows[1:2],
+            candle(2, 103, 106, 102, 105.5),
         ]
         self.assertIsNone(detect_bullish_reversal_breakout(rows))
 
     def test_red_candle_close_above_high_is_not_bullish_confirmation(self):
-        rows = self.rows + [candle(3, 106, 107, 105, 105.5)]
+        rows = self.rows[:2] + [candle(2, 106, 107, 105, 105.5)]
         self.assertIsNone(detect_bullish_reversal_breakout(rows))
 
     def test_first_valid_confirmation_only(self):
-        rows = self.rows + [
-            candle(3, 103, 106, 102, 105.5),
-            candle(4, 105.5, 110, 105, 109),
+        rows = self.rows[:2] + [
+            candle(2, 103, 106, 102, 105.5),
+            candle(3, 105.5, 110, 105, 109),
         ]
         signal = detect_bullish_reversal_breakout(rows)
         self.assertEqual(signal["confirmation_candle_number"], 3)
 
     def test_backtest_uses_first_confirmation_and_conservative_exit(self):
-        rows = self.rows + [
-            candle(3, 103, 106, 102, 105.5),
-            candle(4, 105.5, 110, 105, 109),
+        rows = self.rows[:2] + [
+            candle(2, 103, 106, 102, 105.5),
+            candle(3, 105.5, 110, 105, 109),
         ]
         result = backtest_bullish_reversal_breakout(rows, 2.0)
         self.assertIsNotNone(result)
