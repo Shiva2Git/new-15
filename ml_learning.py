@@ -116,6 +116,9 @@ def predict(state, strategy, payload, candles=None):
     if not state.get("trained") or not state.get("weights"):
         return {"available": False, "reason": "Local neural network needs at least 50 validated outcome examples."}
     x = _payload_features(strategy, payload, candles).reshape(1, -1)
+    scaler = state.get("scaler")
+    if scaler:
+        x = (x - np.asarray(scaler["mean"])) / np.asarray(scaler["scale"])
     _, _, probabilities = _forward(x, state["weights"])
     return {"available": True, "class": "positive" if probabilities[0, 1] >= .5 else "non_positive",
             "probability_positive": round(float(probabilities[0, 1]), 4),
@@ -142,6 +145,11 @@ def train(state, epochs=180, learning_rate=.008):
     y = np.asarray([int(e["label"]) for e in examples], dtype=np.int64)
     if x.shape[1] != INPUT_SIZE + 20:
         raise ValueError("Training feature shape mismatch. Rebuild examples with the current feature version.")
+    feature_mean = x.mean(axis=0)
+    feature_scale = x.std(axis=0)
+    feature_scale[feature_scale < 1e-6] = 1.0
+    x = (x - feature_mean) / feature_scale
+    state["scaler"] = {"mean": feature_mean.tolist(), "scale": feature_scale.tolist()}
     rng = np.random.default_rng(42)
     n, d = x.shape
     w = {"w1": rng.normal(0, .08, (d, HIDDEN_1)), "b1": np.zeros(HIDDEN_1),
