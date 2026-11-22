@@ -149,20 +149,20 @@ def predict(state, strategy, payload, candles=None):
             "model_version": state.get("model_version", 0)}
 
 
-def add_outcome(state, strategy, payload, outcome_r, candles=None, symbol="", prediction_id=""):
+def add_outcome(state, strategy, payload, outcome_r, candles=None, symbol="", prediction_id="", source="manual_verified"):
     outcome = float(outcome_r)
     if not np.isfinite(outcome):
         raise ValueError("Outcome R must be a finite number.")
     example = {"strategy": str(strategy), "features": _payload_features(strategy, payload, candles).tolist(),
                "label": int(outcome > 0), "outcome_r": outcome, "symbol": str(symbol),
-               "prediction_id": str(prediction_id), "recorded_at": datetime.now(timezone.utc).isoformat()}
+               "prediction_id": str(prediction_id), "source": str(source), "recorded_at": datetime.now(timezone.utc).isoformat()}
     state.setdefault("examples", []).append(example)
     state["examples"] = state["examples"][-500:]
     return state
 
 
 def train(state, epochs=180, learning_rate=.008):
-    examples = sorted(list(state.get("examples", [])), key=lambda item: item.get("recorded_at", ""))
+    examples = sorted([item for item in state.get("examples", []) if item.get("source") in ("historical_backtest", "manual_verified")], key=lambda item: item.get("recorded_at", ""))
     if len(examples) < 50 or len({int(x["label"]) for x in examples}) < 2:
         raise ValueError("Training requires at least 50 resolved examples and both outcome classes.")
     x = np.asarray([e["features"] for e in examples], dtype=np.float64)
@@ -228,7 +228,7 @@ def import_backtest_csv(state, raw_csv):
             if len(candles) == 0 or not np.isfinite(outcome):
                 continue
             payload = {"eligibility_candle_gain_pct": float(row.get("eligibility_15m_gain_pct") or 0), "quality_score": float(row.get("quality_score") or 0), "relative_breakout_volume": float(row.get("relative_breakout_volume") or 0), "entry": float(row.get("entry") or 0), "stop": float(row.get("stop") or 0), "target": float(row.get("target") or 0), "support_level": float(row.get("support_level") or 0), "rejection_low": float(row.get("rejection_low") or 0), "breakout_level": float(row.get("breakout_level") or 0), "retest_low": float(row.get("rejection_low") or 0), "retest_close": float(row.get("entry") or 0)}
-            state = add_outcome(state, strategy, payload, outcome, candles=candles, symbol=row.get("symbol", ""))
+            state = add_outcome(state, strategy, payload, outcome, candles=candles, symbol=row.get("symbol", ""), source="historical_backtest")
             state["examples"][-1]["source"] = "historical_backtest"
             state["examples"][-1]["source_key"] = key
             state["examples"][-1]["recorded_at"] = row["date"] + "T" + row["signal_time"] + ":00+05:30"
@@ -251,7 +251,7 @@ def restore_bytes(raw):
     if not isinstance(examples, list) or len(examples) > 200000:
         raise ValueError("Invalid backup training examples.")
     for example in examples:
-        if len(example.get("features", [])) != INPUT_SIZE + 21 or example.get("label") not in (0, 1):
+        if len(example.get("features", [])) != INPUT_SIZE + 20 or example.get("label") not in (0, 1):
             raise ValueError("Backup contains an invalid training example.")
     return state
 
