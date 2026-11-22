@@ -24,7 +24,7 @@ class BoxRangeStrategyTests(unittest.TestCase):
             candle(45, 100, 102.8, 100, 102),
             candle(60, 102, 103.2, 100.2, 101),
             candle(75, 101, 104.5, 101, 104),
-            candle(90, 104, 104.4, 103.1, 104),
+            candle(90, 103.8, 104.4, 103.1, 104),
             candle(105, 104, 108, 103.5, 107),
         ]
 
