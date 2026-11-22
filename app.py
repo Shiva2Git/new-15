@@ -399,6 +399,38 @@ if alert_rows:
 else:
     st.caption("No Fibonacci sweep alerts recorded for this date yet.")
 
+
+
+st.markdown("### Strategy 3 · Bullish reversal")
+st.caption("Independent bullish-only reversal: after the first three completed 15-minute candles, keep watching the session. The first later bullish candle that closes above the 09:15 candle high triggers one BUY alert. No Fibonacci sweep is required.")
+s3_col, s3_help = st.columns([1, 2])
+with s3_col:
+    run_s3_monitor = st.button("🟢 Check Bullish Reversal (Strategy 3)", use_container_width=True)
+with s3_help:
+    st.info("Uses today's saved opening watchlist and the same 3.5%–9% first-candle gain filter. Checks completed 15-minute candles from the third candle onward; one alert per stock per day.")
+if run_s3_monitor:
+    if selected_date != today:
+        st.warning("Live Strategy 3 monitoring is available only for today's saved opening watchlist.")
+    elif not angelone_configured():
+        st.error("Add Angel One credentials to Streamlit secrets before running the live monitor.")
+    elif not telegram_configured():
+        st.error("Add Telegram bot token and chat ID to Streamlit secrets before running alerts.")
+    elif now.weekday() >= 5 or now.time() < time(10, 0) or now.time() > time(15, 31):
+        st.warning("Run Strategy 3 between 10:00 AM and 3:31 PM IST.")
+    else:
+        try:
+            from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
+            with st.spinner("Checking completed 15-minute candles for bullish reversals..."):
+                s3_result = monitor_bullish_reversal_watchlist(selected_date)
+            st.success(f"Checked {s3_result['checked']}/{s3_result['stocks']} stocks · Strategy 3 BUY alerts sent: {s3_result['alerts_sent']}.")
+            if s3_result["missing_tokens"]:
+                st.warning("Instrument tokens missing: " + ", ".join(s3_result["missing_tokens"]))
+            if s3_result["errors"]:
+                st.error("Strategy 3 monitor errors: " + " | ".join(s3_result["errors"][:8]))
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Strategy 3 monitor failed: {exc}")
+
 st.markdown("### Scan activity")
 runs = get_scan_history(20)
 if runs:
