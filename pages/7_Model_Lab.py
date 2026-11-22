@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ml_learning import add_outcome, backup_bytes, load_state, restore_bytes, save_state, train
+from ml_learning import add_outcome, backup_bytes, import_backtest_csv, load_state, restore_bytes, save_state, train
 
 st.set_page_config(page_title="Local ML/DL Model Lab", page_icon="🧠", layout="wide")
 st.title("🧠 Local ML / Deep Learning Model Lab")
@@ -64,8 +64,20 @@ elif state is not None:
         except Exception as exc:
             st.error(f"Could not save outcome: {exc}")
 
+    st.subheader("Import verified historical backtest outcomes")
+    st.caption("Upload trades_YYYY-MM-DD.csv from the updated Yahoo Finance historical backtest. Only completed trades with signal-time candle context are imported; duplicate trades are skipped.")
+    backtest_csv = st.file_uploader("Historical backtest trades CSV", type=["csv"], key="model_backtest_csv")
+    if backtest_csv and st.button("Import backtest outcomes"):
+        try:
+            state, imported_count = import_backtest_csv(state, backtest_csv.getvalue())
+            state = save_state(state)
+            st.success(f"Imported {imported_count} new historical outcomes. Existing examples were preserved.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Could not import backtest outcomes: {exc}")
+
     st.subheader("Train local neural network")
-    st.caption("Training is enabled only after 50 resolved examples with both positive and non-positive outcomes.")
+    st.caption("Training requires 50+ examples with both classes. The latest 20% by recorded date is held out for validation.")
     if st.button("Train / retrain model", disabled=len(state.get("examples", [])) < 50):
         try:
             state = train(state)
