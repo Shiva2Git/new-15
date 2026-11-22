@@ -113,6 +113,14 @@ class BullishReversalStrategyTests(unittest.TestCase):
         self.assertIsNone(signal["relative_breakout_volume"])
         self.assertEqual(signal["quality_max_score"], 6)
 
+    def test_volume_available_adds_seventh_price_action_score_point(self):
+        rows = self.rows + [candle(3, 103, 107, 102, 106)]
+        rows[-1]["volume"] = 1500
+        signal = detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility)
+        self.assertIsNotNone(signal)
+        self.assertEqual(signal["quality_max_score"], 7)
+        self.assertEqual(signal["relative_breakout_volume"], 1.5)
+
     def test_invalid_target_multiple_rejected(self):
         with self.assertRaises(ValueError):
             backtest_bullish_reversal_breakout(self.rows, 0)
