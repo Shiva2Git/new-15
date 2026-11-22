@@ -92,7 +92,7 @@ def metric_rows(trades, strategy):
     }
 
 
-def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signal, entry, stop, target, exit_price, exit_time, outcome, return_pct, realized_r, fib_level="—", strategy_details=None):
+def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signal, entry, stop, target, exit_price, exit_time, outcome, return_pct, realized_r, fib_level="—", strategy_details=None, candles=None):
     trades.append({
         "date": day.isoformat(),
         "symbol": symbol,
@@ -119,6 +119,7 @@ def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signa
         "structure_shift_time": (strategy_details or {}).get("structure_shift_time"),
         "breakout_level": (strategy_details or {}).get("breakout_level"),
         "retest_candle_time": (strategy_details or {}).get("retest_candle_time"),
+        "signal_candles": json.dumps([{"open": float(c["open"]), "high": float(c["high"]), "low": float(c["low"]), "close": float(c["close"]), "volume": float(c.get("volume", 0) or 0)} for c in sorted((candles or []), key=lambda item: item["timestamp"]) if as_ist(c["timestamp"]) <= as_ist(signal)][-16:]),
     })
 
 
@@ -202,7 +203,7 @@ def main():
                     trades, symbol, company, day, "Strategy 1 · Opening Range", gain,
                     result["breakout_candle_time"], result["entry_price"], result["stop_price"],
                     result["target_price"], result["exit_price"], result["exit_time"],
-                    result["outcome"], result["return_pct"], result["realized_r"],
+                    result["outcome"], result["return_pct"], result["realized_r"], candles=candles,
                 )
         except Exception as exc:
             errors.append({"stage": "strategy_1", "symbol": symbol, "error": str(exc)[:300]})
@@ -215,7 +216,7 @@ def main():
                     result["confirmation_candle_time"], result["entry_price"], result["stop_price"],
                     result["target_price"], result["exit_price"], result["exit_time"],
                     result["outcome"], result["return_pct"], result["realized_r"],
-                    strategy_details=result,
+                    strategy_details=result, candles=candles,
                 )
         except Exception as exc:
             errors.append({"stage": "strategy_3", "symbol": symbol, "error": str(exc)[:300]})
@@ -234,7 +235,7 @@ def main():
                         result["candle_time"], result["entry_price"], result["stop_price"],
                         result["target_price"], result["exit_price"], result["exit_time"],
                         result["outcome"], result["return_pct"], realized_r,
-                        f'{result["fib_ratio"]:.3f} · {float(result["fib_price"]):.2f}',
+                        f'{result["fib_ratio"]:.3f} · {float(result["fib_price"]):.2f}', candles=candles,
                     )
         except Exception as exc:
             errors.append({"stage": "strategy_2", "symbol": symbol, "error": str(exc)[:300]})
