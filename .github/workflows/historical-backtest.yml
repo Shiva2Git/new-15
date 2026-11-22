@@ -1,0 +1,54 @@
+name: Yahoo Finance Historical Backtest
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - "scripts/run_historical_backtest.py"
+      - ".github/workflows/historical-backtest.yml"
+      - "nifty500.csv"
+      - "*_strategy.py"
+      - "yfinance_backtest_data.py"
+  workflow_dispatch:
+    inputs:
+      trade_date:
+        description: "NSE trading date (YYYY-MM-DD); use auto for the latest weekday"
+        required: false
+        default: "auto"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  historical-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out development branch
+        uses: actions/checkout@v4
+        with:
+          ref: development
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install backtest dependencies
+        run: python -m pip install --upgrade pip pandas yfinance
+      - name: Compile project and backtest runner
+        run: python -m compileall -q .
+      - name: Run Yahoo Finance historical backtest
+        run: |
+          DATE_INPUT="${{ github.event.inputs.trade_date || 'auto' }}"
+          python scripts/run_historical_backtest.py --date "$DATE_INPUT" --batch-size 10 --pause-seconds 2
+      - name: Upload historical backtest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yahoo-historical-backtest-${{ github.run_id }}
+          path: backtest_artifacts/
+          if-no-files-found: warn
+          retention-days: 30
