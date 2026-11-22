@@ -11,6 +11,7 @@ import pandas as pd
 from angelone_provider import get_historical_candles, get_nse_eq_token_map
 from bullish_reversal_strategy import backtest_bullish_reversal_breakout
 from fib_strategy import backtest_fib_reversal_sequences, calculate_fib_levels
+from box_range_strategy import backtest_box_range_breakout
 from opening_range_strategy import (
     backtest_opening_range_buy,
     is_opening_gain_eligible,
@@ -137,6 +138,18 @@ def backtest_symbol(symbol, company, candles):
         except Exception:
             pass
 
+        try:
+            result = backtest_box_range_breakout(day_candles, 2.0)
+            if result:
+                append_trade("Strategy 4 · Box Range Breakout + Retest", result["signal_time"],
+                    result["entry_price"], result["stop_price"], result["target_price"],
+                    result["exit_price"], result["exit_time"], result["outcome"],
+                    result["return_pct"], result["realized_r"],
+                    box_high=result["box_high"], box_low=result["box_low"],
+                    box_candles=result["box_candles"], upper_touches=result["upper_touches"],
+                    lower_touches=result["lower_touches"])
+        except Exception:
+            pass
         try:
             opening = eligibility
             levels = calculate_fib_levels(opening["low"], opening["high"])
