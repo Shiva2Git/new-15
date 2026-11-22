@@ -1,0 +1,149 @@
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+from opening_range_strategy import is_opening_gain_eligible, opening_candle_gain_pct
+
+IST = ZoneInfo("Asia/Kolkata")
+SESSION_START = time(9, 15)
+SESSION_END = time(15, 30)
+MIN_CONFIRMATION_INDEX = 2
+
+
+def _as_ist(value):
+    if not isinstance(value, datetime):
+        value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        return value.replace(tzinfo=IST)
+    return value.astimezone(IST)
+
+
+def _session_candles(candles, target_date=None):
+    rows = []
+    for source in candles or []:
+        try:
+            row = dict(source)
+            row["timestamp"] = _as_ist(row["timestamp"])
+            if target_date is not None and row["timestamp"].date() != target_date:
+                continue
+            clock = row["timestamp"].time().replace(tzinfo=None)
+            if not SESSION_START <= clock < SESSION_END:
+                continue
+            for key in ("open", "high", "low", "close"):
+                row[key] = float(row[key])
+            rows.append(row)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    return sorted(rows, key=lambda item: item["timestamp"])
+
+
+def detect_bullish_reversal_breakout(candles, target_date=None):
+    rows = _session_candles(candles, target_date)
+    dates = sorted({row["timestamp"].date() for row in rows})
+    for session_date in dates:
+        session = [row for row in rows if row["timestamp"].date() == session_date]
+        first = next(
+            (row for row in session if row["timestamp"].time().replace(tzinfo=None) == SESSION_START),
+            None,
+        )
+        if first is None or not is_opening_gain_eligible(first):
+            continue
+
+        first_high = float(first["high"])
+        for index in range(MIN_CONFIRMATION_INDEX, len(session)):
+            candle = session[index]
+            close = float(candle["close"])
+            if close <= first_high or close <= float(candle["open"]):
+                continue
+
+            pattern_rows = session[1:index + 1]
+            invalidation = min(
+                float(first["low"]),
+                *(float(row["low"]) for row in pattern_rows),
+            )
+            return {
+                "trade_date": session_date,
+                "reference_candle_time": first["timestamp"],
+                "reference_open": float(first["open"]),
+                "reference_high": first_high,
+                "reference_low": float(first["low"]),
+                "first_candle_gain_pct": opening_candle_gain_pct(first),
+                "confirmation_candle_time": candle["timestamp"],
+                "confirmation_candle_open": float(candle["open"]),
+                "confirmation_candle_high": float(candle["high"]),
+                "confirmation_candle_low": float(candle["low"]),
+                "confirmation_candle_close": close,
+                "confirmation_candle_number": index + 1,
+                "entry_level": close,
+                "invalidation_level": invalidation,
+                "bars_waited_after_third": index - MIN_CONFIRMATION_INDEX,
+            }
+    return None
+
+
+def backtest_bullish_reversal_breakout(candles, target_r_multiple=2.0, target_date=None):
+    target_r_multiple = float(target_r_multiple)
+    if target_r_multiple <= 0:
+        raise ValueError("target_r_multiple must be greater than zero.")
+
+    rows = _session_candles(candles, target_date)
+    signal = detect_bullish_reversal_breakout(rows, target_date)
+    if signal is None:
+        return None
+
+    session = [row for row in rows if row["timestamp"].date() == signal["trade_date"]]
+    breakout_index = next(
+        (i for i, row in enumerate(session)
+         if row["timestamp"] == signal["confirmation_candle_time"]),
+        None,
+    )
+    if breakout_index is None:
+        return None
+
+    entry = float(signal["entry_level"])
+    stop = float(signal["invalidation_level"])
+    risk = entry - stop
+    if risk <= 0:
+        return None
+    target = entry + risk * target_r_multiple
+    tracking = session[breakout_index + 1:]
+    exit_price = float(tracking[-1]["close"]) if tracking else entry
+    exit_time = tracking[-1]["timestamp"] if tracking else signal["confirmation_candle_time"]
+    outcome = "End of session"
+    stop_hit = False
+    target_hit = False
+    bars_to_exit = len(tracking)
+
+    for offset, candle in enumerate(tracking):
+        hit_stop = float(candle["low"]) <= stop
+        hit_target = float(candle["high"]) >= target
+        if hit_stop:
+            stop_hit = True
+            outcome = "Stop first (same-candle ambiguity)" if hit_target else "Stop hit"
+            exit_price = stop
+            exit_time = candle["timestamp"]
+            bars_to_exit = offset + 1
+            break
+        if hit_target:
+            target_hit = True
+            outcome = "Target hit"
+            exit_price = target
+            exit_time = candle["timestamp"]
+            bars_to_exit = offset + 1
+            break
+
+    return {
+        **signal,
+        "entry_price": entry,
+        "stop_price": stop,
+        "target_price": target,
+        "risk_points": risk,
+        "target_r_multiple": target_r_multiple,
+        "exit_price": exit_price,
+        "exit_time": exit_time,
+        "outcome": outcome,
+        "target_hit": target_hit,
+        "stop_hit": stop_hit,
+        "return_pct": ((exit_price / entry) - 1) * 100 if entry else 0.0,
+        "realized_r": (exit_price - entry) / risk,
+        "bars_to_exit": bars_to_exit,
+    }
