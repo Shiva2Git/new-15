@@ -202,6 +202,9 @@ if start_market:
             "last_tick": clock.monotonic(),
             "alerts": [],
             "sent_keys": [],
+            "eligible_symbols": [],
+            "excluded_symbols": [],
+            "eligibility_checked": [],
             "errors": [],
         }
         st.rerun()
@@ -241,10 +244,29 @@ def _process_replay_step(state, step_index):
         if not visible:
             continue
         opening = next(
-            (row for row in visible if row["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)),
+            (row for row in all_rows if row["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)),
             None,
         )
-        if opening is None or not is_opening_gain_eligible(opening):
+        if opening is None or opening["timestamp"] > stamp:
+            continue
+        if symbol not in state["eligibility_checked"]:
+            state["eligibility_checked"].append(symbol)
+            gain_value = opening_candle_gain_pct(opening)
+            if is_opening_gain_eligible(opening):
+                state["eligible_symbols"].append({
+                    "symbol": symbol,
+                    "gain_pct": float(gain_value),
+                    "open": float(opening["open"]),
+                    "close": float(opening["close"]),
+                    "candle_time": opening["timestamp"].astimezone(IST).strftime("%H:%M"),
+                })
+            else:
+                state["excluded_symbols"].append({
+                    "symbol": symbol,
+                    "gain_pct": None if gain_value is None else float(gain_value),
+                    "reason": "Opening 15-minute candle gain is outside 3.00%–9.00%.",
+                })
+        if symbol not in {item["symbol"] for item in state["eligible_symbols"]}:
             continue
         gain = opening_candle_gain_pct(opening)
 
@@ -313,8 +335,25 @@ if state and state.get("date") == selected_day.isoformat():
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Replay date", current["date"])
         m2.metric("Simulated time", simulated_clock)
-        m3.metric("Stocks loaded", f"{len(current['symbols']):,}")
+        m3.metric("Eligible stocks · 3%–9%", f"{len(current['eligible_symbols']):,}")
         m4.metric("Telegram BUY alerts", f"{len(current['alerts']):,}")
+
+        st.markdown("#### Mandatory stock selection · 09:15–09:30 candle")
+        st.caption("Only stocks whose first completed 15-minute candle closes 3.00%–9.00% above its open are passed to Strategies 1, 2 and 3. All other stocks are excluded before strategy evaluation.")
+        if current["eligible_symbols"]:
+            eligible_frame = pd.DataFrame(current["eligible_symbols"])
+            eligible_frame = eligible_frame.rename(columns={
+                "symbol": "Symbol",
+                "gain_pct": "09:15 candle gain %",
+                "open": "09:15 open",
+                "close": "09:30 close",
+                "candle_time": "Candle start",
+            })
+            eligible_frame["09:15 candle gain %"] = eligible_frame["09:15 candle gain %"].map(lambda value: f"{value:.2f}%")
+            st.dataframe(eligible_frame, use_container_width=True, hide_index=True, height=220)
+        elif current["index"] >= 0:
+            st.info("No stocks have passed the mandatory 3%–9% opening-candle filter yet.")
+        st.caption(f"Eligibility checked: {len(current['eligibility_checked'])}/{len(current['symbols'])} · Excluded: {len(current['excluded_symbols'])}")
 
         controls = st.columns(3)
         if current["status"] == "running":
