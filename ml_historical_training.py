@@ -147,7 +147,7 @@ def backtest_symbol(symbol, company, candles):
                 realized_r = (float(result["exit_price"]) - float(result["entry_price"])) / risk if risk > 0 else 0.0
                 append_trade("Strategy 2 · Fibonacci Reversal", result["candle_time"],
                     result["entry_price"], result["stop_price"], result["target_price"],
-                    result["exit_price"], result["outcome"], result["return_pct"], realized_r,
+                    result["exit_price"], result["exit_time"], result["outcome"], result["return_pct"], realized_r,
                     fib_level=f'{result["fib_ratio"]:.3f} · {float(result["fib_price"]):.2f}')
         except Exception:
             pass
