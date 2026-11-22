@@ -60,6 +60,15 @@ with st.expander("Strategy rules", expanded=False):
         - Require a later bullish retest candle to trade back into the broken-level tolerance band and close above the level. A failed retest or break below the rejection low invalidates the setup.
         - Entry is the retest close; stop/invalidation is the rejection low. No Fibonacci sweep is required.
         - Displacement and relative retest volume are informational score factors, not extra mandatory filters.
+
+
+        **Strategy 4 — Box Range breakout + retest**
+        - After the mandatory opening-candle filter, identify a 3–6 candle consolidation box.
+        - Require at least two touches near both the box high and box low.
+        - Require a bullish candle to close above the box high.
+        - Wait for a later bullish candle to retest the box-high tolerance band and close back above the box high.
+        - Entry is the retest close; stop is below the retest/box boundary tolerance; target is 2R.
+        - A breakout without a confirmed retest does not trigger a BUY alert.
         """
     )
 
