@@ -3,11 +3,11 @@ import logging
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from angelone_provider import get_5m_candles, get_15m_candles, get_nse_eq_token_map
+from angelone_provider import get_15m_candles, get_nse_eq_token_map
 from database import claim_fib_alert, finish_fib_alert, get_watchlist
 from fib_chart import create_fib_chart
 from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences, normalize_candle_rows
-from opening_range_strategy import eligibility_candle_from_five_minute, is_opening_gain_eligible
+from opening_range_strategy import is_opening_gain_eligible
 from telegram_alerts import send_fib_alert_photo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -43,9 +43,7 @@ def monitor_fibonacci_watchlist(trade_date=None):
         try:
             raw = get_15m_candles(symbol, token, trade_date, now)
             candles = normalize_candle_rows(raw, IST)
-            raw_five = get_5m_candles(symbol, token, now)
-            five_minute = normalize_candle_rows(raw_five, IST)
-            eligibility_candle = eligibility_candle_from_five_minute(five_minute, trade_date)
+            eligibility_candle = next((c for c in candles if c["timestamp"].date() == trade_date and c["timestamp"].time().replace(tzinfo=None) == time(9, 15)), None)
             completed = [
                 candle for candle in candles
                 if candle["timestamp"].date() == trade_date
