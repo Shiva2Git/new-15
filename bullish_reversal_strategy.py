@@ -101,17 +101,53 @@ def detect_bullish_reversal_breakout(candles, target_date=None, eligibility_cand
                 relative_volume >= 1.2 if relative_volume is not None else None
             )
 
+            prior_bodies = [
+                abs(float(row["close"]) - float(row["open"]))
+                for row in session[max(0, index - 5):index]
+            ]
+            median_prior_body = sorted(prior_bodies)[len(prior_bodies) // 2] if prior_bodies else 0.0
+            breakout_body = max(close - float(candle["open"]), 0.0)
+            candle_range = max(float(candle["high"]) - float(candle["low"]), 0.0)
+            close_location = (
+                (close - float(candle["low"])) / candle_range
+                if candle_range > 0 else 0.0
+            )
+            lower_wick = max(
+                min(float(candle["open"]), close) - float(candle["low"]), 0.0
+            )
+            body_ratio = breakout_body / candle_range if candle_range > 0 else 0.0
+            lower_wick_ratio = lower_wick / breakout_body if breakout_body > 0 else 0.0
+            bullish_displacement = (
+                breakout_body >= median_prior_body * 1.25
+                and close_location >= 0.70
+                and body_ratio >= 0.55
+            ) if median_prior_body > 0 else (
+                close_location >= 0.80 and body_ratio >= 0.65
+            )
+
+            structure_rows = session[max(1, index - 3):index]
+            bearish_structure = (
+                len(structure_rows) >= 3
+                and float(structure_rows[-1]["high"]) < float(structure_rows[-2]["high"])
+                and float(structure_rows[-2]["high"]) <= float(structure_rows[-3]["high"])
+                and float(structure_rows[-1]["low"]) <= float(structure_rows[-2]["low"])
+            )
+            rejection_wick = lower_wick_ratio >= 0.5
+
             quality_factors = {
                 "selling_pressure": bool(selling_pressure),
                 "consolidation_base": bool(consolidation_base),
                 "higher_low": bool(higher_low),
+                "bearish_structure_before_reversal": bool(bearish_structure),
+                "lower_wick_rejection": bool(rejection_wick),
+                "bullish_displacement": bool(bullish_displacement),
                 "volume_expansion": bool(volume_expansion) if volume_expansion is not None else False,
             }
             quality_score = sum(quality_factors.values())
-            quality_max_score = 4 if volume_available else 3
+            quality_max_score = 7 if volume_available else 6
             quality_label = (
-                "STRONG" if quality_score >= 3
-                else "DEVELOPING" if quality_score == 2
+                "STRONG" if quality_score >= 5
+                else "DEVELOPING" if quality_score >= 3
                 else "EARLY"
             )
             return {
@@ -135,6 +171,9 @@ def detect_bullish_reversal_breakout(candles, target_date=None, eligibility_cand
                 "quality_label": quality_label,
                 "quality_factors": quality_factors,
                 "relative_breakout_volume": round(relative_volume, 3) if relative_volume is not None else None,
+                "breakout_body_ratio": round(body_ratio, 3),
+                "breakout_close_location": round(close_location, 3),
+                "breakout_lower_wick_to_body": round(lower_wick_ratio, 3),
             }
     return None
 
