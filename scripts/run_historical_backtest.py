@@ -114,6 +114,11 @@ def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signa
         "quality_label": (strategy_details or {}).get("quality_label"),
         "quality_factors": json.dumps((strategy_details or {}).get("quality_factors", {}), sort_keys=True),
         "relative_breakout_volume": (strategy_details or {}).get("relative_breakout_volume"),
+        "support_level": (strategy_details or {}).get("support_level"),
+        "rejection_low": (strategy_details or {}).get("rejection_low"),
+        "structure_shift_time": (strategy_details or {}).get("structure_shift_time"),
+        "breakout_level": (strategy_details or {}).get("breakout_level"),
+        "retest_candle_time": (strategy_details or {}).get("retest_candle_time"),
     })
 
 
@@ -206,7 +211,7 @@ def main():
             result = backtest_bullish_reversal_breakout(candles, 2.0, day, eligibility)
             if result:
                 record_trade(
-                    trades, symbol, company, day, "Strategy 3 · Bullish Reversal", gain,
+                    trades, symbol, company, day, "Strategy 3 · Price Action Reversal", gain,
                     result["confirmation_candle_time"], result["entry_price"], result["stop_price"],
                     result["target_price"], result["exit_price"], result["exit_time"],
                     result["outcome"], result["return_pct"], result["realized_r"],
@@ -258,8 +263,8 @@ def main():
         "notes": [
             "Eligibility is exclusively the 09:15–09:30 fifteen-minute candle open-to-close gain, inclusive 3.0% to 9.0%.",
             "Strategy 1 and Strategy 3 use their production backtest functions with 2R targets.",
-            "Strategy 3 quality factors are informational only and never filter a valid core breakout.",
-            "Strategy 3 price-action score is informational only: selling pressure, consolidation base, higher low, bearish pre-reversal structure, lower-wick rejection, bullish displacement and relative breakout volume (>=1.2x prior available candle-volume mean when available).",
+            "Strategy 3 replaces the previous three-candle breakout with a completed sequence: three-candle bearish structure, support rejection, bullish structure shift above the prior local swing high, then a bullish retest-and-hold close. Entry is the retest close; invalidation is the rejection low.",
+            "Strategy 3 requires every core price-action stage; displacement and relative retest volume are informational quality factors only. No Fibonacci sweep is required.",
             "Strategy 2 uses its production A/B/C/D Fibonacci sequence and existing 1.0% target setting.",
             "If stop and target are touched in the same candle, the strategy backtest assumes stop first.",
             "This is one selected-day cross-sectional backtest, not a multi-month robustness study.",
