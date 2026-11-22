@@ -29,7 +29,7 @@ def candle(hour, minute, open_price, high, low, close):
 class OpeningRangeStrategyTests(unittest.TestCase):
     def setUp(self):
         self.first = candle(9, 15, 100, 105, 99, 104)
-        self.eligibility = candle(9, 25, 100, 105, 99, 104)
+        self.eligibility = self.first
         self.second = candle(9, 30, 104, 105.5, 101, 103)
         self.third = candle(9, 45, 103, 106, 102, 105.5)
 
@@ -43,16 +43,16 @@ class OpeningRangeStrategyTests(unittest.TestCase):
         self.assertEqual(signal["second_body_size"], 1)
         self.assertEqual(signal["entry_level"], 105.5)
 
-    def test_0925_five_minute_gain_must_be_between_3_and_9_percent(self):
+    def test_0915_fifteen_minute_gain_must_be_between_3_and_9_percent(self):
         self.assertAlmostEqual(opening_candle_gain_pct(self.eligibility), 4.0)
         self.assertTrue(is_opening_gain_eligible(self.eligibility))
-        self.assertFalse(is_opening_gain_eligible(candle(9, 25, 100, 103, 99, 102.99)))
-        self.assertTrue(is_opening_gain_eligible(candle(9, 25, 100, 110, 99, 103)))
-        self.assertTrue(is_opening_gain_eligible(candle(9, 25, 100, 110, 99, 109)))
-        self.assertFalse(is_opening_gain_eligible(candle(9, 25, 100, 111, 99, 109.01)))
+        self.assertFalse(is_opening_gain_eligible(candle(9, 15, 100, 103, 99, 102.99)))
+        self.assertTrue(is_opening_gain_eligible(candle(9, 15, 100, 110, 99, 103)))
+        self.assertTrue(is_opening_gain_eligible(candle(9, 15, 100, 110, 99, 109)))
+        self.assertFalse(is_opening_gain_eligible(candle(9, 15, 100, 111, 99, 109.01)))
 
     def test_eligibility_candle_must_meet_gain_filter(self):
-        invalid_eligibility = candle(9, 25, 100, 105, 99, 102.99)
+        invalid_eligibility = candle(9, 15, 100, 105, 99, 102.99)
         self.assertIsNone(build_opening_range_setup(self.first, self.second, invalid_eligibility))
 
     def test_second_close_must_be_inside_first_range(self):
