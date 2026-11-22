@@ -22,7 +22,7 @@ from yfinance_backtest_data import download_yfinance_15m_batch
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
 BATCH_SIZE = 20
-STATE_PREFIX = "unified_yf_backtest_pipeline_v1_"
+STATE_PREFIX = "unified_yf_backtest_pipeline_v2_"
 
 st.set_page_config(page_title="Unified Strategy Backtest", page_icon="🧪", layout="wide")
 st.title("🧪 Unified Historical Backtest")
