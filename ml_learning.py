@@ -211,3 +211,24 @@ def review_with_oxion(state, strategy, payload, local_prediction):
               "recorded_at": datetime.now(timezone.utc).isoformat(), "validated": False}
     state.setdefault("feedback", []).append(record)
     return {"enabled": True, "feedback": feedback}
+
+
+
+def enrich_signal_with_models(alert, strategy, candles=None):
+    """Attach advisory local probability and optional OxionAI critique without changing signal validity."""
+    try:
+        state = load_state()
+        payload = alert.get("payload", alert) if isinstance(alert, dict) else {}
+        local = predict(state, strategy, payload, candles)
+        alert["local_model_prediction"] = local
+        if local.get("available"):
+            try:
+                external = review_with_oxion(state, strategy, payload, local)
+                alert["oxionai_review"] = external
+                if external.get("enabled"):
+                    save_state(state)
+            except Exception as exc:
+                alert["oxionai_review"] = {"enabled": False, "error": str(exc)[:300]}
+    except Exception as exc:
+        alert["local_model_prediction"] = {"available": False, "reason": str(exc)[:300]}
+    return alert
