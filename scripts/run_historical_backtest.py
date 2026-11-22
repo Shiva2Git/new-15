@@ -169,7 +169,6 @@ def main():
         candles = all_15m.get(symbol, [])
         if not candles:
             missing_15m += 1
-        if not candles:
             continue
         both_data += 1
 
@@ -242,7 +241,7 @@ def main():
         "data_source": "Yahoo Finance",
         "universe_count": len(symbols),
         "downloaded_15m_symbols": len(all_15m),
-        "symbols_with_both_intervals": both_data,
+        "symbols_with_15m_data": both_data,
         "eligible_3_to_9_pct": eligible_count,
         "rejected_outside_3_to_9_pct": rejected_count,
         "missing_15m_symbols": missing_15m,
@@ -269,7 +268,7 @@ def main():
 
     if both_data == 0:
         raise SystemExit("No symbols returned 15-minute data; refusing to report an empty backtest as valid")
-    if missing_eligibility / max(both_data, 1) > 0.25:
+    if missing_opening_candle / max(both_data, 1) > 0.25:
         raise SystemExit("More than 25% of symbols with 15-minute data lack the 09:15 opening candle; coverage is insufficient")
 
 
