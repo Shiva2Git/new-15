@@ -137,7 +137,7 @@ def build_opening_range_setup(first, second, eligibility_candle=None):
     }
 
 
-def detect_opening_range_buy(candles, eligibility_candles=None):
+def detect_opening_range_buy(candles):
     rows = _session_rows(candles)
     if not rows:
         return None
@@ -219,7 +219,7 @@ def detect_live_opening_range_buy(five_minute_candles, now=None):
     }
 
 
-def backtest_opening_range_buy(candles, target_r_multiple=2.0, eligibility_candles=None):
+def backtest_opening_range_buy(candles, target_r_multiple=2.0):
     target_r_multiple = float(target_r_multiple)
     if target_r_multiple <= 0:
         raise ValueError("target_r_multiple must be greater than zero.")
