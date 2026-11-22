@@ -291,3 +291,26 @@ def send_market_replay_buy_alert(alert):
         "⚠️ <b>HISTORICAL TEST ONLY</b> · This is not a live signal. No broker order or paper trade was created. Please verify manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
+def send_box_range_breakout_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    payload = alert.get("payload", {})
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(payload.get("company", symbol)))
+    message = (
+        "🟢 <b>STRATEGY 4 · BOX RANGE BREAKOUT + RETEST BUY</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"📈 <b>09:15–09:30 gain:</b> <code>{float(payload.get('eligibility_candle_gain_pct', 0)):.2f}%</code>\n"
+        f"📦 <b>Consolidation box:</b> <code>₹{float(payload['box_low']):.2f} – ₹{float(payload['box_high']):.2f}</code>\n"
+        f"🧱 <b>Box structure:</b> <code>{int(payload['box_candles'])} candles</code> · upper touches <code>{int(payload['upper_touches'])}</code> · lower touches <code>{int(payload['lower_touches'])}</code>\n"
+        f"🚀 <b>Breakout close:</b> <code>₹{float(payload['breakout_close']):.2f}</code> at <code>{html.escape(str(payload['breakout_time']))}</code>\n"
+        f"🔁 <b>Bullish retest:</b> low <code>₹{float(payload['retest_low']):.2f}</code> · close <code>₹{float(payload['entry_price']):.2f}</code>\n"
+        f"💰 <b>BUY reference:</b> <code>₹{float(payload['entry_price']):.2f}</code>\n"
+        f"🛑 <b>Invalidation:</b> <code>₹{float(payload['stop_price']):.2f}</code>\n"
+        f"🎯 <b>Illustrative 2R target:</b> <code>₹{float(payload['target_2r_reference']):.2f}</code>\n"
+        f"🕒 <b>Confirmed:</b> <code>{html.escape(str(payload['signal_time']))}</code>\n\n"
+        "⚠️ <b>Research alert only:</b> no order is placed. Confirm live price, liquidity and risk manually."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
