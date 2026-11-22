@@ -266,3 +266,28 @@ def send_bullish_reversal_alert(alert):
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
 
+
+
+def send_market_replay_buy_alert(alert):
+    import html
+
+    url, chat_id, token = _telegram_api("sendMessage")
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(alert.get("company", symbol)))
+    strategy = html.escape(str(alert.get("strategy", "")))
+    details = html.escape(str(alert.get("details", "")))
+    trade_date = html.escape(str(alert.get("trade_date", "")))
+    signal_time = html.escape(str(alert.get("signal_time", "")))
+    message = (
+        "🧪 <b>TEST · HISTORICAL MARKET REPLAY BUY ALERT</b>\n\n"
+        f"📅 <b>Historical session:</b> <code>{trade_date}</code>\n"
+        f"🕒 <b>Simulated signal time:</b> <code>{signal_time} IST</code>\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"🎯 <b>Strategy:</b> <code>{strategy}</code>\n"
+        f"💰 <b>Entry reference:</b> <code>₹{float(alert.get('entry', 0)):.2f}</code>\n"
+        f"🛑 <b>Stop reference:</b> <code>₹{float(alert.get('stop', 0)):.2f}</code>\n"
+        f"🏁 <b>Illustrative 2R target:</b> <code>₹{float(alert.get('target', 0)):.2f}</code>\n\n"
+        f"🧠 <b>Signal details:</b> {details}\n\n"
+        "⚠️ <b>HISTORICAL TEST ONLY</b> · This is not a live signal. No broker order or paper trade was created. Please verify manually."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
