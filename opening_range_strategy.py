@@ -6,7 +6,8 @@ FIRST_START = time(9, 15)
 SECOND_START = time(9, 30)
 THIRD_START = time(9, 45)
 THIRD_END = time(10, 0)
-MIN_OPENING_GAIN_PCT = 3.5
+ELIGIBILITY_CANDLE_TIME = time(9, 25)
+MIN_OPENING_GAIN_PCT = 3.0
 MAX_OPENING_GAIN_PCT = 9.0
 
 
@@ -14,6 +15,9 @@ def opening_candle_gain_pct(first):
     if not first:
         return None
     try:
+        stamp = _stamp(first)
+        if stamp.time().replace(tzinfo=None) != ELIGIBILITY_CANDLE_TIME:
+            return None
         first_open = float(first["open"])
         first_close = float(first["close"])
         if first_open <= 0:
@@ -23,8 +27,21 @@ def opening_candle_gain_pct(first):
         return None
 
 
-def is_opening_gain_eligible(first):
-    gain_pct = opening_candle_gain_pct(first)
+def eligibility_candle_from_five_minute(candles, trade_date=None):
+    for candle in candles or []:
+        try:
+            stamp = _stamp(candle)
+            if trade_date is not None and stamp.date() != trade_date:
+                continue
+            if stamp.time().replace(tzinfo=None) == ELIGIBILITY_CANDLE_TIME:
+                return candle
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    return None
+
+
+def is_opening_gain_eligible(five_minute_candle):
+    gain_pct = opening_candle_gain_pct(five_minute_candle)
     return gain_pct is not None and MIN_OPENING_GAIN_PCT <= gain_pct <= MAX_OPENING_GAIN_PCT
 
 
@@ -67,7 +84,7 @@ def _find_start(rows, target_date, start_time):
     )
 
 
-def build_opening_range_setup(first, second):
+def build_opening_range_setup(first, second, eligibility_candle=None):
     if not first or not second:
         return None
 
@@ -80,7 +97,7 @@ def build_opening_range_setup(first, second):
     second_low = float(second["low"])
     second_close = float(second["close"])
 
-    if not is_opening_gain_eligible(first):
+    if not is_opening_gain_eligible(eligibility_candle):
         return None
     if first_high <= first_low or second_high <= second_low:
         return None
@@ -104,7 +121,7 @@ def build_opening_range_setup(first, second):
         "first_high": first_high,
         "first_low": first_low,
         "first_close": first_close,
-        "first_candle_gain_pct": opening_candle_gain_pct(first),
+        "eligibility_candle_gain_pct": opening_candle_gain_pct(eligibility_candle),
         "second_candle_time": _stamp(second),
         "second_open": second_open,
         "second_high": second_high,
@@ -120,7 +137,7 @@ def build_opening_range_setup(first, second):
     }
 
 
-def detect_opening_range_buy(candles):
+def detect_opening_range_buy(candles, eligibility_candles=None):
     rows = _session_rows(candles)
     if not rows:
         return None
@@ -130,7 +147,7 @@ def detect_opening_range_buy(candles):
         first = _find_start(rows, session_date, FIRST_START)
         second = _find_start(rows, session_date, SECOND_START)
         third = _find_start(rows, session_date, THIRD_START)
-        setup = build_opening_range_setup(first, second)
+        setup = build_opening_range_setup(first, second, eligibility_candle_from_five_minute(eligibility_candles or [], session_date))
         if not setup or third is None or float(third["high"]) <= setup["range_high"]:
             continue
         return {
@@ -177,7 +194,7 @@ def detect_live_opening_range_buy(five_minute_candles, now=None):
 
     first = _aggregate_three_five_minute_bars(completed, now.date(), FIRST_START)
     second = _aggregate_three_five_minute_bars(completed, now.date(), SECOND_START)
-    setup = build_opening_range_setup(first, second)
+    setup = build_opening_range_setup(first, second, eligibility_candle_from_five_minute(completed, now.date()))
     if not setup:
         return None
 
@@ -202,13 +219,13 @@ def detect_live_opening_range_buy(five_minute_candles, now=None):
     }
 
 
-def backtest_opening_range_buy(candles, target_r_multiple=2.0):
+def backtest_opening_range_buy(candles, target_r_multiple=2.0, eligibility_candles=None):
     target_r_multiple = float(target_r_multiple)
     if target_r_multiple <= 0:
         raise ValueError("target_r_multiple must be greater than zero.")
 
     rows = _session_rows(candles)
-    signal = detect_opening_range_buy(rows)
+    signal = detect_opening_range_buy(rows, eligibility_candles)
     if signal is None:
         return None
 
