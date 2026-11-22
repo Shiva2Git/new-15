@@ -60,6 +60,60 @@ def detect_bullish_reversal_breakout(candles, target_date=None, eligibility_cand
                 float(first["low"]),
                 *(float(row["low"]) for row in pattern_rows),
             )
+
+            context_rows = session[max(1, index - 5):index]
+            bearish_count = sum(
+                float(row["close"]) < float(row["open"])
+                for row in context_rows
+            )
+            prior_close = float(context_rows[0]["close"]) if context_rows else float(first["close"])
+            selling_pressure = bearish_count >= 2 or prior_close < float(first["close"])
+
+            base_rows = session[max(1, index - 3):index]
+            first_range = max(float(first["high"]) - float(first["low"]), 0.0)
+            base_range = (
+                max(float(row["high"]) for row in base_rows)
+                - min(float(row["low"]) for row in base_rows)
+            ) if base_rows else 0.0
+            consolidation_base = first_range > 0 and base_range <= first_range * 1.25
+
+            higher_low = (
+                len(base_rows) >= 2
+                and float(base_rows[-1]["low"]) > float(base_rows[-2]["low"])
+            )
+
+            prior_volumes = [
+                float(row["volume"])
+                for row in session[max(0, index - 5):index]
+                if row.get("volume") is not None and float(row["volume"]) > 0
+            ]
+            breakout_volume = candle.get("volume")
+            volume_available = (
+                breakout_volume is not None
+                and float(breakout_volume) > 0
+                and len(prior_volumes) >= 3
+            )
+            relative_volume = (
+                float(breakout_volume) / (sum(prior_volumes) / len(prior_volumes))
+                if volume_available else None
+            )
+            volume_expansion = (
+                relative_volume >= 1.2 if relative_volume is not None else None
+            )
+
+            quality_factors = {
+                "selling_pressure": bool(selling_pressure),
+                "consolidation_base": bool(consolidation_base),
+                "higher_low": bool(higher_low),
+                "volume_expansion": bool(volume_expansion) if volume_expansion is not None else False,
+            }
+            quality_score = sum(quality_factors.values())
+            quality_max_score = 4 if volume_available else 3
+            quality_label = (
+                "STRONG" if quality_score >= 3
+                else "DEVELOPING" if quality_score == 2
+                else "EARLY"
+            )
             return {
                 "trade_date": session_date,
                 "reference_candle_time": first["timestamp"],
@@ -76,6 +130,11 @@ def detect_bullish_reversal_breakout(candles, target_date=None, eligibility_cand
                 "entry_level": close,
                 "invalidation_level": invalidation,
                 "bars_waited_after_third": index - MIN_CONFIRMATION_INDEX,
+                "quality_score": quality_score,
+                "quality_max_score": quality_max_score,
+                "quality_label": quality_label,
+                "quality_factors": quality_factors,
+                "relative_breakout_volume": round(relative_volume, 3) if relative_volume is not None else None,
             }
     return None
 
