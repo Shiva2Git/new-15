@@ -3,7 +3,7 @@ from datetime import datetime
 STRATEGY_NAME = "Strategy 4 · Box Range Breakout + Retest"
 
 
-def detect_box_range_breakout(candles, min_box_candles=3, max_box_candles=6, touch_tolerance=0.15, min_box_pct=0.15, max_box_pct=3.0):
+def detect_box_range_breakout(candles, min_box_candles=3, max_box_candles=6, touch_tolerance=0.15, min_box_pct=0.15, max_box_pct=6.0):
     rows = sorted(candles, key=lambda item: item["timestamp"])
     if len(rows) < min_box_candles + 2:
         return None
