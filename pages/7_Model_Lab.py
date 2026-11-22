@@ -15,12 +15,25 @@ from ml_learning import add_outcome, backup_bytes, import_backtest_csv, load_sta
 IST = ZoneInfo("Asia/Kolkata")
 TRAIN_BATCH_SIZE = 5
 
+
+def persist_model_state(current_state):
+    try:
+        saved = save_state(current_state)
+        st.session_state["model_lab_unsaved_state"] = saved
+        st.session_state["model_lab_storage_error"] = None
+        return saved
+    except Exception as exc:
+        st.session_state["model_lab_unsaved_state"] = current_state
+        st.session_state["model_lab_storage_error"] = str(exc)
+        raise
+
+
 st.set_page_config(page_title="Local ML/DL Model Lab", page_icon="🧠", layout="wide")
 st.title("🧠 Local ML / Deep Learning Model Lab")
 st.caption("A lightweight neural network runs inside the Streamlit app process. Model state is persisted to a private GitHub Gist because Community Cloud local files are ephemeral.")
 
 try:
-    state = load_state()
+    state = st.session_state.get("model_lab_unsaved_state") or load_state()
     storage_error = None
 except Exception as exc:
     state = None
@@ -34,7 +47,7 @@ if storage_error:
     if recovery_file and st.button("Validate and restore backup to GitHub Gist"):
         try:
             restored = restore_bytes(recovery_file.getvalue())
-            save_state(restored)
+            persist_model_state(restored)
             st.success("Backup validated and restored. Reloading Model Lab.")
             st.rerun()
         except Exception as exc:
@@ -72,7 +85,7 @@ elif state is not None:
             import json
             payload = json.loads(features_json)
             state = add_outcome(state, strategy, payload, outcome_r, symbol=symbol)
-            state = save_state(state)
+            state = persist_model_state(state)
             st.success("Verified outcome saved to private persistent model storage.")
             st.rerun()
         except Exception as exc:
