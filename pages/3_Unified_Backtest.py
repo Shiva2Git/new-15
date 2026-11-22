@@ -14,6 +14,7 @@ from database import (
     save_historical_15m_candles,
 )
 from fib_strategy import calculate_fib_levels, backtest_fib_reversal_sequences
+from bullish_reversal_strategy import backtest_bullish_reversal_breakout
 from opening_range_strategy import backtest_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
 from telegram_alerts import send_backtest_report
 from yfinance_backtest_data import download_yfinance_15m_batch
@@ -27,7 +28,7 @@ st.set_page_config(page_title="Unified Strategy Backtest", page_icon="🧪", lay
 st.title("🧪 Unified Historical Backtest")
 st.caption(
     "Yahoo Finance 15-minute data only. Select one trading day, download the full EQ universe, "
-    "run both strategies, and send matching setups to Telegram. Angel One is not used by this page."
+    "run all three strategies, and send matching setups to Telegram. Angel One is not used by this page."
 )
 
 with st.expander("Strategy rules", expanded=False):
@@ -50,6 +51,13 @@ with st.expander("Strategy rules", expanded=False):
         - Candle B sweeps below a Fib level and closes back above it.
         - Candle C closes above candle A high.
         - Candle D closes bullish above candle C close.
+
+        **Strategy 3 — Bullish reversal only**
+        - Apply the same mandatory 3.5%–9.0% first-candle gain filter.
+        - Use the 09:15 candle high as the reference level.
+        - Starting with the third completed 15-minute candle, wait for a bullish candle to close above that high.
+        - If the third candle does not confirm, keep watching later candles through the session.
+        - No Fibonacci sweep is required. Only the first qualifying close is counted.
         """
     )
 
@@ -283,6 +291,26 @@ if status == "backtesting":
                 ),
                 None,
             )
+            reversal_result = backtest_bullish_reversal_breakout(candles, 2.0, selected_day)
+            if reversal_result:
+                results.append({
+                    "date": selected_day.isoformat(),
+                    "symbol": symbol,
+                    "company": company_by_symbol.get(symbol, symbol),
+                    "strategy": "Strategy 3 · Bullish Reversal",
+                    "first_15m_gain_pct": first_candle_gain,
+                    "signal_time": reversal_result["confirmation_candle_time"].strftime("%H:%M"),
+                    "fib_level": "No Fib sweep required",
+                    "entry": float(reversal_result["entry_price"]),
+                    "stop": float(reversal_result["stop_price"]),
+                    "target": float(reversal_result["target_price"]),
+                    "exit": float(reversal_result["exit_price"]),
+                    "exit_time": reversal_result["exit_time"].strftime("%H:%M"),
+                    "outcome": reversal_result["outcome"],
+                    "return_pct": float(reversal_result["return_pct"]),
+                    "realized_r": float(reversal_result["realized_r"]),
+                })
+
             if opening:
                 fib_levels = calculate_fib_levels(opening["low"], opening["high"])
                 fib_results = backtest_fib_reversal_sequences(candles, fib_levels, 1.0)
