@@ -9,6 +9,7 @@ from database import get_app_setting, init_db, save_scan
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
+from box_range_monitor import monitor_box_range_watchlist
 from scanner import scan_nifty500
 from agent_coordinator import run_three_agents, collect_watchlist_news
 from telegram_alerts import send_agent_news_digest
@@ -83,6 +84,19 @@ def scheduled_bullish_reversal_monitor():
         logger.exception("Scheduled Strategy 3 bullish-reversal monitor failed")
 
 
+
+def scheduled_box_range_monitor():
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(9, 46) <= now.time() <= time(15, 31)):
+        return
+    try:
+        result = monitor_box_range_watchlist(now.date())
+        logger.info("Strategy 4 box-range monitor completed: %s", result)
+    except Exception:
+        logger.exception("Scheduled Strategy 4 box-range monitor failed")
+
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler and _scheduler.running:
@@ -141,6 +155,18 @@ def start_scheduler():
         CronTrigger(day_of_week="mon-fri", hour=15, minute="0,15,30", timezone=IST),
         id="bullish_reversal_strategy_3_close", **common_options
     )
+
+    _scheduler.add_job(
+        scheduled_box_range_monitor,
+        CronTrigger(day_of_week="mon-fri", hour="9-14", minute="46,1,16,31", timezone=IST),
+        id="box_range_strategy_4_15m", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_box_range_monitor,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16", timezone=IST),
+        id="box_range_strategy_4_close", **common_options
+    )
+
     _scheduler.add_job(
         run_three_agents, "interval", seconds=60,
         id="three_agent_stock_intelligence_60s", replace_existing=True,
