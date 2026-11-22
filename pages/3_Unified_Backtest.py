@@ -250,7 +250,7 @@ if status == "backtesting":
     errors = list(pipeline.get("errors", []))
     eligible_count = 0
     opening_filter_rejected = 0
-    missing_eligibility_count = int(pipeline.get("missing_eligibility_count", 0))
+    missing_eligibility_count = 0
     progress = st.progress(0, text="Applying the 09:25–09:30 five-minute 3%–9% filter, then running all three strategies...")
 
     for index, symbol in enumerate(symbols, start=1):
@@ -438,6 +438,11 @@ if status == "completed":
         m2.metric("Positive outcomes", f"{winners:,}")
         m3.metric("Average return", f"{average_return:.2f}%")
         m4.metric("Net R", f"{net_r:.2f}R")
+        st.caption(
+            f"Missing 09:25 eligibility candles: {pipeline.get('missing_eligibility_count', 0):,} · "
+            f"Missing 15-minute symbols: {pipeline.get('missing_15m_count', 0):,} · "
+            f"Missing 5-minute symbols: {pipeline.get('missing_5m_count', 0):,}"
+        )
         st.dataframe(
             frame.sort_values(["strategy", "symbol"]),
             use_container_width=True,
