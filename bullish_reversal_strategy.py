@@ -6,7 +6,7 @@ from opening_range_strategy import is_opening_gain_eligible, opening_candle_gain
 IST = ZoneInfo("Asia/Kolkata")
 SESSION_START = time(9, 15)
 SESSION_END = time(15, 30)
-MIN_CONFIRMATION_INDEX = 2
+STRUCTURE_LOOKBACK = 3
 
 
 def _as_ist(value):
@@ -36,144 +36,160 @@ def _session_candles(candles, target_date=None):
     return sorted(rows, key=lambda item: item["timestamp"])
 
 
+def _candle_range(row):
+    return max(float(row["high"]) - float(row["low"]), 0.0)
+
+
+def _is_bearish_structure(rows):
+    if len(rows) < STRUCTURE_LOOKBACK:
+        return False
+    recent = rows[-STRUCTURE_LOOKBACK:]
+    return all(
+        float(recent[index]["high"]) < float(recent[index - 1]["high"])
+        and float(recent[index]["low"]) < float(recent[index - 1]["low"])
+        for index in range(1, len(recent))
+    )
+
+
+def _rejection_candle(row, support, tolerance):
+    open_price = float(row["open"])
+    close = float(row["close"])
+    low = float(row["low"])
+    candle_range = _candle_range(row)
+    body = abs(close - open_price)
+    lower_wick = max(min(open_price, close) - low, 0.0)
+    close_location = (close - low) / candle_range if candle_range else 0.0
+    return (
+        close > open_price
+        and low <= support + tolerance
+        and lower_wick >= max(body * 0.75, tolerance)
+        and close_location >= 0.55
+    )
+
+
 def detect_bullish_reversal_breakout(candles, target_date=None, eligibility_candle=None):
     rows = _session_candles(candles, target_date)
-    dates = sorted({row["timestamp"].date() for row in rows})
-    for session_date in dates:
+    for session_date in sorted({row["timestamp"].date() for row in rows}):
         session = [row for row in rows if row["timestamp"].date() == session_date]
-        first = next(
+        opening = next(
             (row for row in session if row["timestamp"].time().replace(tzinfo=None) == SESSION_START),
             None,
         )
-        if first is None or not is_opening_gain_eligible(eligibility_candle):
+        if opening is None or not is_opening_gain_eligible(eligibility_candle):
             continue
 
-        first_high = float(first["high"])
-        for index in range(MIN_CONFIRMATION_INDEX, len(session)):
-            candle = session[index]
-            close = float(candle["close"])
-            if close <= first_high or close <= float(candle["open"]):
+        for rejection_index in range(STRUCTURE_LOOKBACK + 1, len(session) - 2):
+            context = session[rejection_index - STRUCTURE_LOOKBACK:rejection_index]
+            if not _is_bearish_structure(context):
                 continue
 
-            pattern_rows = session[1:index + 1]
-            invalidation = min(
-                float(first["low"]),
-                *(float(row["low"]) for row in pattern_rows),
-            )
+            support = min(float(row["low"]) for row in context)
+            average_range = sum(_candle_range(row) for row in context) / len(context)
+            tolerance = max(float(session[rejection_index]["close"]) * 0.001, average_range * 0.15)
+            rejection = session[rejection_index]
+            if not _rejection_candle(rejection, support, tolerance):
+                continue
 
-            context_rows = session[max(1, index - 5):index]
-            bearish_count = sum(
-                float(row["close"]) < float(row["open"])
-                for row in context_rows
-            )
-            prior_close = float(context_rows[0]["close"]) if context_rows else float(first["close"])
-            selling_pressure = bearish_count >= 2 or prior_close < float(first["close"])
+            rejection_low = float(rejection["low"])
+            structure_shift = None
+            breakout_level = None
+            retest = None
 
-            base_rows = session[max(1, index - 3):index]
-            first_range = max(float(first["high"]) - float(first["low"]), 0.0)
-            base_range = (
-                max(float(row["high"]) for row in base_rows)
-                - min(float(row["low"]) for row in base_rows)
-            ) if base_rows else 0.0
-            consolidation_base = first_range > 0 and base_range <= first_range * 1.25
+            for shift_index in range(rejection_index + 1, len(session) - 1):
+                shift = session[shift_index]
+                if min(float(row["low"]) for row in session[rejection_index + 1:shift_index + 1]) <= rejection_low:
+                    break
+                swing_rows = session[max(1, shift_index - STRUCTURE_LOOKBACK):shift_index]
+                if len(swing_rows) < STRUCTURE_LOOKBACK:
+                    continue
+                candidate_level = max(float(row["high"]) for row in swing_rows)
+                if float(shift["close"]) > candidate_level and float(shift["close"]) > float(shift["open"]):
+                    structure_shift = shift
+                    breakout_level = candidate_level
+                    shift_index_found = shift_index
+                    break
 
-            higher_low = (
-                len(base_rows) >= 2
-                and float(base_rows[-1]["low"]) > float(base_rows[-2]["low"])
-            )
+            if structure_shift is None:
+                continue
+
+            for retest_index in range(shift_index_found + 1, len(session)):
+                candidate = session[retest_index]
+                if float(candidate["low"]) <= rejection_low:
+                    break
+                retest_tolerance = max(breakout_level * 0.001, average_range * 0.15)
+                candle_range = _candle_range(candidate)
+                close_location = (
+                    (float(candidate["close"]) - float(candidate["low"])) / candle_range
+                    if candle_range else 0.0
+                )
+                if (
+                    float(candidate["low"]) <= breakout_level + retest_tolerance
+                    and float(candidate["low"]) >= breakout_level - retest_tolerance
+                    and float(candidate["close"]) > breakout_level
+                    and float(candidate["close"]) > float(candidate["open"])
+                    and close_location >= 0.55
+                ):
+                    retest = candidate
+                    break
+
+            if retest is None:
+                continue
 
             prior_volumes = [
                 float(row["volume"])
-                for row in session[max(0, index - 5):index]
+                for row in session[max(0, retest_index - 5):retest_index]
                 if row.get("volume") is not None and float(row["volume"]) > 0
             ]
-            breakout_volume = candle.get("volume")
+            retest_volume = retest.get("volume")
             volume_available = (
-                breakout_volume is not None
-                and float(breakout_volume) > 0
-                and len(prior_volumes) >= 3
+                retest_volume is not None and float(retest_volume) > 0 and len(prior_volumes) >= 3
             )
             relative_volume = (
-                float(breakout_volume) / (sum(prior_volumes) / len(prior_volumes))
+                float(retest_volume) / (sum(prior_volumes) / len(prior_volumes))
                 if volume_available else None
             )
-            volume_expansion = (
-                relative_volume >= 1.2 if relative_volume is not None else None
+            retest_range = _candle_range(retest)
+            retest_body = max(float(retest["close"]) - float(retest["open"]), 0.0)
+            retest_close_location = (
+                (float(retest["close"]) - float(retest["low"])) / retest_range
+                if retest_range else 0.0
             )
-
-            prior_bodies = [
-                abs(float(row["close"]) - float(row["open"]))
-                for row in session[max(0, index - 5):index]
-            ]
-            median_prior_body = sorted(prior_bodies)[len(prior_bodies) // 2] if prior_bodies else 0.0
-            breakout_body = max(close - float(candle["open"]), 0.0)
-            candle_range = max(float(candle["high"]) - float(candle["low"]), 0.0)
-            close_location = (
-                (close - float(candle["low"])) / candle_range
-                if candle_range > 0 else 0.0
+            displacement = (
+                retest_body >= average_range * 0.35 and retest_close_location >= 0.65
             )
-            lower_wick = max(
-                min(float(candle["open"]), close) - float(candle["low"]), 0.0
-            )
-            body_ratio = breakout_body / candle_range if candle_range > 0 else 0.0
-            lower_wick_ratio = lower_wick / breakout_body if breakout_body > 0 else 0.0
-            bullish_displacement = (
-                breakout_body >= median_prior_body * 1.25
-                and close_location >= 0.70
-                and body_ratio >= 0.55
-            ) if median_prior_body > 0 else (
-                close_location >= 0.80 and body_ratio >= 0.65
-            )
-
-            structure_rows = session[max(1, index - 3):index]
-            bearish_structure = (
-                len(structure_rows) >= 3
-                and float(structure_rows[-1]["high"]) < float(structure_rows[-2]["high"])
-                and float(structure_rows[-2]["high"]) <= float(structure_rows[-3]["high"])
-                and float(structure_rows[-1]["low"]) <= float(structure_rows[-2]["low"])
-            )
-            rejection_wick = lower_wick_ratio >= 0.5
-
-            quality_factors = {
-                "selling_pressure": bool(selling_pressure),
-                "consolidation_base": bool(consolidation_base),
-                "higher_low": bool(higher_low),
-                "bearish_structure_before_reversal": bool(bearish_structure),
-                "lower_wick_rejection": bool(rejection_wick),
-                "bullish_displacement": bool(bullish_displacement),
-                "volume_expansion": bool(volume_expansion) if volume_expansion is not None else False,
+            factors = {
+                "bearish_structure": True,
+                "support_rejection": True,
+                "bullish_structure_shift": True,
+                "breakout_retest_hold": True,
+                "bullish_retest_close": True,
+                "retest_displacement": bool(displacement),
+                "retest_volume_expansion": bool(relative_volume is not None and relative_volume >= 1.2),
             }
-            quality_score = sum(quality_factors.values())
-            quality_max_score = 7 if volume_available else 6
-            quality_label = (
-                "STRONG" if quality_score >= 5
-                else "DEVELOPING" if quality_score >= 3
-                else "EARLY"
-            )
+            score = sum(factors.values())
+            maximum = 7 if volume_available else 6
             return {
                 "trade_date": session_date,
-                "reference_candle_time": first["timestamp"],
-                "reference_open": float(first["open"]),
-                "reference_high": first_high,
-                "reference_low": float(first["low"]),
                 "eligibility_candle_gain_pct": opening_candle_gain_pct(eligibility_candle),
-                "confirmation_candle_time": candle["timestamp"],
-                "confirmation_candle_open": float(candle["open"]),
-                "confirmation_candle_high": float(candle["high"]),
-                "confirmation_candle_low": float(candle["low"]),
-                "confirmation_candle_close": close,
-                "confirmation_candle_number": index + 1,
-                "entry_level": close,
-                "invalidation_level": invalidation,
-                "bars_waited_after_third": index - MIN_CONFIRMATION_INDEX,
-                "quality_score": quality_score,
-                "quality_max_score": quality_max_score,
-                "quality_label": quality_label,
-                "quality_factors": quality_factors,
+                "support_level": support,
+                "rejection_candle_time": rejection["timestamp"],
+                "rejection_low": rejection_low,
+                "structure_shift_time": structure_shift["timestamp"],
+                "structure_shift_close": float(structure_shift["close"]),
+                "breakout_level": float(breakout_level),
+                "retest_candle_time": retest["timestamp"],
+                "retest_low": float(retest["low"]),
+                "retest_close": float(retest["close"]),
+                "entry_level": float(retest["close"]),
+                "invalidation_level": rejection_low,
+                "confirmation_candle_time": retest["timestamp"],
+                "confirmation_candle_number": retest_index + 1,
+                "bars_from_rejection_to_entry": retest_index - rejection_index,
                 "relative_breakout_volume": round(relative_volume, 3) if relative_volume is not None else None,
-                "breakout_body_ratio": round(body_ratio, 3),
-                "breakout_close_location": round(close_location, 3),
-                "breakout_lower_wick_to_body": round(lower_wick_ratio, 3),
+                "quality_score": score,
+                "quality_max_score": maximum,
+                "quality_label": "STRONG" if score >= 6 else "DEVELOPING" if score >= 4 else "EARLY",
+                "quality_factors": factors,
             }
     return None
 
@@ -189,12 +205,11 @@ def backtest_bullish_reversal_breakout(candles, target_r_multiple=2.0, target_da
         return None
 
     session = [row for row in rows if row["timestamp"].date() == signal["trade_date"]]
-    breakout_index = next(
-        (i for i, row in enumerate(session)
-         if row["timestamp"] == signal["confirmation_candle_time"]),
+    entry_index = next(
+        (index for index, row in enumerate(session) if row["timestamp"] == signal["confirmation_candle_time"]),
         None,
     )
-    if breakout_index is None:
+    if entry_index is None:
         return None
 
     entry = float(signal["entry_level"])
@@ -203,7 +218,7 @@ def backtest_bullish_reversal_breakout(candles, target_r_multiple=2.0, target_da
     if risk <= 0:
         return None
     target = entry + risk * target_r_multiple
-    tracking = session[breakout_index + 1:]
+    tracking = session[entry_index + 1:]
     exit_price = float(tracking[-1]["close"]) if tracking else entry
     exit_time = tracking[-1]["timestamp"] if tracking else signal["confirmation_candle_time"]
     outcome = "End of session"
