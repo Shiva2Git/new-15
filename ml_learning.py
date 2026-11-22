@@ -39,7 +39,16 @@ def _gist_request(method, payload=None):
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
         json=payload, timeout=25)
     response.raise_for_status()
-    return response.json()
+    if not response.text or not response.text.strip():
+        raise RuntimeError(f"GitHub Gist API returned an empty response (HTTP {response.status_code}). Check MODEL_GIST_ID and MODEL_GIST_TOKEN.")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        detail = response.text.strip().replace("\\n", " ")[:300]
+        raise RuntimeError(f"GitHub Gist API returned non-JSON content (HTTP {response.status_code}): {detail or 'empty body'}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("GitHub Gist API returned an unexpected response format.")
+    return data
 
 
 def load_state():
@@ -47,9 +56,19 @@ def load_state():
         return _empty_state()
     gist = _gist_request("GET")
     item = gist.get("files", {}).get(GIST_FILENAME)
-    if not item or not item.get("content"):
+    if not item:
         return _empty_state()
-    state = json.loads(item["content"])
+    if item.get("truncated"):
+        raise RuntimeError("The saved model Gist file is truncated by GitHub. Download the backup from Model Lab and restore a smaller valid JSON backup.")
+    content = item.get("content", "")
+    if not isinstance(content, str) or not content.strip():
+        return _empty_state()
+    try:
+        state = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"The Gist file {GIST_FILENAME} is not valid JSON (line {exc.lineno}, column {exc.colno}). Replace it with a valid Model Lab JSON backup.") from exc
+    if not isinstance(state, dict):
+        raise ValueError("The saved model backup must contain a JSON object.")
     if state.get("schema_version") != 1 or state.get("feature_version") != FEATURE_VERSION:
         raise ValueError("The saved model backup uses an unsupported schema or feature version.")
     return state
