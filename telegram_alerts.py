@@ -248,8 +248,15 @@ def send_bullish_reversal_alert(alert):
     message = (
         "🟢 <b>STRATEGY 3 · BULLISH REVERSAL BUY</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        f"📈 <b>First 15m gain:</b> <code>{float(payload['first_candle_gain_pct']):.2f}%</code>\\n"
+        f"📈 <b>09:15–09:30 gain:</b> <code>{float(payload['eligibility_candle_gain_pct']):.2f}%</code>\\n"
         f"🧱 <b>Reference first-candle high:</b> <code>₹{float(payload['reference_high']):.2f}</code>\\n"
+        f"⭐ <b>Reversal quality:</b> <code>{int(payload.get('quality_score', 0))}/{int(payload.get('quality_max_score', 3))} · {html.escape(str(payload.get('quality_label', 'EARLY')))}</code>\\n"
+        f"🧭 <b>Context:</b> selling pressure {('✓' if payload.get('quality_factors', {}).get('selling_pressure') else '—')} · "
+        f"base {('✓' if payload.get('quality_factors', {}).get('consolidation_base') else '—')} · "
+        f"higher low {('✓' if payload.get('quality_factors', {}).get('higher_low') else '—')} · "
+        f"volume {('✓' if payload.get('quality_factors', {}).get('volume_expansion') else '—')}\\n"
+        f"📦 <b>Breakout relative volume:</b> <code>{float(payload['relative_breakout_volume']):.2f}x</code>\\n" if payload.get("relative_breakout_volume") is not None else
+        f"📦 <b>Breakout relative volume:</b> <code>Unavailable</code>\\n"
         f"🚀 <b>Bullish confirmation:</b> candle #{int(payload['confirmation_candle_number'])} closed at <code>₹{float(payload['confirmation_candle_close']):.2f}</code> above reference high\\n"
         f"💰 <b>BUY reference:</b> <code>₹{float(payload['entry_level']):.2f}</code>\\n"
         f"🛑 <b>Invalidation reference:</b> <code>₹{float(payload['invalidation_level']):.2f}</code>\\n"
