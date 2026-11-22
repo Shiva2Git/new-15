@@ -51,9 +51,9 @@ class OpeningRangeStrategyTests(unittest.TestCase):
         self.assertTrue(is_opening_gain_eligible(candle(9, 25, 100, 110, 99, 109)))
         self.assertFalse(is_opening_gain_eligible(candle(9, 25, 100, 111, 99, 109.01)))
 
-    def test_first_candle_must_be_bullish_and_meet_gain_filter(self):
-        first = candle(9, 15, 100, 106, 99, 103)
-        self.assertIsNone(build_opening_range_setup(first, self.second, self.eligibility))
+    def test_eligibility_candle_must_meet_gain_filter(self):
+        invalid_eligibility = candle(9, 25, 100, 105, 99, 102.99)
+        self.assertIsNone(build_opening_range_setup(self.first, self.second, invalid_eligibility))
 
     def test_second_close_must_be_inside_first_range(self):
         second = candle(9, 30, 106, 107, 101, 106)
