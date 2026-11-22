@@ -130,6 +130,7 @@ def add_outcome(state, strategy, payload, outcome_r, candles=None, symbol="", pr
                "label": int(outcome > 0), "outcome_r": outcome, "symbol": str(symbol),
                "prediction_id": str(prediction_id), "recorded_at": datetime.now(timezone.utc).isoformat()}
     state.setdefault("examples", []).append(example)
+    state["examples"] = state["examples"][-500:]
     return state
 
 
@@ -210,6 +211,7 @@ def review_with_oxion(state, strategy, payload, local_prediction):
     record = {"strategy": strategy, "local_prediction": local_prediction, "oxion_feedback": feedback,
               "recorded_at": datetime.now(timezone.utc).isoformat(), "validated": False}
     state.setdefault("feedback", []).append(record)
+    state["feedback"] = state["feedback"][-500:]
     return {"enabled": True, "feedback": feedback}
 
 
