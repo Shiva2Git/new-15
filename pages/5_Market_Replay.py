@@ -1,0 +1,418 @@
+import json
+import time as clock
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from database import get_historical_15m_candles, get_historical_15m_symbols, save_historical_15m_candles
+from yfinance_backtest_data import download_yfinance_15m_batch
+from opening_range_strategy import detect_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
+from bullish_reversal_strategy import detect_bullish_reversal_breakout
+from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
+from telegram_alerts import send_market_replay_buy_alert
+
+IST = ZoneInfo("Asia/Kolkata")
+SOURCE = "Yahoo Finance"
+BATCH_SIZE = 20
+st.set_page_config(page_title="Market Replay", page_icon="⏪", layout="wide")
+st.title("⏪ Historical Market Replay")
+st.caption("Recreate a historical NSE session with your actual three NEW-15 strategies. Historical replay is sandbox-only and never places broker orders.")
+
+universe_path = __import__("pathlib").Path(__file__).resolve().parents[1] / "nifty500.csv"
+universe = []
+company_by_symbol = {}
+try:
+    universe_frame = pd.read_csv(universe_path)
+    universe_frame.columns = [str(column).strip().upper() for column in universe_frame.columns]
+    if not {"SYMBOL", "SERIES"}.issubset(universe_frame.columns):
+        raise ValueError("nifty500.csv must contain SYMBOL and SERIES columns.")
+    company_column = next((name for name in ("NAME OF COMPANY", "COMPANY NAME") if name in universe_frame.columns), None)
+    universe_frame = universe_frame.dropna(subset=["SYMBOL", "SERIES"])
+    universe_frame = universe_frame[universe_frame["SERIES"].astype(str).str.strip().str.upper() == "EQ"]
+    for _, item in universe_frame.iterrows():
+        symbol = str(item["SYMBOL"]).strip().upper()
+        if symbol and symbol != "NAN":
+            company_by_symbol[symbol] = str(item[company_column]).strip() if company_column and pd.notna(item[company_column]) else symbol
+    universe = sorted(company_by_symbol)
+except Exception as exc:
+    st.error(f"Could not load the EQ universe: {exc}")
+
+now = datetime.now(IST)
+oldest_day = now.date() - timedelta(days=59)
+default_day = now.date() - timedelta(days=1)
+while default_day.weekday() >= 5:
+    default_day -= timedelta(days=1)
+
+date_col, count_col = st.columns([2, 1])
+with date_col:
+    selected_day = st.date_input(
+        "Historical NSE trading date",
+        value=max(oldest_day, default_day),
+        min_value=oldest_day,
+        max_value=now.date(),
+        help="Yahoo Finance 15-minute intraday history is generally limited to approximately 60 days.",
+        key="market_replay_date",
+    )
+with count_col:
+    st.metric("EQ universe", f"{len(universe):,}")
+
+if selected_day.weekday() >= 5:
+    st.warning("The selected date is a weekend. Choose a historical NSE trading day.")
+if selected_day == now.date() and now.time() < time(15, 31):
+    st.warning("Today's session is not complete. Select a completed historical trading day.")
+
+st.markdown("### 1. Sandbox safety")
+test_mode = st.toggle(
+    "TEST MODE — historical replay only",
+    value=True,
+    key="market_replay_test_mode",
+    help="This page is permanently alert-only. TEST MODE must remain enabled. No broker connection or order function is used.",
+)
+if not test_mode:
+    st.error("Market Replay is locked. Turn TEST MODE on to continue. This page cannot place real or virtual orders.")
+
+cached_symbols = set(get_historical_15m_symbols(selected_day, SOURCE))
+missing_symbols = [symbol for symbol in universe if symbol not in cached_symbols]
+data_col1, data_col2, data_col3 = st.columns(3)
+data_col1.metric("Symbols already archived", f"{len(cached_symbols):,}")
+data_col2.metric("Symbols needing download", f"{len(missing_symbols):,}")
+data_col3.metric("Data source", SOURCE)
+
+download_key = "market_replay_download_state"
+if st.button(
+    "⬇️ Prepare historical data for all EQ stocks",
+    type="primary",
+    use_container_width=True,
+    disabled=(not test_mode or selected_day.weekday() >= 5 or (selected_day == now.date() and now.time() < time(15, 31)) or not universe),
+):
+    st.session_state[download_key] = {
+        "status": "downloading",
+        "symbols": missing_symbols,
+        "next_index": 0,
+        "downloaded": 0,
+        "empty": 0,
+        "errors": [],
+        "date": selected_day.isoformat(),
+    }
+    if not missing_symbols:
+        st.session_state[download_key]["status"] = "completed"
+    st.rerun()
+
+download_state = st.session_state.get(download_key, {})
+if download_state.get("date") == selected_day.isoformat() and download_state.get("status") == "downloading":
+    symbols = download_state.get("symbols", [])
+    start_index = int(download_state.get("next_index", 0))
+    batch = symbols[start_index:start_index + BATCH_SIZE]
+    if batch:
+        progress = st.progress(start_index / max(len(symbols), 1), text=f"Downloading historical 15-minute data: {start_index}/{len(symbols)}")
+        try:
+            downloaded = download_yfinance_15m_batch(batch, selected_day)
+            for symbol in batch:
+                rows = downloaded.get(symbol, [])
+                if rows:
+                    save_historical_15m_candles(symbol, rows, SOURCE)
+                    download_state["downloaded"] += 1
+                else:
+                    download_state["empty"] += 1
+                    download_state["errors"].append(f"{symbol}: no Yahoo Finance candles")
+            download_state["next_index"] = start_index + len(batch)
+            if download_state["next_index"] >= len(symbols):
+                download_state["status"] = "completed"
+        except Exception as exc:
+            download_state["status"] = "download_error"
+            download_state["fatal_error"] = str(exc)[:300]
+        st.session_state[download_key] = download_state
+        st.rerun()
+    else:
+        download_state["status"] = "completed"
+        st.session_state[download_key] = download_state
+        st.rerun()
+
+if download_state.get("date") == selected_day.isoformat():
+    if download_state.get("status") == "download_error":
+        st.error("Historical download stopped: " + download_state.get("fatal_error", "Unknown error"))
+        if st.button("Resume historical download"):
+            download_state["status"] = "downloading"
+            download_state.pop("fatal_error", None)
+            st.session_state[download_key] = download_state
+            st.rerun()
+    elif download_state.get("status") == "completed":
+        st.success(
+            f"Historical data ready. Downloaded {download_state.get('downloaded', 0)} symbols; "
+            f"{download_state.get('empty', 0)} returned no candles."
+        )
+    elif download_state.get("status") == "downloading":
+        st.info(f"Historical download progress: {download_state.get('next_index', 0)}/{len(download_state.get('symbols', []))} symbols.")
+
+st.markdown("### 2. Start the historical market")
+speed_col, start_col = st.columns([1, 2])
+with speed_col:
+    seconds_per_candle = st.selectbox(
+        "Replay speed",
+        options=[30, 10, 5, 1],
+        format_func=lambda value: f"{value} second{'s' if value != 1 else ''} per 15-minute candle",
+        index=0,
+        key="market_replay_speed",
+    )
+with start_col:
+    st.write("")
+    st.write("")
+    start_market = st.button(
+        "▶️ START MARKET",
+        type="primary",
+        use_container_width=True,
+        disabled=(
+            not test_mode
+            or selected_day.weekday() >= 5
+            or (selected_day == now.date() and now.time() < time(15, 31))
+            or not get_historical_15m_symbols(selected_day, SOURCE)
+            or download_state.get("status") == "downloading"
+        ),
+    )
+
+if start_market:
+    symbols = get_historical_15m_symbols(selected_day, SOURCE)
+    candles_by_symbol = {}
+    timeline = set()
+    for symbol in symbols:
+        rows = get_historical_15m_candles(symbol, selected_day, SOURCE)
+        rows = [
+            row for row in rows
+            if row["timestamp"].astimezone(IST).date() == selected_day
+            and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)
+        ]
+        if rows:
+            candles_by_symbol[symbol] = rows
+            timeline.update(row["timestamp"] for row in rows)
+    timestamps = sorted(timeline)
+    if not timestamps:
+        st.error("No 15-minute candles are archived for this date. Prepare the historical data first.")
+    else:
+        st.session_state["market_replay_state"] = {
+            "date": selected_day.isoformat(),
+            "status": "running",
+            "index": -1,
+            "timestamps": timestamps,
+            "candles_by_symbol": candles_by_symbol,
+            "symbols": sorted(candles_by_symbol),
+            "seconds_per_candle": int(seconds_per_candle),
+            "last_tick": clock.monotonic(),
+            "alerts": [],
+            "sent_keys": [],
+            "errors": [],
+        }
+        st.rerun()
+
+def _send_replay_signal(state, symbol, strategy, signal_time, entry, stop, details):
+    key = f"{symbol}|{strategy}|{signal_time.isoformat()}"
+    if key in state["sent_keys"]:
+        return
+    state["sent_keys"].append(key)
+    risk = float(entry) - float(stop)
+    target = float(entry) + 2.0 * risk if risk > 0 else float(entry)
+    alert = {
+        "symbol": symbol,
+        "company": company_by_symbol.get(symbol, symbol),
+        "strategy": strategy,
+        "trade_date": state["date"],
+        "signal_time": signal_time.astimezone(IST).strftime("%H:%M"),
+        "entry": float(entry),
+        "stop": float(stop),
+        "target": float(target),
+        "details": details,
+    }
+    try:
+        send_market_replay_buy_alert(alert)
+        alert["telegram_status"] = "SENT"
+    except Exception as exc:
+        alert["telegram_status"] = "FAILED"
+        alert["telegram_error"] = str(exc)[:220]
+        state["errors"].append(f"{symbol} · {strategy}: {str(exc)[:220]}")
+    state["alerts"].append(alert)
+
+def _process_replay_step(state, step_index):
+    stamp = state["timestamps"][step_index]
+    trade_day = date.fromisoformat(state["date"])
+    for symbol, all_rows in state["candles_by_symbol"].items():
+        visible = [row for row in all_rows if row["timestamp"] <= stamp]
+        if not visible:
+            continue
+        opening = next(
+            (row for row in visible if row["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)),
+            None,
+        )
+        if opening is None or not is_opening_gain_eligible(opening):
+            continue
+        gain = opening_candle_gain_pct(opening)
+
+        opening_signal = detect_opening_range_buy(visible)
+        if opening_signal and opening_signal["breakout_candle_time"] == stamp:
+            entry = float(opening_signal["entry_level"])
+            stop = float(opening_signal["invalidation_level"])
+            _send_replay_signal(
+                state, symbol, "Strategy 1 · Opening Range", stamp, entry, stop,
+                f"Opening range breakout · 09:15 gain {gain:.2f}% · breakout above ₹{entry:.2f}",
+            )
+
+        reversal_signal = detect_bullish_reversal_breakout(visible, trade_day, opening)
+        if reversal_signal and reversal_signal["confirmation_candle_time"] == stamp:
+            entry = float(reversal_signal["entry_level"])
+            stop = float(reversal_signal["invalidation_level"])
+            _send_replay_signal(
+                state, symbol, "Strategy 3 · Price Action Reversal", stamp, entry, stop,
+                f"Support rejection + bullish structure shift + retest hold · score {reversal_signal['quality_score']}/{reversal_signal['quality_max_score']} · 09:15 gain {gain:.2f}%",
+            )
+
+        fib_levels = calculate_fib_levels(opening["low"], opening["high"])
+        fib_signals = detect_fib_reversal_sequences(visible, fib_levels)
+        for fib_signal in fib_signals:
+            if fib_signal["candle_time"] == stamp:
+                entry = float(fib_signal["candle_close"])
+                stop = float(fib_signal["invalidation_price"])
+                _send_replay_signal(
+                    state, symbol, "Strategy 2 · Fibonacci Reversal", stamp, entry, stop,
+                    f"Fib {float(fib_signal['fib_ratio']):.3f} sweep/reclaim + A/B/C/D confirmation · 09:15 gain {gain:.2f}%",
+                )
+
+state = st.session_state.get("market_replay_state")
+if state and state.get("date") == selected_day.isoformat():
+    @st.fragment(run_every="1s")
+    def replay_panel():
+        current = st.session_state.get("market_replay_state")
+        if not current or current.get("date") != selected_day.isoformat():
+            return
+        if current["status"] == "running":
+            now_tick = clock.monotonic()
+            elapsed = now_tick - current["last_tick"]
+            steps = int(elapsed // max(current["seconds_per_candle"], 1))
+            if steps > 0:
+                first = current["index"] + 1
+                last = min(current["index"] + steps, len(current["timestamps"]) - 1)
+                for idx in range(first, last + 1):
+                    _process_replay_step(current, idx)
+                current["index"] = last
+                current["last_tick"] += steps * current["seconds_per_candle"]
+                if current["index"] >= len(current["timestamps"]) - 1:
+                    current["status"] = "completed"
+                st.session_state["market_replay_state"] = current
+
+        idx = current["index"]
+        if idx < 0:
+            simulated_clock = "09:15"
+            st.info("Market opened at 09:15 IST. First completed 15-minute candle will appear after the first replay interval.")
+        else:
+            latest_stamp = current["timestamps"][idx].astimezone(IST)
+            simulated_clock = (latest_stamp + timedelta(minutes=15)).strftime("%H:%M")
+            st.success(f"SIMULATED MARKET TIME · {simulated_clock} IST")
+        total = len(current["timestamps"])
+        progress_value = max(idx + 1, 0) / max(total, 1)
+        st.progress(progress_value, text=f"Historical candles revealed: {max(idx + 1, 0)}/{total}")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Replay date", current["date"])
+        m2.metric("Simulated time", simulated_clock)
+        m3.metric("Stocks loaded", f"{len(current['symbols']):,}")
+        m4.metric("Telegram BUY alerts", f"{len(current['alerts']):,}")
+
+        controls = st.columns(3)
+        if current["status"] == "running":
+            if controls[0].button("⏸ Pause", key="market_replay_pause"):
+                current["status"] = "paused"
+                st.session_state["market_replay_state"] = current
+                st.rerun()
+        elif current["status"] == "paused":
+            if controls[0].button("▶ Resume", key="market_replay_resume"):
+                current["status"] = "running"
+                current["last_tick"] = clock.monotonic()
+                st.session_state["market_replay_state"] = current
+                st.rerun()
+        else:
+            controls[0].button("✓ Session completed", disabled=True, key="market_replay_done")
+        if controls[1].button("↺ Reset session", key="market_replay_reset"):
+            st.session_state.pop("market_replay_state", None)
+            st.rerun()
+        controls[2].caption(f"{current['seconds_per_candle']} sec / candle")
+
+        visible_rows = []
+        if idx >= 0:
+            current_stamp = current["timestamps"][idx]
+            for symbol, rows in current["candles_by_symbol"].items():
+                row = next((item for item in reversed(rows) if item["timestamp"] <= current_stamp), None)
+                if row:
+                    visible_rows.append({
+                        "Symbol": symbol,
+                        "Company": company_by_symbol.get(symbol, symbol),
+                        "Candle time": row["timestamp"].astimezone(IST).strftime("%H:%M"),
+                        "Open": float(row["open"]),
+                        "High": float(row["high"]),
+                        "Low": float(row["low"]),
+                        "Close": float(row["close"]),
+                        "Volume": int(row.get("volume", 0)),
+                    })
+        st.markdown("#### Market watch · latest revealed candle per stock")
+        if visible_rows:
+            market_frame = pd.DataFrame(visible_rows).sort_values("Symbol")
+            st.dataframe(market_frame, use_container_width=True, hide_index=True, height=360)
+            chart_symbols = sorted(current["candles_by_symbol"])
+            selected_chart_symbol = st.selectbox("Chart symbol", chart_symbols, key="market_replay_chart_symbol")
+            chart_rows = [row for row in current["candles_by_symbol"][selected_chart_symbol] if idx >= 0 and row["timestamp"] <= current["timestamps"][idx]]
+            if chart_rows:
+                chart_frame = pd.DataFrame(chart_rows)
+                figure = go.Figure(data=[go.Candlestick(
+                    x=chart_frame["timestamp"],
+                    open=chart_frame["open"],
+                    high=chart_frame["high"],
+                    low=chart_frame["low"],
+                    close=chart_frame["close"],
+                    name=selected_chart_symbol,
+                )])
+                figure.update_layout(
+                    title=f"{selected_chart_symbol} · revealed 15-minute candles",
+                    xaxis_title="Simulated session",
+                    yaxis_title="Price (₹)",
+                    height=440,
+                    xaxis_rangeslider_visible=False,
+                )
+                st.plotly_chart(figure, use_container_width=True)
+        else:
+            st.info("Waiting for the first 15-minute candle to close.")
+
+        st.markdown("#### Telegram BUY alerts")
+        if current["alerts"]:
+            alert_frame = pd.DataFrame([{
+                "Symbol": item["symbol"],
+                "Strategy": item["strategy"],
+                "Signal time": item["signal_time"],
+                "Entry": item["entry"],
+                "Stop": item["stop"],
+                "2R target reference": item["target"],
+                "Telegram": item["telegram_status"],
+            } for item in current["alerts"]])
+            st.dataframe(alert_frame, use_container_width=True, hide_index=True)
+            for alert_index, alert in enumerate(current["alerts"]):
+                with st.expander(f"{alert['symbol']} · {alert['strategy']} · {alert['signal_time']} · {alert['telegram_status']}"):
+                    st.write(alert["details"])
+                    st.write(f"Entry ₹{alert['entry']:.2f} · Stop ₹{alert['stop']:.2f} · 2R target reference ₹{alert['target']:.2f}")
+                    if alert.get("telegram_error"):
+                        st.error(alert["telegram_error"])
+        else:
+            st.info("No BUY signals have appeared yet. The strategies are checked only against candles already revealed.")
+
+        if current["errors"]:
+            with st.expander(f"Telegram / replay errors ({len(current['errors'])})"):
+                for error in current["errors"][-30:]:
+                    st.write("• " + error)
+
+        st.caption("Replay signals are historical research alerts, not live recommendations. Telegram messages are labelled TEST / HISTORICAL REPLAY. No broker orders or virtual trades are created.")
+
+    replay_panel()
+else:
+    st.info("Prepare the selected date's Yahoo Finance 15-minute data, keep TEST MODE enabled, then press START MARKET.")
+
+st.warning(
+    "Data availability: Yahoo Finance intraday candles are generally limited to approximately 60 days and may omit individual symbols. "
+    "The replay advances one completed 15-minute candle per selected wall-clock interval. The 09:15–09:30 open-to-close gain must be 3%–9% "
+    "before any of the three strategies can alert. Future candles are not passed to the strategy detectors."
+)
