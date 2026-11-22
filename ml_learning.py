@@ -162,43 +162,46 @@ def add_outcome(state, strategy, payload, outcome_r, candles=None, symbol="", pr
 
 
 def train(state, epochs=180, learning_rate=.008):
-    examples = state.get("examples", [])
+    examples = sorted(list(state.get("examples", [])), key=lambda item: item.get("recorded_at", ""))
     if len(examples) < 50 or len({int(x["label"]) for x in examples}) < 2:
-        raise ValueError("Training requires at least 50 resolved examples and both positive and non-positive outcomes.")
+        raise ValueError("Training requires at least 50 resolved examples and both outcome classes.")
     x = np.asarray([e["features"] for e in examples], dtype=np.float64)
     y = np.asarray([int(e["label"]) for e in examples], dtype=np.int64)
-    if x.shape[1] != INPUT_SIZE + 20:
-        raise ValueError("Training feature shape mismatch. Rebuild examples with the current feature version.")
-    feature_mean = x.mean(axis=0)
-    feature_scale = x.std(axis=0)
+    if x.ndim != 2 or x.shape[1] != INPUT_SIZE + 21 or not np.isfinite(x).all():
+        raise ValueError("Training feature shape mismatch or non-finite features.")
+    split = min(max(int(len(examples) * .8), 1), len(examples) - 1)
+    x_train, x_test = x[:split], x[split:]
+    y_train, y_test = y[:split], y[split:]
+    if len(np.unique(y_train)) < 2 or len(np.unique(y_test)) < 2:
+        raise ValueError("Chronological 80/20 split needs both outcome classes in both sets. Collect more dates and balanced outcomes.")
+    feature_mean = x_train.mean(axis=0)
+    feature_scale = x_train.std(axis=0)
     feature_scale[feature_scale < 1e-6] = 1.0
-    x = (x - feature_mean) / feature_scale
-    state["scaler"] = {"mean": feature_mean.tolist(), "scale": feature_scale.tolist()}
+    x_train = (x_train - feature_mean) / feature_scale
+    x_test = (x_test - feature_mean) / feature_scale
     rng = np.random.default_rng(42)
-    n, d = x.shape
-    w = {"w1": rng.normal(0, .08, (d, HIDDEN_1)), "b1": np.zeros(HIDDEN_1),
-         "w2": rng.normal(0, .08, (HIDDEN_1, HIDDEN_2)), "b2": np.zeros(HIDDEN_2),
-         "w3": rng.normal(0, .08, (HIDDEN_2, 2)), "b3": np.zeros(2)}
-    y_one = np.eye(2)[y]
+    n, d = x_train.shape
+    w = {"w1": rng.normal(0, .08, (d, HIDDEN_1)), "b1": np.zeros(HIDDEN_1), "w2": rng.normal(0, .08, (HIDDEN_1, HIDDEN_2)), "b2": np.zeros(HIDDEN_2), "w3": rng.normal(0, .08, (HIDDEN_2, 2)), "b3": np.zeros(2)}
+    y_one = np.eye(2)[y_train]
     for _ in range(int(epochs)):
-        z1, z2, probs = _forward(x, w)
+        z1, z2, probs = _forward(x_train, w)
         dz3 = (probs-y_one)/n
         dw3, db3 = z2.T @ dz3, dz3.sum(axis=0)
         dz2 = (dz3 @ w["w3"].T) * (1-z2*z2)
         dw2, db2 = z1.T @ dz2, dz2.sum(axis=0)
         dz1 = (dz2 @ w["w2"].T) * (1-z1*z1)
-        dw1, db1 = x.T @ dz1, dz1.sum(axis=0)
+        dw1, db1 = x_train.T @ dz1, dz1.sum(axis=0)
         for key, grad in (("w1",dw1),("b1",db1),("w2",dw2),("b2",db2),("w3",dw3),("b3",db3)):
             w[key] -= learning_rate * grad
-    _, _, probs = _forward(x, w)
-    pred = probs.argmax(axis=1)
+    _, _, train_probs = _forward(x_train, w)
+    _, _, test_probs = _forward(x_test, w)
+    train_pred, test_pred = train_probs.argmax(axis=1), test_probs.argmax(axis=1)
+    recalls = [float((test_pred[y_test == label] == label).mean()) for label in (0, 1)]
+    state["scaler"] = {"mean": feature_mean.tolist(), "scale": feature_scale.tolist()}
     state["weights"] = {k: np.asarray(v).tolist() for k, v in w.items()}
     state["trained"] = True
     state["model_version"] = int(state.get("model_version", 0)) + 1
-    state["metrics"] = {"samples": int(n), "accuracy_in_sample": round(float((pred == y).mean()), 4),
-                        "positive_samples": int(y.sum()), "non_positive_samples": int(n-y.sum()),
-                        "epochs": int(epochs), "trained_at": datetime.now(timezone.utc).isoformat(),
-                        "warning": "In-sample metric only; use date-separated walk-forward testing before relying on predictions."}
+    state["metrics"] = {"samples_total": len(examples), "training_samples": len(y_train), "validation_samples": len(y_test), "training_accuracy": round(float((train_pred == y_train).mean()), 4), "validation_accuracy": round(float((test_pred == y_test).mean()), 4), "validation_balanced_accuracy": round(float(np.mean(recalls)), 4), "split": "chronological 80/20", "epochs": int(epochs), "trained_at": datetime.now(timezone.utc).isoformat(), "warning": "Single holdout only; run multi-date walk-forward tests with fees and slippage before relying on predictions."}
     return state
 
 
@@ -214,7 +217,7 @@ def restore_bytes(raw):
     if not isinstance(examples, list) or len(examples) > 200000:
         raise ValueError("Invalid backup training examples.")
     for example in examples:
-        if len(example.get("features", [])) != INPUT_SIZE + 20 or example.get("label") not in (0, 1):
+        if len(example.get("features", [])) != INPUT_SIZE + 21 or example.get("label") not in (0, 1):
             raise ValueError("Backup contains an invalid training example.")
     return state
 
