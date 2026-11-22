@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ml_learning import add_outcome, backup_bytes, load_state, reset_persistent_state, restore_bytes, save_state, train
+from ml_learning import add_outcome, backup_bytes, load_state, restore_bytes, save_state, train
 
 st.set_page_config(page_title="Local ML/DL Model Lab", page_icon="🧠", layout="wide")
 st.title("🧠 Local ML / Deep Learning Model Lab")
@@ -30,7 +30,9 @@ if storage_error:
     st.caption("Only use this if you do not have a valid backup: it replaces the unreadable Gist model file with a fresh empty state. Previous training examples and weights in that file will no longer be available from the current Gist revision.")
     if st.button("Replace unreadable Gist file with a fresh empty model", type="secondary"):
         try:
-            reset_persistent_state()
+            save_state({"schema_version": 1, "feature_version": 1, "model_version": 0,
+                        "trained": False, "weights": None, "examples": [], "predictions": [],
+                        "feedback": [], "metrics": {}, "updated_at": None})
             st.success("Persistent model storage initialized. Reloading Model Lab.")
             st.rerun()
         except Exception as exc:
