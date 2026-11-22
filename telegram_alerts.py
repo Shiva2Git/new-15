@@ -236,3 +236,26 @@ def send_backtest_report(trade_date, results, scanned, missing, errors=None):
         )
         sent += 1
     return {"messages_sent": sent, "matches": len(results)}
+
+
+
+def send_bullish_reversal_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    payload = alert.get("payload", {})
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(payload.get("company", symbol)))
+    message = (
+        "🟢 <b>STRATEGY 3 · BULLISH REVERSAL BUY</b>\\n\\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
+        f"📈 <b>First 15m gain:</b> <code>{float(payload['first_candle_gain_pct']):.2f}%</code>\\n"
+        f"🧱 <b>Reference first-candle high:</b> <code>₹{float(payload['reference_high']):.2f}</code>\\n"
+        f"🚀 <b>Bullish confirmation:</b> candle #{int(payload['confirmation_candle_number'])} closed at <code>₹{float(payload['confirmation_candle_close']):.2f}</code> above reference high\\n"
+        f"💰 <b>BUY reference:</b> <code>₹{float(payload['entry_level']):.2f}</code>\\n"
+        f"🛑 <b>Invalidation reference:</b> <code>₹{float(payload['invalidation_level']):.2f}</code>\\n"
+        f"🎯 <b>Illustrative 2R target:</b> <code>₹{float(payload['target_2r_reference']):.2f}</code>\\n"
+        f"🕒 <b>Confirmation candle:</b> <code>{html.escape(str(payload['confirmation_candle_time']))}</code>\\n"
+        f"⏳ <b>Wait after third candle:</b> <code>{int(payload['bars_waited_after_third'])}</code> additional candles\\n\\n"
+        "⚠️ <b>Research alert only:</b> no order is placed. Confirm price, liquidity and risk manually."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
