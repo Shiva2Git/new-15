@@ -7,6 +7,7 @@ from angelone_provider import get_15m_candles, get_nse_eq_token_map
 from database import claim_fib_alert, finish_fib_alert, get_watchlist
 from fib_chart import create_fib_chart
 from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences, normalize_candle_rows
+from opening_range_strategy import is_opening_gain_eligible
 from telegram_alerts import send_fib_alert_photo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -45,10 +46,19 @@ def monitor_fibonacci_watchlist(trade_date=None):
             completed = [
                 candle for candle in candles
                 if candle["timestamp"].date() == trade_date
-                and candle["timestamp"].time() >= time(9, 15)
+                and time(9, 15) <= candle["timestamp"].time().replace(tzinfo=None) < time(15, 30)
                 and candle["timestamp"] + timedelta(minutes=15) <= now
             ]
             stats["checked"] += 1
+            first_opening = next(
+                (
+                    candle for candle in completed
+                    if candle["timestamp"].time().replace(tzinfo=None) == time(9, 15)
+                ),
+                None,
+            )
+            if not is_opening_gain_eligible(first_opening):
+                continue
             if len(completed) < 5:
                 continue
 
