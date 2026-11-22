@@ -8,6 +8,7 @@ from apscheduler.triggers.cron import CronTrigger
 from database import get_app_setting, init_db, save_scan
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
+from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
 from scanner import scan_nifty500
 from agent_coordinator import run_three_agents, collect_watchlist_news
 from telegram_alerts import send_agent_news_digest
@@ -70,6 +71,18 @@ def scheduled_opening_range_monitor():
         logger.exception("Opening-range monitor failed")
 
 
+
+def scheduled_bullish_reversal_monitor():
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(10, 0) <= now.time() <= time(15, 31)):
+        return
+    try:
+        result = monitor_bullish_reversal_watchlist(now.date())
+        logger.info("Strategy 3 bullish-reversal monitor completed: %s", result)
+    except Exception:
+        logger.exception("Scheduled Strategy 3 bullish-reversal monitor failed")
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler and _scheduler.running:
@@ -116,6 +129,17 @@ def start_scheduler():
         scheduled_opening_range_monitor, "interval", seconds=60,
         id="opening_range_buy_monitor_60s", replace_existing=True,
         max_instances=1, coalesce=True, misfire_grace_time=30,
+    )
+
+    _scheduler.add_job(
+        scheduled_bullish_reversal_monitor,
+        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="0,15,30,45", timezone=IST),
+        id="bullish_reversal_strategy_3_15m", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_bullish_reversal_monitor,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute=0, timezone=IST),
+        id="bullish_reversal_strategy_3_close", **common_options
     )
     _scheduler.add_job(
         run_three_agents, "interval", seconds=60,
