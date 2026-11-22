@@ -111,7 +111,7 @@ class BullishReversalStrategyTests(unittest.TestCase):
         signal = detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility)
         self.assertIsNotNone(signal)
         self.assertIsNone(signal["relative_breakout_volume"])
-        self.assertEqual(signal["quality_max_score"], 3)
+        self.assertEqual(signal["quality_max_score"], 6)
 
     def test_invalid_target_multiple_rejected(self):
         with self.assertRaises(ValueError):
