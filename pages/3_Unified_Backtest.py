@@ -52,12 +52,13 @@ with st.expander("Strategy rules", expanded=False):
         - Candle C closes above candle A high.
         - Candle D closes bullish above candle C close.
 
-        **Strategy 3 — Bullish reversal only**
+        **Strategy 3 — Price-action bullish reversal**
         - Apply the same mandatory 3.0%–9.0% 09:15–09:30 fifteen-minute gain filter.
-        - Use the 09:15 candle high as the reference level.
-        - Starting with the third completed 15-minute candle, wait for a bullish candle to close above that high.
-        - If the third candle does not confirm, keep watching later candles through the session.
-        - No Fibonacci sweep is required. Only the first qualifying close is counted.
+        - Require three consecutive candles with lower highs and lower lows, followed by a bullish lower-wick rejection at the local support area.
+        - Require a completed bullish market-structure shift closing above the preceding three-candle local swing high.
+        - Require a later bullish retest candle to trade back into the broken-level tolerance band and close above the level. A failed retest or break below the rejection low invalidates the setup.
+        - Entry is the retest close; stop/invalidation is the rejection low. No Fibonacci sweep is required.
+        - Displacement and relative retest volume are informational score factors, not extra mandatory filters.
         """
     )
 
@@ -301,7 +302,7 @@ if status == "backtesting":
                     "date": selected_day.isoformat(),
                     "symbol": symbol,
                     "company": company_by_symbol.get(symbol, symbol),
-                    "strategy": "Strategy 3 · Bullish Reversal",
+                    "strategy": "Strategy 3 · Price Action Reversal",
                     "eligibility_15m_gain_pct": first_candle_gain,
                     "signal_time": reversal_result["confirmation_candle_time"].strftime("%H:%M"),
                     "fib_level": "No Fib sweep required",
@@ -313,6 +314,13 @@ if status == "backtesting":
                     "outcome": reversal_result["outcome"],
                     "return_pct": float(reversal_result["return_pct"]),
                     "realized_r": float(reversal_result["realized_r"]),
+                    "support_level": float(reversal_result["support_level"]),
+                    "rejection_low": float(reversal_result["rejection_low"]),
+                    "structure_shift_time": reversal_result["structure_shift_time"].strftime("%H:%M"),
+                    "breakout_level": float(reversal_result["breakout_level"]),
+                    "retest_time": reversal_result["retest_candle_time"].strftime("%H:%M"),
+                    "quality_score": str(reversal_result["quality_score"]) + "/" + str(reversal_result["quality_max_score"]),
+                    "quality_label": reversal_result["quality_label"],
                 })
 
             if opening:
