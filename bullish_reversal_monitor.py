@@ -89,6 +89,8 @@ def monitor_bullish_reversal_watchlist(trade_date=None):
             if not claim_agent_alert(alert):
                 continue
             try:
+                from ml_learning import enrich_signal_with_models
+                alert = enrich_signal_with_models(alert, "strategy_3", completed)
                 send_bullish_reversal_alert(alert)
                 finish_agent_alert(alert_key, "sent", "")
                 stats["alerts_sent"] += 1
