@@ -22,7 +22,6 @@ from opening_range_strategy import (
 )
 from yfinance_backtest_data import (
     download_yfinance_15m_batch,
-    download_yfinance_5m_batch,
 )
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -99,7 +98,7 @@ def record_trade(trades, symbol, company, day, strategy, eligibility_gain, signa
         "symbol": symbol,
         "company": company,
         "strategy": strategy,
-        "eligibility_5m_gain_pct": round(float(eligibility_gain), 4),
+        "eligibility_15m_gain_pct": round(float(eligibility_gain), 4),
         "signal_time": as_ist(signal).strftime("%H:%M"),
         "fib_level": fib_level,
         "entry": float(entry),
@@ -134,10 +133,8 @@ def main():
     logging.info("Starting Yahoo Finance historical backtest for %s across %d EQ symbols", day, len(symbols))
 
     all_15m = {}
-    all_5m = {}
     errors = []
     failed_15m_batches = 0
-    failed_5m_batches = 0
 
     for start in range(0, len(symbols), batch_size):
         batch = symbols[start:start + batch_size]
@@ -148,12 +145,6 @@ def main():
             failed_15m_batches += 1
             errors.append({"stage": "download_15m", "symbols": ",".join(batch), "error": str(exc)[:300]})
             logging.warning("15m batch failed: %s", exc)
-        try:
-            all_5m.update(download_yfinance_5m_batch(batch, day, retries=2))
-        except Exception as exc:
-            failed_5m_batches += 1
-            errors.append({"stage": "download_5m", "symbols": ",".join(batch), "error": str(exc)[:300]})
-            logging.warning("5m batch failed: %s", exc)
         if start + batch_size < len(symbols):
             time.sleep(max(0.0, args.pause_seconds))
 
@@ -171,24 +162,19 @@ def main():
     eligible_count = 0
     rejected_count = 0
     missing_15m = 0
-    missing_5m = 0
     missing_eligibility = 0
     both_data = 0
 
     for index, symbol in enumerate(symbols, start=1):
         candles = all_15m.get(symbol, [])
-        five = all_5m.get(symbol, [])
         if not candles:
             missing_15m += 1
-        if not five:
-            missing_5m += 1
-        if not candles or not five:
+        if not candles:
             continue
         both_data += 1
 
         candles = [row for row in candles if as_ist(row["timestamp"]).date() == day]
-        five = [row for row in five if as_ist(row["timestamp"]).date() == day]
-        eligibility = next((row for row in five if as_ist(row["timestamp"]).time().replace(tzinfo=None).isoformat(timespec="minutes") == "09:25"), None)
+        eligibility = next((row for row in candles if as_ist(row["timestamp"]).time().replace(tzinfo=None).isoformat(timespec="minutes") == "09:15"), None)
         if eligibility is None:
             missing_eligibility += 1
             continue
@@ -201,7 +187,7 @@ def main():
         company = company_by_symbol.get(symbol, symbol)
 
         try:
-            result = backtest_opening_range_buy(candles, 2.0, five)
+            result = backtest_opening_range_buy(candles, 2.0)
             if result:
                 record_trade(
                     trades, symbol, company, day, "Strategy 1 · Opening Range", gain,
@@ -256,19 +242,16 @@ def main():
         "data_source": "Yahoo Finance",
         "universe_count": len(symbols),
         "downloaded_15m_symbols": len(all_15m),
-        "downloaded_5m_symbols": len(all_5m),
         "symbols_with_both_intervals": both_data,
         "eligible_3_to_9_pct": eligible_count,
         "rejected_outside_3_to_9_pct": rejected_count,
         "missing_15m_symbols": missing_15m,
-        "missing_5m_symbols": missing_5m,
         "missing_0925_5m_candle": missing_eligibility,
         "failed_15m_batches": failed_15m_batches,
-        "failed_5m_batches": failed_5m_batches,
         "trade_count": len(trades),
         "strategies": [metric_rows(trades, name) for name in strategy_names],
         "notes": [
-            "Eligibility is exclusively the 09:25–09:30 five-minute candle open-to-close gain, inclusive 3.0% to 9.0%.",
+            "Eligibility is exclusively the 09:15–09:30 fifteen-minute candle open-to-close gain, inclusive 3.0% to 9.0%.",
             "Strategy 1 and Strategy 3 use their production backtest functions with 2R targets.",
             "Strategy 2 uses its production A/B/C/D Fibonacci sequence and existing 1.0% target setting.",
             "If stop and target are touched in the same candle, the strategy backtest assumes stop first.",
@@ -285,9 +268,9 @@ def main():
     print(json.dumps(summary, indent=2))
 
     if both_data == 0:
-        raise SystemExit("No symbols returned both 15-minute and 5-minute data; refusing to report an empty backtest as valid")
+        raise SystemExit("No symbols returned 15-minute data; refusing to report an empty backtest as valid")
     if missing_eligibility / max(both_data, 1) > 0.25:
-        raise SystemExit("More than 25% of symbols with both intervals lack the exact 09:25 eligibility candle; coverage is insufficient")
+        raise SystemExit("More than 25% of symbols with 15-minute data lack the 09:15 opening candle; coverage is insufficient")
 
 
 if __name__ == "__main__":
