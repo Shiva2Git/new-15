@@ -56,6 +56,9 @@ jobs:
       - name: Validate Python files
         run: python -m compileall -q .
 
+      - name: Prepare output directory
+        run: mkdir -p backtest_artifacts
+
       - name: Run all four strategies on Yahoo Finance 15-minute data
         env:
           TRADE_DATE: ${{ github.event.inputs.trade_date || 'auto' }}
