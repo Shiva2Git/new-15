@@ -162,7 +162,7 @@ def main():
     eligible_count = 0
     rejected_count = 0
     missing_15m = 0
-    missing_eligibility = 0
+    missing_opening_candle = 0
     both_data = 0
 
     for index, symbol in enumerate(symbols, start=1):
@@ -176,7 +176,7 @@ def main():
         candles = [row for row in candles if as_ist(row["timestamp"]).date() == day]
         eligibility = next((row for row in candles if as_ist(row["timestamp"]).time().replace(tzinfo=None).isoformat(timespec="minutes") == "09:15"), None)
         if eligibility is None:
-            missing_eligibility += 1
+            missing_opening_candle += 1
             continue
         if not is_opening_gain_eligible(eligibility):
             rejected_count += 1
@@ -246,7 +246,7 @@ def main():
         "eligible_3_to_9_pct": eligible_count,
         "rejected_outside_3_to_9_pct": rejected_count,
         "missing_15m_symbols": missing_15m,
-        "missing_0925_5m_candle": missing_eligibility,
+        "missing_0915_15m_opening_candle": missing_opening_candle,
         "failed_15m_batches": failed_15m_batches,
         "trade_count": len(trades),
         "strategies": [metric_rows(trades, name) for name in strategy_names],
