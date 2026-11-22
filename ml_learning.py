@@ -64,7 +64,7 @@ def load_state():
     if not isinstance(content, str) or not content.strip():
         return _empty_state()
     try:
-        state = json.loads(content)
+        state = json.loads(content.lstrip("\\ufeff"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"The Gist file {GIST_FILENAME} is not valid JSON (line {exc.lineno}, column {exc.colno}). Replace it with a valid Model Lab JSON backup.") from exc
     if not isinstance(state, dict):
@@ -72,6 +72,11 @@ def load_state():
     if state.get("schema_version") != 1 or state.get("feature_version") != FEATURE_VERSION:
         raise ValueError("The saved model backup uses an unsupported schema or feature version.")
     return state
+
+
+def reset_persistent_state():
+    """Explicitly replace the configured Gist model file with a fresh empty state."""
+    return save_state(_empty_state())
 
 
 def save_state(state):
