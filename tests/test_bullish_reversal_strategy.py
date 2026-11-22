@@ -91,6 +91,24 @@ class BullishReversalStrategyTests(unittest.TestCase):
         self.assertEqual(result["target_price"], 118.5)
         self.assertEqual(result["outcome"], "End of session")
 
+    def test_quality_score_is_informational_and_does_not_block_core_breakout(self):
+        rows = self.rows[:2] + [candle(2, 103, 106, 102, 105.5)]
+        signal = detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility)
+        self.assertIsNotNone(signal)
+        self.assertIn(signal["quality_label"], {"STRONG", "DEVELOPING", "EARLY"})
+        self.assertGreaterEqual(signal["quality_score"], 0)
+        self.assertLessEqual(signal["quality_score"], signal["quality_max_score"])
+        self.assertIn("higher_low", signal["quality_factors"])
+        self.assertIn("volume_expansion", signal["quality_factors"])
+
+    def test_missing_volume_does_not_reject_valid_breakout(self):
+        rows = [dict(row, volume=None) for row in self.rows[:2]]
+        rows.append(dict(candle(2, 103, 106, 102, 105.5), volume=None))
+        signal = detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility)
+        self.assertIsNotNone(signal)
+        self.assertIsNone(signal["relative_breakout_volume"])
+        self.assertEqual(signal["quality_max_score"], 3)
+
     def test_invalid_target_multiple_rejected(self):
         with self.assertRaises(ValueError):
             backtest_bullish_reversal_breakout(self.rows, 0)
