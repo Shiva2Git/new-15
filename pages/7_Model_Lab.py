@@ -56,7 +56,7 @@ if storage_error:
     st.caption("Only use this if you do not have a valid backup: it replaces the unreadable Gist model file with a fresh empty state. Previous training examples and weights in that file will no longer be available from the current Gist revision.")
     if st.button("Replace unreadable Gist file with a fresh empty model", type="secondary"):
         try:
-            save_state({"schema_version": 1, "feature_version": 1, "model_version": 0,
+            persist_model_state({"schema_version": 1, "feature_version": 1, "model_version": 0,
                         "trained": False, "weights": None, "examples": [], "predictions": [],
                         "feedback": [], "metrics": {}, "updated_at": None})
             st.success("Persistent model storage initialized. Reloading Model Lab.")
@@ -97,7 +97,7 @@ elif state is not None:
     if backtest_csv and st.button("Import backtest outcomes"):
         try:
             state, imported_count = import_backtest_csv(state, backtest_csv.getvalue())
-            state = save_state(state)
+            state = persist_model_state(state)
             st.success(f"Imported {imported_count} new historical outcomes. Existing examples were preserved.")
             st.rerun()
         except Exception as exc:
@@ -156,7 +156,7 @@ elif state is not None:
                 "trades_found": 0,
                 "errors": [],
             }
-            state = save_state(state)
+            state = persist_model_state(state)
             st.rerun()
         except Exception as exc:
             st.error(f"Could not start historical download: {exc}")
@@ -173,7 +173,7 @@ elif state is not None:
         if not batch:
             job["status"] = "training"
             state["six_month_training_job"] = job
-            state = save_state(state)
+            state = persist_model_state(state)
             st.rerun()
         else:
             errors = list(job.get("errors", []))
@@ -219,7 +219,12 @@ elif state is not None:
             if job["next_symbol_index"] >= len(symbols):
                 job["status"] = "training"
             state["six_month_training_job"] = job
-            state = save_state(state)
+            try:
+                state = persist_model_state(state)
+            except Exception as exc:
+                st.error(f"GitHub backup failed; progress is retained in this browser session: {exc}")
+                st.warning("Fix MODEL_GIST_TOKEN write access in Streamlit Secrets, then rerun this page. Do not clear the browser session.")
+                st.stop()
             st.rerun()
 
     job = state.get("six_month_training_job") or {}
@@ -240,7 +245,7 @@ elif state is not None:
             job["trained_model_version"] = state.get("model_version", 0)
             job["training_examples"] = eligible_now
             state["six_month_training_job"] = job
-            state = save_state(state)
+            state = persist_model_state(state)
             st.success(
                 f"Six-month scan completed. {job.get('downloaded_symbols', 0):,} symbols returned candles, "
                 f"{job.get('candles_downloaded', 0):,} candles downloaded, "
@@ -253,7 +258,7 @@ elif state is not None:
             job["status"] = "training_error"
             job["training_error"] = str(exc)
             state["six_month_training_job"] = job
-            state = save_state(state)
+            state = persist_model_state(state)
             st.error(f"Automatic training could not complete: {exc}")
 
     if job.get("status") == "completed":
