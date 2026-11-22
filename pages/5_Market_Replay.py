@@ -13,6 +13,7 @@ from opening_range_strategy import detect_opening_range_buy, is_opening_gain_eli
 from bullish_reversal_strategy import detect_bullish_reversal_breakout
 from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
 from telegram_alerts import send_market_replay_buy_alert
+from stock_chart import build_stock_chart
 
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
@@ -400,22 +401,30 @@ if state and state.get("date") == selected_day.isoformat():
             chart_rows = [row for row in current["candles_by_symbol"][selected_chart_symbol] if idx >= 0 and row["timestamp"] <= current["timestamps"][idx]]
             if chart_rows:
                 chart_frame = pd.DataFrame(chart_rows)
-                figure = go.Figure(data=[go.Candlestick(
-                    x=chart_frame["timestamp"],
-                    open=chart_frame["open"],
-                    high=chart_frame["high"],
-                    low=chart_frame["low"],
-                    close=chart_frame["close"],
-                    name=selected_chart_symbol,
-                )])
-                figure.update_layout(
-                    title=f"{selected_chart_symbol} · revealed 15-minute candles",
-                    xaxis_title="Simulated session",
-                    yaxis_title="Price (₹)",
-                    height=440,
-                    xaxis_rangeslider_visible=False,
+                opening_candle = next(
+                    row for row in current["candles_by_symbol"][selected_chart_symbol]
+                    if row["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)
                 )
-                st.plotly_chart(figure, use_container_width=True)
+                chart_figure = build_stock_chart(
+                    chart_frame,
+                    selected_chart_symbol,
+                    selected_day,
+                    float(opening_candle["low"]),
+                    float(opening_candle["high"]),
+                )
+                st.plotly_chart(
+                    chart_figure,
+                    use_container_width=True,
+                    config={
+                        "scrollZoom": True,
+                        "displaylogo": False,
+                        "displayModeBar": True,
+                        "responsive": True,
+                        "doubleClick": "reset",
+                        "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+                        "modeBarButtonsToAdd": ["drawline", "drawrect", "eraseshape"],
+                    },
+                )
         elif not eligible_symbols:
             st.info("No stocks have passed the mandatory 3%–9% opening-candle filter yet.")
         else:
