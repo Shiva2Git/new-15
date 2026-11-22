@@ -237,7 +237,7 @@ if status == "backtesting":
     errors = list(pipeline.get("errors", []))
     eligible_count = 0
     opening_filter_rejected = 0
-    missing_eligibility_count = 0
+    missing_opening_candle_count = 0
     progress = st.progress(0, text="Applying the 09:15–09:30 fifteen-minute 3%–9% filter, then running all three strategies...")
 
     for index, symbol in enumerate(symbols, start=1):
@@ -258,7 +258,7 @@ if status == "backtesting":
                 None,
             )
             if eligibility_candle is None:
-                missing_eligibility_count += 1
+                missing_opening_candle_count += 1
                 progress.progress(index / max(len(symbols), 1), text=f"{symbol}: missing 09:15 15-minute opening candle")
                 continue
             if not is_opening_gain_eligible(eligibility_candle):
@@ -326,7 +326,7 @@ if status == "backtesting":
                         "symbol": symbol,
                         "company": company_by_symbol.get(symbol, symbol),
                         "strategy": "Strategy 2 · Fibonacci Reversal",
-                        "eligibility_5m_gain_pct": first_candle_gain,
+                        "eligibility_15m_gain_pct": first_candle_gain,
                         "signal_time": fib_result["candle_time"].strftime("%H:%M"),
                         "fib_level": f"{fib_result['fib_ratio']:.3f} · ₹{fib_result['fib_price']:.2f}",
                         "entry": float(fib_result["entry_price"]),
