@@ -1,6 +1,23 @@
 import streamlit as st
 
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from database import get_app_setting, set_app_setting
+from ml_historical_training import (
+    backtest_symbol,
+    download_symbol_history,
+    get_token_map,
+    load_eq_universe,
+    six_month_start,
+    trades_to_csv,
+)
 from ml_learning import add_outcome, backup_bytes, import_backtest_csv, load_state, restore_bytes, save_state, train
+
+IST = ZoneInfo("Asia/Kolkata")
+TRAIN_BATCH_SIZE = 5
 
 st.set_page_config(page_title="Local ML/DL Model Lab", page_icon="🧠", layout="wide")
 st.title("🧠 Local ML / Deep Learning Model Lab")
@@ -77,16 +94,171 @@ elif state is not None:
         except Exception as exc:
             st.error(f"Could not import backtest outcomes: {exc}")
 
-    st.subheader("Train local neural network")
-    st.caption("Training requires 50+ examples with both classes. The latest 20% by recorded date is held out for validation.")
-    if st.button("Train / retrain model", disabled=eligible_examples < 50):
+    st.subheader("Six-month historical download & automatic training")
+    st.caption(
+        "Uses Angel One SmartAPI 15-minute historical candles for the full EQ universe, "
+        "runs your existing three strategies with the unchanged 09:15–09:30 3%–9% eligibility rule, "
+        "imports completed outcomes, then trains automatically. This is market-data access only; "
+        "no order placement or trading account execution is used."
+    )
+    try:
+        training_symbols, training_companies = load_eq_universe()
+        training_end = datetime.now(IST).date() - timedelta(days=1)
+        training_start = six_month_start(training_end)
+        st.caption(
+            f"Historical window: {training_start.isoformat()} to {training_end.isoformat()} · "
+            f"{len(training_symbols):,} EQ symbols · Angel One SmartAPI"
+        )
+    except Exception as exc:
+        training_symbols, training_companies = [], {}
+        st.error(f"Could not prepare the EQ universe: {exc}")
+
+    job = state.get("six_month_training_job") or {}
+    job_status = job.get("status", "idle")
+    if job_status in ("downloading", "training"):
+        st.info(
+            f"Six-month job: {job.get('next_symbol_index', 0):,}/"
+            f"{job.get('total_symbols', 0):,} symbols processed · "
+            f"{job.get('downloaded_symbols', 0):,} with candles · "
+            f"{job.get('imported_examples', 0):,} new outcomes imported"
+        )
+    if st.button(
+        "⬇️ Download 6 Months & Train Automatically",
+        type="primary",
+        disabled=not training_symbols or job_status in ("downloading", "training"),
+        use_container_width=True,
+    ):
         try:
-            state = train(state)
+            token_map = get_token_map(training_symbols)
+            missing_tokens = sorted(set(training_symbols) - set(token_map))
+            state["six_month_training_job"] = {
+                "status": "downloading",
+                "start_date": training_start.isoformat(),
+                "end_date": training_end.isoformat(),
+                "symbols": training_symbols,
+                "companies": training_companies,
+                "token_map": token_map,
+                "missing_tokens": missing_tokens,
+                "next_symbol_index": 0,
+                "total_symbols": len(training_symbols),
+                "downloaded_symbols": 0,
+                "candles_downloaded": 0,
+                "imported_examples": 0,
+                "trades_found": 0,
+                "errors": [],
+            }
             state = save_state(state)
-            st.success("Model training completed and new version persisted.")
             st.rerun()
         except Exception as exc:
-            st.error(f"Training failed: {exc}")
+            st.error(f"Could not start historical download: {exc}")
+
+    job = state.get("six_month_training_job") or {}
+    if job.get("status") == "downloading":
+        symbols = job.get("symbols", [])
+        index = int(job.get("next_symbol_index", 0))
+        batch = symbols[index:index + TRAIN_BATCH_SIZE]
+        progress = st.progress(
+            index / max(len(symbols), 1),
+            text=f"Angel One historical download: {index:,}/{len(symbols):,} symbols",
+        )
+        if not batch:
+            job["status"] = "training"
+            state["six_month_training_job"] = job
+            state = save_state(state)
+            st.rerun()
+        else:
+            errors = list(job.get("errors", []))
+            downloaded_symbols = int(job.get("downloaded_symbols", 0))
+            candles_downloaded = int(job.get("candles_downloaded", 0))
+            trades_found = int(job.get("trades_found", 0))
+            imported_examples = int(job.get("imported_examples", 0))
+            token_map = job.get("token_map", {})
+            companies = job.get("companies", {})
+            for offset, symbol in enumerate(batch, start=1):
+                token = token_map.get(symbol)
+                try:
+                    if not token:
+                        raise RuntimeError("No NSE EQ instrument token found in Angel One instrument master.")
+                    candles = download_symbol_history(
+                        symbol, token,
+                        datetime.fromisoformat(job["start_date"]).date(),
+                        datetime.fromisoformat(job["end_date"]).date(),
+                    )
+                    if candles:
+                        downloaded_symbols += 1
+                        candles_downloaded += len(candles)
+                        trades = backtest_symbol(symbol, companies.get(symbol, symbol), candles)
+                        trades_found += len(trades)
+                        csv_data = trades_to_csv(trades)
+                        if csv_data:
+                            state, added = import_backtest_csv(state, csv_data)
+                            imported_examples += added
+                except Exception as exc:
+                    errors.append(f"{symbol}: {str(exc)[:220]}")
+                progress.progress(
+                    (index + offset) / max(len(symbols), 1),
+                    text=f"Processed {symbol} · {index + offset:,}/{len(symbols):,}",
+                )
+            job.update({
+                "next_symbol_index": index + len(batch),
+                "downloaded_symbols": downloaded_symbols,
+                "candles_downloaded": candles_downloaded,
+                "trades_found": trades_found,
+                "imported_examples": imported_examples,
+                "errors": errors[-300:],
+            })
+            if job["next_symbol_index"] >= len(symbols):
+                job["status"] = "training"
+            state["six_month_training_job"] = job
+            state = save_state(state)
+            st.rerun()
+
+    job = state.get("six_month_training_job") or {}
+    if job.get("status") == "training":
+        st.info("Historical scan finished. Checking training sample size and chronological class balance...")
+        try:
+            eligible_now = sum(
+                1 for item in state.get("examples", [])
+                if item.get("source") in ("historical_backtest", "manual_verified")
+            )
+            if eligible_now < 50:
+                raise ValueError(
+                    f"Only {eligible_now} verified examples are available. At least 50 are required; "
+                    "the app will not invent labels for days or stocks without completed strategy trades."
+                )
+            state = train(state)
+            job["status"] = "completed"
+            job["trained_model_version"] = state.get("model_version", 0)
+            job["training_examples"] = eligible_now
+            state["six_month_training_job"] = job
+            state = save_state(state)
+            st.success(
+                f"Six-month scan completed. {job.get('downloaded_symbols', 0):,} symbols returned candles, "
+                f"{job.get('candles_downloaded', 0):,} candles downloaded, "
+                f"{job.get('trades_found', 0):,} completed strategy trades found, "
+                f"{job.get('imported_examples', 0):,} new examples imported. "
+                f"Model version {state.get('model_version')} trained and saved."
+            )
+            st.rerun()
+        except Exception as exc:
+            job["status"] = "training_error"
+            job["training_error"] = str(exc)
+            state["six_month_training_job"] = job
+            state = save_state(state)
+            st.error(f"Automatic training could not complete: {exc}")
+
+    if job.get("status") == "completed":
+        st.success(
+            f"Latest six-month job completed: {job.get('downloaded_symbols', 0):,} symbols with data · "
+            f"{job.get('candles_downloaded', 0):,} candles · {job.get('trades_found', 0):,} trades · "
+            f"{job.get('imported_examples', 0):,} newly imported examples."
+        )
+    elif job.get("status") == "training_error":
+        st.error(f"Download completed but training needs attention: {job.get('training_error', 'Unknown error')}")
+    if job.get("errors"):
+        with st.expander(f"Historical data issues ({len(job['errors'])})"):
+            for error in job["errors"]:
+                st.write("• " + error)
 
     st.subheader("Backup and restore")
     raw = backup_bytes(state)
