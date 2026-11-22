@@ -35,7 +35,7 @@ class OpeningRangeStrategyTests(unittest.TestCase):
         self.third = candle(9, 45, 103, 106, 102, 105.5)
 
     def test_valid_opening_range_breakout(self):
-        signal = detect_opening_range_buy([self.first, self.second, self.third], [self.eligibility])
+        signal = detect_opening_range_buy([self.first, self.second, self.third])
         self.assertIsNotNone(signal)
         self.assertEqual(signal["range_high"], 105.5)
         self.assertEqual(signal["range_low"], 101)
@@ -82,7 +82,7 @@ class OpeningRangeStrategyTests(unittest.TestCase):
 
     def test_equal_high_is_not_a_breakout(self):
         third = candle(9, 45, 103, 104.5, 102, 104)
-        self.assertIsNone(detect_opening_range_buy([self.first, self.second, third], [self.eligibility]))
+        self.assertIsNone(detect_opening_range_buy([self.first, self.second, third]))
 
     def test_live_trigger_uses_completed_five_minute_bars(self):
         rows = [
@@ -112,7 +112,7 @@ class OpeningRangeStrategyTests(unittest.TestCase):
             self.third,
             candle(10, 0, 105.5, 115, 105, 114.5),
         ]
-        result = backtest_opening_range_buy(rows, 2.0, [self.eligibility])
+        result = backtest_opening_range_buy(rows, 2.0)
         self.assertIsNotNone(result)
         self.assertEqual(result["outcome"], "Target hit")
         self.assertAlmostEqual(result["entry_price"], 105.5)
@@ -122,7 +122,7 @@ class OpeningRangeStrategyTests(unittest.TestCase):
 
     def test_backtest_same_candle_stop_target_is_conservative(self):
         third = candle(9, 45, 103, 115, 100, 105.5)
-        result = backtest_opening_range_buy([self.first, self.second, third], 2.0, [self.eligibility])
+        result = backtest_opening_range_buy([self.first, self.second, third], 2.0)
         self.assertEqual(result["outcome"], "Stop first (same-candle ambiguity)")
         self.assertTrue(result["stop_hit"])
         self.assertFalse(result["target_hit"])
