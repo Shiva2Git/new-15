@@ -110,6 +110,11 @@ def monitor_fibonacci_watchlist(trade_date=None):
                         f"📅 <b>Date:</b> <code>{trade_date.isoformat()}</code>\n"
                         "⚠️ <b>Research alert only:</b> no order is placed; confirmation does not guarantee continuation."
                     )
+                    from ml_learning import enrich_signal_with_models
+                    alert = enrich_signal_with_models(alert, "strategy_2", completed)
+                    model_note = alert.get("local_model_prediction", {})
+                    if model_note.get("available"):
+                        caption += "\n🧠 <b>Local model P(positive):</b> <code>{:.1%}</code>".format(model_note["probability_positive"])
                     send_fib_alert_photo(chart, caption)
                     finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "sent", "")
                     stats["alerts_sent"] += 1
