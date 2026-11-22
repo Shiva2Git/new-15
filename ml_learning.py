@@ -167,7 +167,7 @@ def train(state, epochs=180, learning_rate=.008):
         raise ValueError("Training requires at least 50 resolved examples and both outcome classes.")
     x = np.asarray([e["features"] for e in examples], dtype=np.float64)
     y = np.asarray([int(e["label"]) for e in examples], dtype=np.int64)
-    if x.ndim != 2 or x.shape[1] != INPUT_SIZE + 21 or not np.isfinite(x).all():
+    if x.ndim != 2 or x.shape[1] != INPUT_SIZE + 20 or not np.isfinite(x).all():
         raise ValueError("Training feature shape mismatch or non-finite features.")
     split = min(max(int(len(examples) * .8), 1), len(examples) - 1)
     x_train, x_test = x[:split], x[split:]
@@ -203,6 +203,40 @@ def train(state, epochs=180, learning_rate=.008):
     state["model_version"] = int(state.get("model_version", 0)) + 1
     state["metrics"] = {"samples_total": len(examples), "training_samples": len(y_train), "validation_samples": len(y_test), "training_accuracy": round(float((train_pred == y_train).mean()), 4), "validation_accuracy": round(float((test_pred == y_test).mean()), 4), "validation_balanced_accuracy": round(float(np.mean(recalls)), 4), "split": "chronological 80/20", "epochs": int(epochs), "trained_at": datetime.now(timezone.utc).isoformat(), "warning": "Single holdout only; run multi-date walk-forward tests with fees and slippage before relying on predictions."}
     return state
+
+
+def import_backtest_csv(state, raw_csv):
+    import csv
+    import io
+    reader = csv.DictReader(io.StringIO(raw_csv.decode("utf-8-sig") if isinstance(raw_csv, bytes) else raw_csv))
+    required = {"date", "symbol", "strategy", "signal_time", "realized_r", "signal_candles"}
+    if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
+        raise ValueError("CSV lacks signal_candles. Run the updated historical backtest first.")
+    mapping = {"Strategy 1 · Opening Range": "strategy_1", "Strategy 2 · Fibonacci Reversal": "strategy_2", "Strategy 3 · Price Action Reversal": "strategy_3", "Strategy 3 · Bullish Reversal": "strategy_3"}
+    existing = {e.get("source_key") for e in state.get("examples", []) if e.get("source_key")}
+    added = 0
+    for row in reader:
+        strategy = mapping.get(row.get("strategy", ""))
+        if not strategy:
+            continue
+        key = "|".join((row.get("date", ""), row.get("symbol", ""), strategy, row.get("signal_time", "")))
+        if key in existing:
+            continue
+        try:
+            candles = json.loads(row.get("signal_candles") or "[]")
+            outcome = float(row["realized_r"])
+            if len(candles) == 0 or not np.isfinite(outcome):
+                continue
+            payload = {"eligibility_candle_gain_pct": float(row.get("eligibility_15m_gain_pct") or 0), "quality_score": float(row.get("quality_score") or 0), "relative_breakout_volume": float(row.get("relative_breakout_volume") or 0), "entry": float(row.get("entry") or 0), "stop": float(row.get("stop") or 0), "target": float(row.get("target") or 0), "support_level": float(row.get("support_level") or 0), "rejection_low": float(row.get("rejection_low") or 0), "breakout_level": float(row.get("breakout_level") or 0), "retest_low": float(row.get("rejection_low") or 0), "retest_close": float(row.get("entry") or 0)}
+            state = add_outcome(state, strategy, payload, outcome, candles=candles, symbol=row.get("symbol", ""))
+            state["examples"][-1]["source"] = "historical_backtest"
+            state["examples"][-1]["source_key"] = key
+            state["examples"][-1]["recorded_at"] = row["date"] + "T" + row["signal_time"] + ":00+05:30"
+            existing.add(key)
+            added += 1
+        except (TypeError, ValueError, json.JSONDecodeError, KeyError):
+            continue
+    return state, added
 
 
 def backup_bytes(state):
