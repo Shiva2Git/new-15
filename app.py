@@ -431,6 +431,40 @@ if run_s3_monitor:
         except Exception as exc:
             st.error(f"Strategy 3 monitor failed: {exc}")
 
+
+st.markdown("### Strategy 4 · Box Range breakout + retest")
+st.caption("Only stocks passing the 09:15–09:30 3%–9% eligibility gate are evaluated. Strategy 4 requires a 3–6 candle consolidation with at least two upper and two lower boundary touches, a bullish close above the box high, then a bullish retest that holds and closes back above the box high. Breakout-only signals are ignored.")
+s4_col, s4_help = st.columns([1, 2])
+with s4_col:
+    run_s4_monitor = st.button("📦 Check Box Range (Strategy 4)", use_container_width=True)
+with s4_help:
+    st.info("Automatic checks run on completed 15-minute candles through the session. One Strategy 4 alert per stock per day. Telegram alert-only; no orders are placed.")
+if run_s4_monitor:
+    if selected_date != today:
+        st.warning("Live Strategy 4 monitoring is available only for today's saved opening watchlist.")
+    elif not angelone_configured():
+        st.error("Add Angel One credentials to Streamlit secrets before running the monitor.")
+    elif not telegram_configured():
+        st.error("Add Telegram bot token and chat ID to Streamlit secrets before running alerts.")
+    elif now.weekday() >= 5 or now.time() < time(9, 46) or now.time() > time(15, 31):
+        st.warning("Run Strategy 4 between 9:46 AM and 3:31 PM IST.")
+    else:
+        try:
+            from box_range_monitor import monitor_box_range_watchlist
+            with st.spinner("Checking eligible stocks for a confirmed box breakout and bullish retest..."):
+                s4_result = monitor_box_range_watchlist(selected_date)
+            st.success(
+                f"Checked {s4_result['checked']}/{s4_result['stocks']} stocks · "
+                f"Strategy 4 BUY alerts sent: {s4_result['alerts_sent']}."
+            )
+            if s4_result["missing_tokens"]:
+                st.warning("Instrument tokens missing: " + ", ".join(s4_result["missing_tokens"]))
+            if s4_result["errors"]:
+                st.error("Strategy 4 monitor errors: " + " | ".join(s4_result["errors"][:8]))
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Strategy 4 monitor failed: {exc}")
+
 st.markdown("### Scan activity")
 runs = get_scan_history(20)
 if runs:
