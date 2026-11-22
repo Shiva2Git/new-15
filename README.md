@@ -80,3 +80,38 @@ Add credentials in Streamlit Secrets; never commit real credentials.
 APScheduler and the agent loop run inside the Streamlit Python process. The order-book monitor module is not started by the main app in the current branch. Hosted app sleep/restarts can interrupt monitoring. For dependable unattended monitoring use a persistent worker. Angel One API throttling/session expiry, data delays, network failure and provider availability can cause missed updates. Google News RSS coverage can be incomplete. News sentiment is a keyword heuristic; technical rules and confidence score require historical validation before live reliance.
 
 **Alert-only:** this app does not connect to a trading execution endpoint and never places orders. Every signal requires manual review and risk control.
+
+
+## Local ML/DL model and cloud persistence
+
+The Model Lab page (`pages/7_Model_Lab.py`) hosts a small two-hidden-layer neural network in the Streamlit Community Cloud app process. It learns only from resolved, manually verified strategy outcomes; the existing Strategy 1/2/3 detectors and the mandatory 09:15–09:30 3%–9% eligibility rule remain deterministic and unchanged. Model predictions are advisory and must not create, suppress, or execute orders.
+
+### Streamlit Community Cloud setup
+
+Community Cloud's local filesystem is ephemeral and an app can sleep, so do not store the authoritative model only under the app directory. Create a **private GitHub Gist** and configure these Streamlit Secrets:
+
+```toml
+MODEL_GIST_ID = "private-gist-id"
+MODEL_GIST_TOKEN = "github-token-with-gist-scope"
+OXIONAI_API_KEY = "your-oxionai-api-key"
+OXIONAI_MODEL = "model-id-from-https://oxionai.com/v1/models"
+```
+
+The model state (weights, validated outcome examples, model version and metrics) is saved as `new15_local_model_backup.json` in that private Gist. Never commit tokens, API keys, trained model backups, or private feedback into this repository. Download and restore are available from Model Lab. Import validates the backup schema before replacing the persisted state.
+
+### Daily Telegram backup
+
+Add these GitHub Actions repository secrets: `MODEL_GIST_ID`, `MODEL_GIST_TOKEN`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_CHAT_ID`. The `Daily Local Model Backup` workflow runs weekdays at 18:00 IST (12:30 UTC) and can also be started manually. It retrieves the latest private-Gist model backup and sends it as a Telegram document. GitHub Actions does not read Streamlit's ephemeral disk; the private Gist is the durable hand-off.
+
+### OxionAI review
+
+The integration calls the OpenAI-compatible `https://oxionai.com/v1/chat/completions` endpoint after a local prediction when explicitly invoked by the signal pipeline. The response is stored as advisory feedback, not as a training label. Only independently resolved market outcomes are training labels. Configure an available model ID from the provider's `/v1/models` endpoint.
+
+### Learning safeguards and current scope
+
+- The network is a lightweight NumPy feed-forward neural network with two hidden layers, suitable for CPU-only app hosting; it is not a pretrained foundation model.
+- At least 50 resolved examples and both outcome classes are required before training.
+- Training metrics shown are in-sample diagnostics only; they are not evidence of out-of-sample profitability. Do chronological walk-forward validation before relying on a model version.
+- OxionAI feedback is retained separately and never silently promoted to a verified label.
+- The current Model Lab allows manual recording of verified outcomes and manual training. Automatic ingestion of every live signal and automatic outcome resolution are not wired into the existing strategy alert pipeline yet.
+- No strategy rule, 09:15–09:30 filter, backtest result, or order-execution behavior is modified by this feature.
