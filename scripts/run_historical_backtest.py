@@ -259,7 +259,7 @@ def main():
             "Eligibility is exclusively the 09:15–09:30 fifteen-minute candle open-to-close gain, inclusive 3.0% to 9.0%.",
             "Strategy 1 and Strategy 3 use their production backtest functions with 2R targets.",
             "Strategy 3 quality factors are informational only and never filter a valid core breakout.",
-            "Strategy 3 quality factors: prior selling pressure, consolidation base, higher low and relative breakout volume (>=1.2x prior available candle-volume mean).",
+            "Strategy 3 price-action score is informational only: selling pressure, consolidation base, higher low, bearish pre-reversal structure, lower-wick rejection, bullish displacement and relative breakout volume (>=1.2x prior available candle-volume mean when available).",
             "Strategy 2 uses its production A/B/C/D Fibonacci sequence and existing 1.0% target setting.",
             "If stop and target are touched in the same candle, the strategy backtest assumes stop first.",
             "This is one selected-day cross-sectional backtest, not a multi-month robustness study.",
