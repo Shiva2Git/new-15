@@ -74,7 +74,8 @@ class BullishReversalStrategyTests(unittest.TestCase):
             candle(2, 103, 106, 102, 105.5),
             candle(3, 105.5, 110, 105, 109),
         ]
-        signal = detect_bullish_reversal_breakout(rows)
+        signal = detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility)
+        self.assertIsNotNone(signal)
         self.assertEqual(signal["confirmation_candle_number"], 3)
 
     def test_backtest_uses_first_confirmation_and_conservative_exit(self):
