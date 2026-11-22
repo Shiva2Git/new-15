@@ -157,7 +157,6 @@ if start:
         "next_index": 0,
         "downloaded_count": 0,
         "no_candle_count": 0,
-        "missing_eligibility_count": 0,
         "errors": [],
         "results": [],
         "selected_day": selected_day.isoformat(),
@@ -239,7 +238,7 @@ if status == "backtesting":
     eligible_count = 0
     opening_filter_rejected = 0
     missing_eligibility_count = 0
-    progress = st.progress(0, text="Applying the 09:25–09:30 five-minute 3%–9% filter, then running all three strategies...")
+    progress = st.progress(0, text="Applying the 09:15–09:30 fifteen-minute 3%–9% filter, then running all three strategies...")
 
     for index, symbol in enumerate(symbols, start=1):
         try:
@@ -303,7 +302,7 @@ if status == "backtesting":
                     "symbol": symbol,
                     "company": company_by_symbol.get(symbol, symbol),
                     "strategy": "Strategy 3 · Bullish Reversal",
-                    "eligibility_5m_gain_pct": first_candle_gain,
+                    "eligibility_15m_gain_pct": first_candle_gain,
                     "signal_time": reversal_result["confirmation_candle_time"].strftime("%H:%M"),
                     "fib_level": "No Fib sweep required",
                     "entry": float(reversal_result["entry_price"]),
@@ -396,7 +395,7 @@ if status == "completed":
     st.success(
         f"Backtest completed for {selected_day.isoformat()}: "
         f"{pipeline.get('scanned_count', 0):,} EQ stocks scanned · "
-        f"{pipeline.get('eligible_count', 0):,} passed the 09:25–09:30 five-minute 3%–9% filter · "
+        f"{pipeline.get('eligible_count', 0):,} passed the 09:15–09:30 fifteen-minute 3%–9% filter · "
         f"{len(results):,} strategy matches · "
         f"{pipeline.get('missing_count', 0):,} stocks missing 15-minute Yahoo data."
     )
