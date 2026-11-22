@@ -25,7 +25,7 @@ def candle(offset, open_price, high, low, close):
 class BullishReversalStrategyTests(unittest.TestCase):
     def setUp(self):
         self.eligibility = {
-            "timestamp": datetime.combine(DAY, time(9, 25), tzinfo=IST),
+            "timestamp": datetime.combine(DAY, time(9, 15), tzinfo=IST),
             "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000,
         }
         self.rows = [
