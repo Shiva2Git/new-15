@@ -89,6 +89,8 @@ def monitor_opening_range_watchlist(trade_date=None):
                 continue
 
             try:
+                from ml_learning import enrich_signal_with_models
+                alert = enrich_signal_with_models(alert, "strategy_1", candles)
                 import telegram_alerts
                 telegram_alerts.send_opening_range_alert(alert)
                 finish_agent_alert(alert_key, "sent", "")
