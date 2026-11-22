@@ -352,6 +352,7 @@ if status == "backtesting":
         "eligible_count": eligible_count,
         "opening_filter_rejected": opening_filter_rejected,
         "missing_15m_count": missing_15m_count,
+        "missing_opening_candle_count": missing_opening_candle_count,
         "missing_count": missing_count,
         "errors": errors[-1000:],
     })
@@ -421,7 +422,8 @@ if status == "completed":
         m3.metric("Average return", f"{average_return:.2f}%")
         m4.metric("Net R", f"{net_r:.2f}R")
         st.caption(
-            f"Missing 09:15 opening candles / 15-minute symbols: {pipeline.get('missing_15m_count', 0):,}"
+            f"Missing 09:15 opening candles: {pipeline.get('missing_opening_candle_count', 0):,} · "
+            f"Missing 15-minute symbols: {pipeline.get('missing_15m_count', 0):,}"
         )
         st.dataframe(
             frame.sort_values(["strategy", "symbol"]),
