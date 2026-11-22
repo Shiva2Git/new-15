@@ -38,9 +38,10 @@ if storage_error:
         except Exception as exc:
             st.error(f"Could not initialize model storage: {exc}")
 elif state is not None:
+    eligible_examples = sum(1 for item in state.get("examples", []) if item.get("source") in ("historical_backtest", "manual_verified"))
     a, b, c = st.columns(3)
     a.metric("Model version", state.get("model_version", 0))
-    b.metric("Resolved examples", len(state.get("examples", [])))
+    b.metric("Verified training examples", eligible_examples, help="Unclassified legacy/test records are preserved but excluded from training.")
     c.metric("Trained", "Yes" if state.get("trained") else "Not yet")
     if state.get("metrics"):
         st.json(state["metrics"])
@@ -78,7 +79,7 @@ elif state is not None:
 
     st.subheader("Train local neural network")
     st.caption("Training requires 50+ examples with both classes. The latest 20% by recorded date is held out for validation.")
-    if st.button("Train / retrain model", disabled=len(state.get("examples", [])) < 50):
+    if st.button("Train / retrain model", disabled=eligible_examples < 50):
         try:
             state = train(state)
             state = save_state(state)
