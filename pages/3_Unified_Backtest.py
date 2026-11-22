@@ -11,6 +11,7 @@ from database import (
     get_historical_15m_candles,
     get_historical_5m_candles,
     get_historical_15m_symbols,
+    get_historical_5m_symbols,
     set_app_setting,
     save_historical_15m_candles,
     save_historical_5m_candles,
@@ -30,14 +31,14 @@ st.set_page_config(page_title="Unified Strategy Backtest", page_icon="🧪", lay
 st.title("🧪 Unified Historical Backtest")
 st.caption(
     "Yahoo Finance 15-minute strategy data plus separate 5-minute eligibility data. Select one trading day, download the full EQ universe, "
-    "run all three strategies, and send matching setups to Telegram. Angel One is not used by this page."
+    "run all three strategies independently, and send matching setups to Telegram. Angel One is not used by this page."
 )
 
 with st.expander("Strategy rules", expanded=False):
     st.markdown(
         """
-        **Mandatory stock-selection filter (applies to both strategies)**
-        - Only consider a stock when its 09:15–09:30 09:25–09:30 five-minute candle gains 3.0% to 9.0% from its open, inclusive.
+        **Mandatory stock-selection filter (applies to all three strategies)**
+        - Only consider a stock when its 09:25–09:30 five-minute candle gains 3.0% to 9.0% from its open, inclusive.
         - Gain formula: ((09:30 close − 09:25 open) / 09:25 open) × 100.
         - Stocks outside this range are excluded before either strategy is evaluated.
 
@@ -55,7 +56,7 @@ with st.expander("Strategy rules", expanded=False):
         - Candle D closes bullish above candle C close.
 
         **Strategy 3 — Bullish reversal only**
-        - Apply the same mandatory 3.5%–9.0% 09:25–09:30 five-minute gain filter.
+        - Apply the same mandatory 3.0%–9.0% 09:25–09:30 five-minute gain filter.
         - Use the 09:15 candle high as the reference level.
         - Starting with the third completed 15-minute candle, wait for a bullish candle to close above that high.
         - If the third candle does not confirm, keep watching later candles through the session.
@@ -93,11 +94,14 @@ except Exception as exc:
 
 now = datetime.now(IST)
 oldest_day = now.date() - timedelta(days=59)
+default_backtest_day = now.date() - timedelta(days=1)
+while default_backtest_day.weekday() >= 5:
+    default_backtest_day -= timedelta(days=1)
 date_col, universe_col = st.columns([2, 1])
 with date_col:
     selected_day = st.date_input(
         "Select one trading date",
-        value=max(oldest_day, now.date() - timedelta(days=1)),
+        value=max(oldest_day, default_backtest_day),
         min_value=oldest_day,
         max_value=now.date(),
         help="Yahoo Finance 15-minute history is generally available for only the latest 60 days.",
@@ -139,10 +143,11 @@ start_disabled = (
     not universe
     or selected_day.weekday() >= 5
     or (selected_day == now.date() and now.time() < time(15, 31))
+    or status in {"downloading", "backtesting", "report_pending"}
 )
 
 start = st.button(
-    "⬇️ Download all stocks & run both backtests",
+    "⬇️ Download all EQ stocks & run all 3 strategies",
     type="primary",
     use_container_width=True,
     disabled=start_disabled,
@@ -155,6 +160,7 @@ if start:
         "next_index": 0,
         "downloaded_count": 0,
         "no_candle_count": 0,
+        "missing_eligibility_count": 0,
         "errors": [],
         "results": [],
         "selected_day": selected_day.isoformat(),
@@ -203,6 +209,7 @@ if status == "downloading":
         st.stop()
 
     no_candles = int(pipeline.get("no_candle_count", 0))
+    missing_eligibility = int(pipeline.get("missing_eligibility_count", 0))
     errors = list(pipeline.get("errors", []))
     saved_symbols = 0
     for offset, symbol in enumerate(batch, start=1):
@@ -217,6 +224,7 @@ if status == "downloading":
         if five_rows:
             save_historical_5m_candles(symbol, five_rows, SOURCE)
         else:
+            missing_eligibility += 1
             errors.append(f"{symbol}: Yahoo Finance returned no valid 5-minute eligibility candles.")
         done = next_index + offset
         progress.progress(
@@ -228,6 +236,7 @@ if status == "downloading":
         "next_index": next_index + len(batch),
         "downloaded_count": int(pipeline.get("downloaded_count", 0)) + saved_symbols,
         "no_candle_count": no_candles,
+        "missing_eligibility_count": missing_eligibility,
         "errors": errors[-1000:],
     })
     if pipeline["next_index"] >= len(symbols):
@@ -241,6 +250,7 @@ if status == "backtesting":
     errors = list(pipeline.get("errors", []))
     eligible_count = 0
     opening_filter_rejected = 0
+    missing_eligibility_count = int(pipeline.get("missing_eligibility_count", 0))
     progress = st.progress(0, text="Applying the 09:25–09:30 five-minute 3%–9% filter, then running all three strategies...")
 
     for index, symbol in enumerate(symbols, start=1):
@@ -261,6 +271,10 @@ if status == "backtesting":
                  if c["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 25)),
                 None,
             )
+            if eligibility_candle is None:
+                missing_eligibility_count += 1
+                progress.progress(index / max(len(symbols), 1), text=f"{symbol}: missing 09:25 five-minute eligibility candle")
+                continue
             if not is_opening_gain_eligible(eligibility_candle):
                 opening_filter_rejected += 1
                 progress.progress(index / max(len(symbols), 1), text=f"{symbol}: excluded by 09:25–09:30 3%–9% filter")
@@ -275,7 +289,7 @@ if status == "backtesting":
                     "symbol": symbol,
                     "company": company_by_symbol.get(symbol, symbol),
                     "strategy": "Strategy 1 · Opening Range",
-                    "first_15m_gain_pct": first_candle_gain,
+                    "eligibility_5m_gain_pct": first_candle_gain,
                     "signal_time": opening_result["breakout_candle_time"].strftime("%H:%M"),
                     "fib_level": "—",
                     "entry": float(opening_result["entry_price"]),
@@ -302,7 +316,7 @@ if status == "backtesting":
                     "symbol": symbol,
                     "company": company_by_symbol.get(symbol, symbol),
                     "strategy": "Strategy 3 · Bullish Reversal",
-                    "first_15m_gain_pct": first_candle_gain,
+                    "eligibility_5m_gain_pct": first_candle_gain,
                     "signal_time": reversal_result["confirmation_candle_time"].strftime("%H:%M"),
                     "fib_level": "No Fib sweep required",
                     "entry": float(reversal_result["entry_price"]),
@@ -326,7 +340,7 @@ if status == "backtesting":
                         "symbol": symbol,
                         "company": company_by_symbol.get(symbol, symbol),
                         "strategy": "Strategy 2 · Fibonacci Reversal",
-                        "first_15m_gain_pct": first_candle_gain,
+                        "eligibility_5m_gain_pct": first_candle_gain,
                         "signal_time": fib_result["candle_time"].strftime("%H:%M"),
                         "fib_level": f"{fib_result['fib_ratio']:.3f} · ₹{fib_result['fib_price']:.2f}",
                         "entry": float(fib_result["entry_price"]),
@@ -343,13 +357,19 @@ if status == "backtesting":
         progress.progress(index / max(len(symbols), 1), text=f"Backtesting {symbol} · {index:,}/{len(symbols):,}")
 
     data_symbols = set(get_historical_15m_symbols(selected_day, SOURCE))
-    missing_count = max(len(symbols) - len(data_symbols), 0)
+    eligibility_symbols = set(get_historical_5m_symbols(selected_day, SOURCE))
+    missing_15m_count = len(set(symbols) - data_symbols)
+    missing_5m_count = len(set(symbols) - eligibility_symbols)
+    missing_count = len(set(symbols) - (data_symbols & eligibility_symbols))
     pipeline.update({
         "status": "report_pending",
         "results": results,
         "scanned_count": len(symbols),
         "eligible_count": eligible_count,
         "opening_filter_rejected": opening_filter_rejected,
+        "missing_eligibility_count": missing_eligibility_count,
+        "missing_15m_count": missing_15m_count,
+        "missing_5m_count": missing_5m_count,
         "missing_count": missing_count,
         "errors": errors[-1000:],
     })
@@ -395,7 +415,7 @@ if status == "completed":
         f"{pipeline.get('scanned_count', 0):,} EQ stocks scanned · "
         f"{pipeline.get('eligible_count', 0):,} passed the 09:25–09:30 five-minute 3%–9% filter · "
         f"{len(results):,} strategy matches · "
-        f"{pipeline.get('missing_count', 0):,} stocks without Yahoo Finance candles."
+        f"{pipeline.get('missing_count', 0):,} stocks missing either 15-minute or 5-minute Yahoo data."
     )
     if pipeline.get("telegram_sent"):
         st.success("Telegram report sent successfully.")
@@ -430,7 +450,7 @@ if status == "completed":
             "text/csv",
         )
     else:
-        st.info("No stocks matched either strategy. No Telegram message was sent.")
+        st.info("No stocks matched any of the three strategies. No Telegram message was sent.")
 
     errors = pipeline.get("errors", [])
     if errors:
