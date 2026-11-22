@@ -55,12 +55,12 @@ class BullishReversalStrategyTests(unittest.TestCase):
 
     def test_no_signal_without_bearish_structure(self):
         rows = valid_price_action_sequence()
-        rows[1] = candle(1, 104, 106, 102, 103)
+        rows[2] = candle(2, 103, 107, 100.5, 101)
         self.assertIsNone(detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility))
 
     def test_no_signal_without_support_rejection(self):
         rows = valid_price_action_sequence()
-        rows[4] = candle(4, 100.5, 102, 99.7, 100.8)
+        rows[4] = candle(4, 100.5, 102, 100.2, 100.8)
         self.assertIsNone(detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility))
 
     def test_no_signal_without_bullish_market_structure_shift(self):
