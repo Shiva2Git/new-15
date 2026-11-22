@@ -38,7 +38,19 @@ def _gist_request(method, payload=None):
     response = requests.request(method, f"https://api.github.com/gists/{gist_id}",
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
         json=payload, timeout=25)
-    response.raise_for_status()
+    if not response.ok:
+        detail = response.text.strip().replace("\\n", " ")[:1200]
+        if response.status_code == 403:
+            raise RuntimeError(
+                "GitHub rejected the Gist write (HTTP 403). Check that MODEL_GIST_TOKEN "
+                "belongs to the Gist owner and has Gists read/write permission "
+                "(classic token: gist scope; fine-grained token: Gists read and write). "
+                "GitHub response: " + (detail or "No response body")
+            )
+        raise RuntimeError(
+            f"GitHub Gist API request failed (HTTP {response.status_code}): "
+            + (detail or "No response body")
+        )
     if not response.text or not response.text.strip():
         raise RuntimeError(f"GitHub Gist API returned an empty response (HTTP {response.status_code}). Check MODEL_GIST_ID and MODEL_GIST_TOKEN.")
     try:
