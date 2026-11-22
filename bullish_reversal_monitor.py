@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from angelone_provider import get_15m_candles, get_nse_eq_token_map
@@ -77,7 +77,7 @@ def monitor_bullish_reversal_watchlist(trade_date=None):
                 "payload": {
                     "company": str(stock["company"] or symbol),
                     **{
-                        key: value.isoformat() if isinstance(value, datetime) else value
+                        key: value.isoformat() if isinstance(value, (date, datetime)) else value
                         for key, value in signal.items()
                     },
                     "target_2r_reference": float(signal["entry_level"]) + 2 * risk,
