@@ -139,7 +139,7 @@ def train(state, epochs=180, learning_rate=.008):
         raise ValueError("Training requires at least 50 resolved examples and both positive and non-positive outcomes.")
     x = np.asarray([e["features"] for e in examples], dtype=np.float64)
     y = np.asarray([int(e["label"]) for e in examples], dtype=np.int64)
-    if x.shape[1] != INPUT_SIZE + 16:
+    if x.shape[1] != INPUT_SIZE + 20:
         raise ValueError("Training feature shape mismatch. Rebuild examples with the current feature version.")
     rng = np.random.default_rng(42)
     n, d = x.shape
@@ -181,7 +181,7 @@ def restore_bytes(raw):
     if not isinstance(examples, list) or len(examples) > 200000:
         raise ValueError("Invalid backup training examples.")
     for example in examples:
-        if len(example.get("features", [])) != INPUT_SIZE + 16 or example.get("label") not in (0, 1):
+        if len(example.get("features", [])) != INPUT_SIZE + 20 or example.get("label") not in (0, 1):
             raise ValueError("Backup contains an invalid training example.")
     return state
 
