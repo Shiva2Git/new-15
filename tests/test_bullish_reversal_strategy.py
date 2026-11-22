@@ -24,7 +24,11 @@ def candle(offset, open_price, high, low, close):
 
 class BullishReversalStrategyTests(unittest.TestCase):
     def setUp(self):
-        self.eligibility = {\n            "timestamp": datetime.combine(DAY, time(9, 25), tzinfo=IST),\n            "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000,\n        }\n        self.rows = [
+        self.eligibility = {
+            "timestamp": datetime.combine(DAY, time(9, 25), tzinfo=IST),
+            "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000,
+        }
+        self.rows = [
             candle(0, 100, 105, 99, 104),
             candle(1, 104, 104.5, 101, 102),
             candle(2, 102, 104, 100, 103),
@@ -40,7 +44,8 @@ class BullishReversalStrategyTests(unittest.TestCase):
 
     def test_wick_above_first_high_without_close_does_not_trigger(self):
         rows = self.rows[:2] + [candle(2, 103, 106, 102, 104.8)]
-        self.assertIsNone(detect_bullish_reversal_breakout(rows))
+        invalid = dict(self.eligibility, close=102.99)
+        self.assertIsNone(detect_bullish_reversal_breakout(rows, eligibility_candle=invalid))
 
     def test_later_candle_can_confirm_delayed_breakout(self):
         rows = self.rows + [
@@ -48,7 +53,7 @@ class BullishReversalStrategyTests(unittest.TestCase):
             candle(4, 104, 105.2, 103, 104.5),
             candle(5, 104.5, 107, 104, 106),
         ]
-        signal = detect_bullish_reversal_breakout(rows)
+        signal = detect_bullish_reversal_breakout(rows, eligibility_candle=self.eligibility)
         self.assertEqual(signal["confirmation_candle_number"], 6)
         self.assertEqual(signal["bars_waited_after_third"], 3)
 
