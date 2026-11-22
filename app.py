@@ -98,14 +98,14 @@ st.caption(
     "Low-to-High: (High − Low) ÷ Low × 100. The selected method is also used by the automatic 9:31 AM scan."
 )
 st.markdown("### Opening candle gain filter")
-st.caption("Default range: 6%–9%. After switching the calculation method, click Fetch Selected Date to recalculate and refresh that date's saved watchlist.")
+st.caption("Default range: 3%–9%. After switching the calculation method, click Fetch Selected Date to recalculate and refresh that date's saved watchlist.")
 gain_col1, gain_col2 = st.columns(2)
 with gain_col1:
     min_gain_pct = st.number_input(
         "Minimum gain (%)",
         min_value=0.0,
         max_value=100.0,
-        value=6.0,
+        value=3.0,
         step=0.5,
         format="%.1f",
         key="opening_min_gain_pct",
@@ -407,7 +407,7 @@ s3_col, s3_help = st.columns([1, 2])
 with s3_col:
     run_s3_monitor = st.button("🟢 Check Bullish Reversal (Strategy 3)", use_container_width=True)
 with s3_help:
-    st.info("Uses today's saved opening watchlist and the same 3.5%–9% first-candle gain filter. Checks completed 15-minute candles from the third candle onward; one alert per stock per day.")
+    st.info("Uses today's saved opening watchlist and the same 3%–9% first-candle gain filter. Checks completed 15-minute candles from the third candle onward; one alert per stock per day.")
 if run_s3_monitor:
     if selected_date != today:
         st.warning("Live Strategy 3 monitoring is available only for today's saved opening watchlist.")
