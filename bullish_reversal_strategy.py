@@ -36,7 +36,7 @@ def _session_candles(candles, target_date=None):
     return sorted(rows, key=lambda item: item["timestamp"])
 
 
-def detect_bullish_reversal_breakout(candles, target_date=None):
+def detect_bullish_reversal_breakout(candles, target_date=None, eligibility_candle=None):
     rows = _session_candles(candles, target_date)
     dates = sorted({row["timestamp"].date() for row in rows})
     for session_date in dates:
@@ -45,7 +45,7 @@ def detect_bullish_reversal_breakout(candles, target_date=None):
             (row for row in session if row["timestamp"].time().replace(tzinfo=None) == SESSION_START),
             None,
         )
-        if first is None or not is_opening_gain_eligible(first):
+        if first is None or not is_opening_gain_eligible(eligibility_candle):
             continue
 
         first_high = float(first["high"])
@@ -66,7 +66,7 @@ def detect_bullish_reversal_breakout(candles, target_date=None):
                 "reference_open": float(first["open"]),
                 "reference_high": first_high,
                 "reference_low": float(first["low"]),
-                "first_candle_gain_pct": opening_candle_gain_pct(first),
+                "eligibility_candle_gain_pct": opening_candle_gain_pct(eligibility_candle),
                 "confirmation_candle_time": candle["timestamp"],
                 "confirmation_candle_open": float(candle["open"]),
                 "confirmation_candle_high": float(candle["high"]),
@@ -80,13 +80,13 @@ def detect_bullish_reversal_breakout(candles, target_date=None):
     return None
 
 
-def backtest_bullish_reversal_breakout(candles, target_r_multiple=2.0, target_date=None):
+def backtest_bullish_reversal_breakout(candles, target_r_multiple=2.0, target_date=None, eligibility_candle=None):
     target_r_multiple = float(target_r_multiple)
     if target_r_multiple <= 0:
         raise ValueError("target_r_multiple must be greater than zero.")
 
     rows = _session_candles(candles, target_date)
-    signal = detect_bullish_reversal_breakout(rows, target_date)
+    signal = detect_bullish_reversal_breakout(rows, target_date, eligibility_candle)
     if signal is None:
         return None
 
