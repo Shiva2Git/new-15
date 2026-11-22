@@ -30,12 +30,23 @@ The coordinator runs every 60 seconds during NSE market hours. It uses completed
 - The monitor checks every 60 seconds until 10:05 AM and sends at most one Telegram alert per symbol per day. It uses Angel One 5-minute data and ignores unfinished bars.
 - The alert's entry is a reference at candle 2 high; stop/invalidation is candle 2 low. The illustrative 2R target is informational, not a recommendation.
 
+## Strategy 3 — price-action bullish reversal
+
+- Replaces the former three-candle first-high breakout rule; no Fibonacci sweep is required.
+- The 09:15–09:30 IST 15-minute candle must still gain inclusively 3%–9%.
+- Requires a three-candle bearish structure (successive lower highs and lower lows), then a bullish lower-wick rejection at the local support area.
+- Requires a bullish market-structure shift: a completed candle closes above the preceding three-candle local swing high.
+- Then requires a later completed bullish retest candle to trade back into the broken level's tolerance band and close back above that level. A failed retest or break below the rejection low invalidates the setup.
+- Entry reference is the retest candle close; invalidation is the rejection low; the backtest uses a 2R target and assumes stop first if stop and target are touched in the same candle.
+- Angel One completed 15-minute candles power live monitoring; Yahoo Finance 15-minute candles power historical testing. One alert per symbol per day. The price-action stages are mandatory; displacement and relative volume contribute only to an informational quality score.
+- This is a research rule, not a proven profitable setup. Validate across multiple market periods with costs and slippage before relying on alerts.
+
 ## Unified historical backtest
 
 - One page: **Unified Historical Backtest** (`pages/3_Unified_Backtest.py`) replaces the separate Opening Range and Fibonacci backtest pages.
 - Select one trading date and click **Download all stocks & run both backtests**.
 - The page downloads 15-minute candles for the full EQ universe from Yahoo Finance (`.NS` tickers) in batches of 20, persisting progress in SQLite so the job can resume after a rerun. This page does not call Angel One.
-- Once all symbols have been processed, both strategies run automatically for the selected session and matching symbols are reported to Telegram.
+- Once all symbols have been processed, all three strategies run automatically for the selected session and matching symbols are reported to Telegram.
 - Yahoo Finance failures and missing symbols are shown separately. The date picker is restricted to the latest approximately 60 days supported by Yahoo Finance intraday history. The backtest reads only SQLite rows tagged `Yahoo Finance`, never Angel One archive rows.
 - Results can be downloaded as CSV. This is historical-data retrieval and research only; it does not place orders.
 
