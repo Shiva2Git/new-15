@@ -138,7 +138,7 @@ def start_scheduler():
     )
     _scheduler.add_job(
         scheduled_bullish_reversal_monitor,
-        CronTrigger(day_of_week="mon-fri", hour=15, minute="0,15", timezone=IST),
+        CronTrigger(day_of_week="mon-fri", hour=15, minute="0,15,30", timezone=IST),
         id="bullish_reversal_strategy_3_close", **common_options
     )
     _scheduler.add_job(
