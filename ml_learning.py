@@ -1,0 +1,213 @@
+import base64
+import json
+import os
+from datetime import datetime, timezone
+
+import numpy as np
+import requests
+
+GIST_FILENAME = "new15_local_model_backup.json"
+FEATURE_VERSION = 1
+INPUT_SIZE = 80
+HIDDEN_1 = 48
+HIDDEN_2 = 24
+
+
+def _secret(name, default=""):
+    try:
+        import streamlit as st
+        value = st.secrets.get(name, default)
+        if value:
+            return str(value).strip()
+    except Exception:
+        pass
+    return os.getenv(name, default)
+
+
+def _empty_state():
+    return {"schema_version": 1, "feature_version": FEATURE_VERSION, "model_version": 0,
+            "trained": False, "weights": None, "examples": [], "predictions": [],
+            "feedback": [], "metrics": {}, "updated_at": None}
+
+
+def _gist_request(method, payload=None):
+    token = _secret("MODEL_GIST_TOKEN")
+    gist_id = _secret("MODEL_GIST_ID")
+    if not token or not gist_id:
+        raise RuntimeError("Configure MODEL_GIST_TOKEN and MODEL_GIST_ID in Streamlit Secrets to enable persistent private model storage.")
+    response = requests.request(method, f"https://api.github.com/gists/{gist_id}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        json=payload, timeout=25)
+    response.raise_for_status()
+    return response.json()
+
+
+def load_state():
+    if not _secret("MODEL_GIST_TOKEN") or not _secret("MODEL_GIST_ID"):
+        return _empty_state()
+    gist = _gist_request("GET")
+    item = gist.get("files", {}).get(GIST_FILENAME)
+    if not item or not item.get("content"):
+        return _empty_state()
+    state = json.loads(item["content"])
+    if state.get("schema_version") != 1 or state.get("feature_version") != FEATURE_VERSION:
+        raise ValueError("The saved model backup uses an unsupported schema or feature version.")
+    return state
+
+
+def save_state(state):
+    state = dict(state)
+    state["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _gist_request("PATCH", {"files": {GIST_FILENAME: {"content": json.dumps(state, separators=(",", ":"), allow_nan=False)}}})
+    return state
+
+
+def candle_features(candles):
+    rows = list(candles or [])[-16:]
+    values = np.zeros((16, 5), dtype=np.float64)
+    if not rows:
+        return values.reshape(-1).tolist()
+    closes = [float(x.get("close", 0) or 0) for x in rows]
+    scale = max(abs(closes[-1]), 1e-9)
+    offset = 16 - len(rows)
+    for i, candle in enumerate(rows):
+        o, h, l, c = [float(candle.get(k, 0) or 0) for k in ("open", "high", "low", "close")]
+        v = max(float(candle.get("volume", 0) or 0), 0)
+        values[offset+i] = [(o/scale)-1, (h/scale)-1, (l/scale)-1, (c/scale)-1,
+                            np.log1p(v)/20]
+    return values.reshape(-1).tolist()
+
+
+def _payload_features(strategy, payload, candles=None):
+    base = candle_features(candles or payload.get("candles", []))
+    numeric_keys = ("eligibility_candle_gain_pct", "quality_score", "relative_breakout_volume",
+                    "entry_level", "invalidation_level", "target_2r_reference",
+                    "support_level", "rejection_low", "structure_shift_close", "breakout_level",
+                    "retest_low", "retest_close", "first_close", "second_close",
+                    "range_low", "range_high", "entry", "stop", "target")
+    extras = []
+    for key in numeric_keys:
+        try:
+            value = float(payload.get(key, 0) or 0)
+            if not np.isfinite(value):
+                value = 0
+        except (TypeError, ValueError):
+            value = 0
+        if key in ("entry_level", "invalidation_level", "target_2r_reference", "support_level",
+                   "rejection_low", "structure_shift_close", "breakout_level", "retest_low",
+                   "retest_close", "first_close", "second_close", "range_low", "range_high", "entry", "stop", "target"):
+            reference = float(payload.get("entry_level") or payload.get("entry") or 0)
+            value = (value / reference - 1) if reference else 0
+        extras.append(float(np.clip(value, -10, 10)))
+    strategy_id = {"strategy_1": 0.0, "strategy_2": 0.5, "strategy_3": 1.0}.get(str(strategy).lower(), 0.0)
+    return np.asarray(base + extras + [strategy_id], dtype=np.float64)
+
+
+def _forward(x, weights):
+    z1 = np.tanh(x @ np.asarray(weights["w1"]) + np.asarray(weights["b1"]))
+    z2 = np.tanh(z1 @ np.asarray(weights["w2"]) + np.asarray(weights["b2"]))
+    logits = z2 @ np.asarray(weights["w3"]) + np.asarray(weights["b3"])
+    logits -= np.max(logits, axis=1, keepdims=True)
+    exp = np.exp(logits)
+    return z1, z2, exp / np.sum(exp, axis=1, keepdims=True)
+
+
+def predict(state, strategy, payload, candles=None):
+    if not state.get("trained") or not state.get("weights"):
+        return {"available": False, "reason": "Local neural network needs at least 50 validated outcome examples."}
+    x = _payload_features(strategy, payload, candles).reshape(1, -1)
+    _, _, probabilities = _forward(x, state["weights"])
+    return {"available": True, "class": "positive" if probabilities[0, 1] >= .5 else "non_positive",
+            "probability_positive": round(float(probabilities[0, 1]), 4),
+            "model_version": state.get("model_version", 0)}
+
+
+def add_outcome(state, strategy, payload, outcome_r, candles=None, symbol="", prediction_id=""):
+    outcome = float(outcome_r)
+    if not np.isfinite(outcome):
+        raise ValueError("Outcome R must be a finite number.")
+    example = {"strategy": str(strategy), "features": _payload_features(strategy, payload, candles).tolist(),
+               "label": int(outcome > 0), "outcome_r": outcome, "symbol": str(symbol),
+               "prediction_id": str(prediction_id), "recorded_at": datetime.now(timezone.utc).isoformat()}
+    state.setdefault("examples", []).append(example)
+    return state
+
+
+def train(state, epochs=180, learning_rate=.008):
+    examples = state.get("examples", [])
+    if len(examples) < 50 or len({int(x["label"]) for x in examples}) < 2:
+        raise ValueError("Training requires at least 50 resolved examples and both positive and non-positive outcomes.")
+    x = np.asarray([e["features"] for e in examples], dtype=np.float64)
+    y = np.asarray([int(e["label"]) for e in examples], dtype=np.int64)
+    if x.shape[1] != INPUT_SIZE + 16:
+        raise ValueError("Training feature shape mismatch. Rebuild examples with the current feature version.")
+    rng = np.random.default_rng(42)
+    n, d = x.shape
+    w = {"w1": rng.normal(0, .08, (d, HIDDEN_1)), "b1": np.zeros(HIDDEN_1),
+         "w2": rng.normal(0, .08, (HIDDEN_1, HIDDEN_2)), "b2": np.zeros(HIDDEN_2),
+         "w3": rng.normal(0, .08, (HIDDEN_2, 2)), "b3": np.zeros(2)}
+    y_one = np.eye(2)[y]
+    for _ in range(int(epochs)):
+        z1, z2, probs = _forward(x, w)
+        dz3 = (probs-y_one)/n
+        dw3, db3 = z2.T @ dz3, dz3.sum(axis=0)
+        dz2 = (dz3 @ w["w3"].T) * (1-z2*z2)
+        dw2, db2 = z1.T @ dz2, dz2.sum(axis=0)
+        dz1 = (dz2 @ w["w2"].T) * (1-z1*z1)
+        dw1, db1 = x.T @ dz1, dz1.sum(axis=0)
+        for key, grad in (("w1",dw1),("b1",db1),("w2",dw2),("b2",db2),("w3",dw3),("b3",db3)):
+            w[key] -= learning_rate * grad
+    _, _, probs = _forward(x, w)
+    pred = probs.argmax(axis=1)
+    state["weights"] = {k: np.asarray(v).tolist() for k, v in w.items()}
+    state["trained"] = True
+    state["model_version"] = int(state.get("model_version", 0)) + 1
+    state["metrics"] = {"samples": int(n), "accuracy_in_sample": round(float((pred == y).mean()), 4),
+                        "positive_samples": int(y.sum()), "non_positive_samples": int(n-y.sum()),
+                        "epochs": int(epochs), "trained_at": datetime.now(timezone.utc).isoformat(),
+                        "warning": "In-sample metric only; use date-separated walk-forward testing before relying on predictions."}
+    return state
+
+
+def backup_bytes(state):
+    return json.dumps(state, indent=2, allow_nan=False).encode("utf-8")
+
+
+def restore_bytes(raw):
+    state = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+    if state.get("schema_version") != 1 or state.get("feature_version") != FEATURE_VERSION:
+        raise ValueError("Unsupported or incompatible model backup.")
+    examples = state.get("examples", [])
+    if not isinstance(examples, list) or len(examples) > 200000:
+        raise ValueError("Invalid backup training examples.")
+    for example in examples:
+        if len(example.get("features", [])) != INPUT_SIZE + 16 or example.get("label") not in (0, 1):
+            raise ValueError("Backup contains an invalid training example.")
+    return state
+
+
+def review_with_oxion(state, strategy, payload, local_prediction):
+    api_key = _secret("OXIONAI_API_KEY")
+    if not api_key:
+        return {"enabled": False, "reason": "OXIONAI_API_KEY is not configured."}
+    model = _secret("OXIONAI_MODEL", "oxionai")
+    prompt = {"role": "user", "content": json.dumps({
+        "task": "Review this local price-action model prediction. Do not invent missing market facts. Return JSON with assessment, concerns, missing_evidence, and feedback_label. Your feedback is advisory, not ground truth.",
+        "strategy": strategy, "signal_evidence": payload, "local_prediction": local_prediction,
+        "instruction": "Do not modify strategy rules. Do not claim certainty. feedback_label must be positive, non_positive, or uncertain."
+    }, default=str)}
+    response = requests.post("https://oxionai.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"model": model, "messages": [prompt], "temperature": .1,
+              "response_format": {"type": "json_object"}}, timeout=35)
+    response.raise_for_status()
+    body = response.json()
+    content = body["choices"][0]["message"]["content"]
+    try:
+        feedback = json.loads(content)
+    except (TypeError, ValueError):
+        feedback = {"assessment": str(content)[:3000], "feedback_label": "uncertain"}
+    record = {"strategy": strategy, "local_prediction": local_prediction, "oxion_feedback": feedback,
+              "recorded_at": datetime.now(timezone.utc).isoformat(), "validated": False}
+    state.setdefault("feedback", []).append(record)
+    return {"enabled": True, "feedback": feedback}
