@@ -9,6 +9,7 @@ from opening_range_strategy import (
     detect_opening_range_buy,
     is_opening_gain_eligible,
     opening_candle_gain_pct,
+    eligibility_candle_from_15m,
 )
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -50,6 +51,16 @@ class OpeningRangeStrategyTests(unittest.TestCase):
         self.assertTrue(is_opening_gain_eligible(candle(9, 15, 100, 110, 99, 103)))
         self.assertTrue(is_opening_gain_eligible(candle(9, 15, 100, 110, 99, 109)))
         self.assertFalse(is_opening_gain_eligible(candle(9, 15, 100, 111, 99, 109.01)))
+
+    def test_eligibility_uses_0915_fifteen_minute_candle_not_0925(self):
+        rows = [
+            candle(9, 15, 100, 110, 99, 104),
+            candle(9, 25, 100, 120, 99, 115),
+        ]
+        selected = eligibility_candle_from_15m(rows, DAY)
+        self.assertEqual(selected["timestamp"].time(), time(9, 15))
+        self.assertAlmostEqual(opening_candle_gain_pct(selected), 4.0)
+        self.assertIsNone(opening_candle_gain_pct(rows[1]))
 
     def test_eligibility_candle_must_meet_gain_filter(self):
         invalid_eligibility = candle(9, 15, 100, 105, 99, 102.99)
