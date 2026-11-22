@@ -40,7 +40,7 @@ with st.expander("Strategy rules", expanded=False):
         **Mandatory stock-selection filter (applies to all three strategies)**
         - Only consider a stock when its 09:25–09:30 five-minute candle gains 3.0% to 9.0% from its open, inclusive.
         - Gain formula: ((09:30 close − 09:25 open) / 09:25 open) × 100.
-        - Stocks outside this range are excluded before either strategy is evaluated.
+        - Stocks outside this range are excluded before all three strategies are evaluated.
 
         **Strategy 1 — Opening-range breakout**
         - 09:15 candle closes bullish.
