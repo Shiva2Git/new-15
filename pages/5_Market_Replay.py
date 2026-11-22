@@ -21,7 +21,7 @@ SOURCE = "Yahoo Finance"
 BATCH_SIZE = 20
 st.set_page_config(page_title="Market Replay", page_icon="⏪", layout="wide")
 st.title("⏪ Historical Market Replay")
-st.caption("Recreate a historical NSE session with your actual three NEW-15 strategies. Historical replay is sandbox-only and never places broker orders.")
+st.caption("Recreate a historical NSE session with your actual four NEW-15 strategies. Historical replay is sandbox-only and never places broker orders.")
 
 universe_path = __import__("pathlib").Path(__file__).resolve().parents[1] / "nifty500.csv"
 universe = []
@@ -350,7 +350,7 @@ if state and state.get("date") == selected_day.isoformat():
         m4.metric("Telegram BUY alerts", f"{len(current['alerts']):,}")
 
         st.markdown("#### Mandatory stock selection · 09:15–09:30 candle")
-        st.caption("Only stocks whose first completed 15-minute candle closes 3.00%–9.00% above its open are passed to Strategies 1, 2 and 3. All other stocks are excluded before strategy evaluation.")
+        st.caption("Only stocks whose first completed 15-minute candle closes 3.00%–9.00% above its open are passed to Strategies 1, 2, 3 and 4. All other stocks are excluded before strategy evaluation.")
         if current["eligible_symbols"]:
             eligible_frame = pd.DataFrame(current["eligible_symbols"])
             eligible_frame = eligible_frame.rename(columns={
