@@ -14,6 +14,7 @@ from database import (
     save_historical_15m_candles,
 )
 from fib_strategy import calculate_fib_levels, backtest_fib_reversal_sequences
+from box_range_strategy import backtest_box_range_breakout
 from bullish_reversal_strategy import backtest_bullish_reversal_breakout
 from opening_range_strategy import backtest_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
 from telegram_alerts import send_backtest_report
@@ -28,16 +29,16 @@ st.set_page_config(page_title="Unified Strategy Backtest", page_icon="🧪", lay
 st.title("🧪 Unified Historical Backtest")
 st.caption(
     "Yahoo Finance 15-minute strategy and eligibility data. Select one trading day, download the full EQ universe, "
-    "run all three strategies independently, and send matching setups to Telegram. Angel One is not used by this page."
+    "run all four strategies independently, and send matching setups to Telegram. Angel One is not used by this page."
 )
 
 with st.expander("Strategy rules", expanded=False):
     st.markdown(
         """
-        **Mandatory stock-selection filter (applies to all three strategies)**
+        **Mandatory stock-selection filter (applies to all four strategies)**
         - Only consider a stock when its 09:15–09:30 fifteen-minute candle gains 3.0% to 9.0% from its open, inclusive.
         - Gain formula: ((09:30 close − 09:15 open) / 09:15 open) × 100.
-        - Stocks outside this range are excluded before all three strategies are evaluated.
+        - Stocks outside this range are excluded before all four strategies are evaluated.
 
         **Strategy 1 — Opening-range breakout**
         - 09:15 candle closes bullish.
@@ -323,6 +324,28 @@ if status == "backtesting":
                     "quality_label": reversal_result["quality_label"],
                 })
 
+            box_result = backtest_box_range_breakout(candles, 2.0)
+            if box_result:
+                results.append({
+                    "date": selected_day.isoformat(),
+                    "symbol": symbol,
+                    "company": company_by_symbol.get(symbol, symbol),
+                    "strategy": "Strategy 4 · Box Range Breakout + Retest",
+                    "eligibility_15m_gain_pct": first_candle_gain,
+                    "signal_time": box_result["signal_time"].strftime("%H:%M"),
+                    "fib_level": f"Box ₹{box_result['box_low']:.2f}–₹{box_result['box_high']:.2f}",
+                    "entry": float(box_result["entry_price"]),
+                    "stop": float(box_result["stop_price"]),
+                    "target": float(box_result["target_price"]),
+                    "exit": float(box_result["exit_price"]),
+                    "exit_time": box_result["exit_time"].strftime("%H:%M"),
+                    "outcome": box_result["outcome"],
+                    "return_pct": float(box_result["return_pct"]),
+                    "realized_r": float(box_result["realized_r"]),
+                    "box_candles": int(box_result["box_candles"]),
+                    "upper_touches": int(box_result["upper_touches"]),
+                    "lower_touches": int(box_result["lower_touches"]),
+                })
             if opening:
                 fib_levels = calculate_fib_levels(opening["low"], opening["high"])
                 fib_results = backtest_fib_reversal_sequences(candles, fib_levels, 1.0)
