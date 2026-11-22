@@ -1,0 +1,71 @@
+import streamlit as st
+
+from ml_learning import add_outcome, backup_bytes, load_state, restore_bytes, save_state, train
+
+st.set_page_config(page_title="Local ML/DL Model Lab", page_icon="🧠", layout="wide")
+st.title("🧠 Local ML / Deep Learning Model Lab")
+st.caption("A lightweight neural network runs inside the Streamlit app process. Model state is persisted to a private GitHub Gist because Community Cloud local files are ephemeral.")
+
+try:
+    state = load_state()
+    storage_error = None
+except Exception as exc:
+    state = None
+    storage_error = str(exc)
+
+if storage_error:
+    st.error(f"Could not load persistent model state: {storage_error}")
+elif state is not None:
+    a, b, c = st.columns(3)
+    a.metric("Model version", state.get("model_version", 0))
+    b.metric("Resolved examples", len(state.get("examples", [])))
+    c.metric("Trained", "Yes" if state.get("trained") else "Not yet")
+    if state.get("metrics"):
+        st.json(state["metrics"])
+    st.info("The network learns from completed outcome labels. OxionAI feedback is stored separately and is never treated as a verified result.")
+
+    st.subheader("Record a resolved alert outcome")
+    with st.form("outcome_form"):
+        strategy = st.selectbox("Strategy", ["strategy_1", "strategy_2", "strategy_3"])
+        symbol = st.text_input("Symbol")
+        outcome_r = st.number_input("Realized result in R (positive = profitable)", value=1.0, step=0.25)
+        features_json = st.text_area("Signal evidence JSON", value='{"eligibility_candle_gain_pct": 4.5}', height=110)
+        submitted = st.form_submit_button("Save verified outcome")
+    if submitted:
+        try:
+            import json
+            payload = json.loads(features_json)
+            state = add_outcome(state, strategy, payload, outcome_r, symbol=symbol)
+            state = save_state(state)
+            st.success("Verified outcome saved to private persistent model storage.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Could not save outcome: {exc}")
+
+    st.subheader("Train local neural network")
+    st.caption("Training is enabled only after 50 resolved examples with both positive and non-positive outcomes.")
+    if st.button("Train / retrain model", disabled=len(state.get("examples", [])) < 50):
+        try:
+            state = train(state)
+            state = save_state(state)
+            st.success("Model training completed and new version persisted.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Training failed: {exc}")
+
+    st.subheader("Backup and restore")
+    raw = backup_bytes(state)
+    st.download_button("Download local model backup", raw, "new15_local_model_backup.json", "application/json")
+    uploaded = st.file_uploader("Import a model backup", type=["json"])
+    if uploaded and st.button("Validate and restore uploaded backup"):
+        try:
+            restored = restore_bytes(uploaded.getvalue())
+            save_state(restored)
+            st.success("Backup validated and restored to persistent storage.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Restore rejected: {exc}")
+else:
+    st.warning("Model state is unavailable.")
+    st.markdown("Add these Streamlit Secrets to enable durable storage:")
+    st.code("MODEL_GIST_ID = \"your-private-gist-id\"\nMODEL_GIST_TOKEN = \"github-token-with-gist-scope\"\nOXIONAI_API_KEY = \"your-oxionai-key\"\nOXIONAI_MODEL = \"model-id-from-oxionai-models\"")
