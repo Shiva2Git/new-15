@@ -787,3 +787,21 @@ def get_historical_1h_symbols(trade_date=None, source=None):
     with connection() as conn:
         rows = conn.execute("SELECT DISTINCT symbol FROM historical_1h_candles" + where + " ORDER BY symbol", tuple(params)).fetchall()
     return [row["symbol"] for row in rows]
+
+def get_historical_1h_context_symbols(min_candles=24, source=None):
+    init_db()
+    clauses = []
+    params = []
+    if source is not None:
+        clauses.append("source=?")
+        params.append(str(source))
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    params.append(int(min_candles))
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT symbol FROM historical_1h_candles" + where
+            + " GROUP BY symbol HAVING COUNT(*) >= ? ORDER BY symbol",
+            tuple(params),
+        ).fetchall()
+    return [row["symbol"] for row in rows]
+
