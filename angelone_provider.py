@@ -1,7 +1,7 @@
 import json
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -214,7 +214,7 @@ def get_1h_candles(symbol, symbol_token, now=None, lookback_days=14):
         cached = _one_hour_cache.get(cache_key)
         if cached and now_ts - cached["at"] < 300:
             return cached["data"]
-    start = day - __import__("datetime").timedelta(days=int(lookback_days))
+    start = day - timedelta(days=int(lookback_days))
     rows = get_historical_candles(
         symbol, symbol_token, "ONE_HOUR",
         f"{start.isoformat()} 09:15",
