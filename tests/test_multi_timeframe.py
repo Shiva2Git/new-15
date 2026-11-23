@@ -26,7 +26,15 @@ def candle(stamp, open_price=100, high=102, low=99, close=101, volume=1000):
 class MultiTimeframeTests(unittest.TestCase):
     def setUp(self):
         self.cutoff = datetime.fromisoformat("2026-11-23T10:15:00+05:30")
-        self.h1 = [candle("2026-11-23T09:15:00", 100, 105, 99, 104)]
+        self.h1 = [
+            candle("2026-11-20T09:15:00", 100, 105, 99, 104),
+            candle("2026-11-20T10:15:00", 104, 106, 103, 105),
+            candle("2026-11-20T11:15:00", 105, 107, 104, 106),
+            candle("2026-11-20T12:15:00", 106, 108, 105, 107),
+            candle("2026-11-20T13:15:00", 107, 109, 106, 108),
+            candle("2026-11-23T09:15:00", 100, 105, 99, 104),
+            candle("2026-11-23T10:15:00", 104, 107, 103, 106),
+        ]
         self.m15 = [
             candle("2026-11-23T09:15:00"),
             candle("2026-11-23T09:30:00"),
@@ -34,6 +42,10 @@ class MultiTimeframeTests(unittest.TestCase):
             candle("2026-11-23T10:00:00"),
         ]
         self.m5 = [
+            candle("2026-11-23T09:45:00"),
+            candle("2026-11-23T09:50:00"),
+            candle("2026-11-23T09:55:00"),
+            candle("2026-11-23T10:00:00"),
             candle("2026-11-23T10:05:00"),
             candle("2026-11-23T10:10:00", 100, 103, 99, 102),
             candle("2026-11-23T10:15:00", 102, 105, 101, 104),
@@ -45,7 +57,7 @@ class MultiTimeframeTests(unittest.TestCase):
         )
         self.assertIsNotNone(payload)
         self.assertEqual(set(payload["timeframes"]), {"1h", "15m", "5m"})
-        self.assertEqual(len(payload["timeframes"]["1h"]), 1)
+        self.assertEqual(len(payload["timeframes"]["1h"]), 6)
         self.assertEqual(len(payload["timeframes"]["15m"]), 4)
         self.assertEqual(
             payload["timeframes"]["5m"][-1]["timestamp"],
@@ -64,8 +76,8 @@ class MultiTimeframeTests(unittest.TestCase):
             "TEST", "Test Co", 4.5, self.h1, self.m15, self.m5, self.cutoff
         )
         self.assertIsNotNone(payload)
-        self.assertEqual(payload["timeframes"]["1h"][0]["open"], 100.0)
-        self.assertEqual(payload["timeframes"]["1h"][0]["close"], 104.0)
+        self.assertEqual(payload["timeframes"]["1h"][-1]["open"], 100.0)
+        self.assertEqual(payload["timeframes"]["1h"][-1]["close"], 104.0)
 
     def test_ai_whitelist_keeps_timeframes_and_removes_strategy_outputs(self):
         payload = _price_action_payload([{
