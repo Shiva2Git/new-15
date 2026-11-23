@@ -50,6 +50,8 @@ def _validate_candidate(candidate, stock, candles, candles_5m, now):
     by_time = {c["timestamp"]: c for c in candles_5m}
     if reversal_time not in by_time:
         return None, "Reversal trigger timestamp is not in the supplied completed 5-minute candles."
+    if not candles_5m or reversal_time != candles_5m[-1]["timestamp"]:
+        return None, "BUY must trigger on the latest completed 5-minute candle."
     age = now - (reversal_time + timedelta(minutes=5))
     if age < timedelta(0) or age > MAX_SIGNAL_AGE:
         return None, "Reversal confirmation is not fresh."
