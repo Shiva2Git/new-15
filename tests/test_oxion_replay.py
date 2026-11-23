@@ -20,7 +20,10 @@ class OxionReplayTests(unittest.TestCase):
         self.stock = build_replay_stock_payload("PGIL", "Pearl Global", 6.03, self.rows, self.current)
         self.candidate = {
             "symbol": "PGIL", "decision": "BUY", "confidence": 86,
-            "reversal_type": "Sweep and bullish displacement",
+            "reversal_type": "Bullish pullback and reclaim",
+            "trend_structure": "Higher high followed by higher low after bullish impulse.",
+            "pullback_zone": "Retest of prior breakout support between 102 and 104.",
+            "trigger_evidence": "Current completed candle reclaimed 104 with bullish displacement.",
             "reversal_candle_time": self.current.isoformat(),
             "evidence_candle_times": [
                 (self.current - timedelta(minutes=15)).isoformat(),
@@ -50,6 +53,11 @@ class OxionReplayTests(unittest.TestCase):
     def test_unknown_evidence_candle_rejected(self):
         candidate = dict(self.candidate, evidence_candle_times=[(self.current + timedelta(minutes=15)).isoformat()])
         self.assertIn("not visible", validate_replay_candidate(candidate, self.stock, self.current)[1])
+
+
+    def test_buy_without_pullback_evidence_is_rejected(self):
+        candidate = dict(self.candidate, pullback_zone="")
+        self.assertIn("pullback zone", validate_replay_candidate(candidate, self.stock, self.current)[1])
 
     def test_wrong_symbol_rejected(self):
         candidate = dict(self.candidate, symbol="OTHER")
