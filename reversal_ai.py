@@ -8,7 +8,15 @@ import requests
 from database import get_app_setting
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_DEFAULT_MODEL = "gemini-3.1-pro-preview"
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FREE_MODEL_PREFERENCE = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3-flash",
+    "gemini-2.5-flash-lite",
+)
 PROVIDER_SETTING_KEY = "reversal_ai_provider"
 BACKUP_SETTING_KEY = "reversal_ai_oxion_backup_enabled"
 SUPPORTED_PROVIDERS = ("Gemini", "OxionAI")
@@ -76,23 +84,25 @@ def resolve_gemini_model(api_key=None):
     configured = str(_secret("GEMINI_MODEL", GEMINI_DEFAULT_MODEL) or GEMINI_DEFAULT_MODEL).strip()
     models = get_gemini_models(api_key)
     ids = {str(item.get("id")) for item in models}
-    if configured in ids:
+    if configured in GEMINI_FREE_MODEL_PREFERENCE and configured in ids:
         return configured
-    if GEMINI_DEFAULT_MODEL in ids:
-        return GEMINI_DEFAULT_MODEL
-    flash_models = sorted(
+    for model_id in GEMINI_FREE_MODEL_PREFERENCE:
+        if model_id in ids:
+            return model_id
+    available_free_flash = sorted(
         model_id for model_id in ids
-        if "flash" in model_id.lower() and not any(
-            marker in model_id.lower() for marker in ("preview", "experimental", "exp")
-        )
+        if "flash" in model_id.lower()
+        and "lite" in model_id.lower()
+        and not any(marker in model_id.lower() for marker in ("preview", "experimental", "exp"))
     )
-    if flash_models:
-        return flash_models[-1]
+    if available_free_flash:
+        return available_free_flash[-1]
     raise RuntimeError(
-        f"Configured GEMINI_MODEL '{configured}' is unavailable and no supported stable Flash model "
-        f"was found for this API key. Available generation models: {', '.join(sorted(ids)) or 'none'}. "
-        "Update GEMINI_MODEL in Streamlit Secrets to a model listed by the Gemini API."
+        "No supported free-tier Gemini Flash model was found for this API key. "
+        f"Available generation models: {', '.join(sorted(ids)) or 'none'}. "
+        "Check the Gemini API free-tier model availability and quota."
     )
+
 
 def _price_action_payload(stocks):
     allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode")
