@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
 from reversal_ai import analyze_reversal_candidates
-from multi_timeframe import aggregate_1h_from_15m, build_timeframe_payload
+from multi_timeframe import build_timeframe_payload
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ def monitor_oxion_reversals(trade_date=None):
     if not (time(9, 46) <= now.time() <= time(15, 31)):
         raise RuntimeError("OxionAI reversal monitoring runs from 9:46 AM to 3:31 PM IST.")
 
-    from angelone_provider import get_15m_candles, get_nse_eq_token_map
+    from angelone_provider import get_15m_candles, get_historical_candles, get_nse_eq_token_map
     from telegram_alerts import send_oxion_reversal_alert
 
     watchlist = get_watchlist(trade_date.isoformat())
@@ -142,6 +142,16 @@ def monitor_oxion_reversals(trade_date=None):
             raw = get_15m_candles(symbol, token, trade_date, now)
             candles = _completed_candles(raw, trade_date, now)
             from angelone_provider import get_5m_candles
+            raw_1h = get_historical_candles(
+                symbol, token, "ONE_HOUR",
+                f"{trade_date.isoformat()} 09:15",
+                now.astimezone(IST).strftime("%Y-%m-%d %H:%M")
+            )
+            candles_1h = [
+                item for item in normalize_candle_rows(raw_1h, IST)
+                if item["timestamp"].date() == trade_date
+                and item["timestamp"] + timedelta(minutes=60) <= now
+            ]
             raw_5m = get_5m_candles(symbol, token, now)
             candles_5m = [
                 item for item in normalize_candle_rows(raw_5m, IST)
@@ -169,7 +179,7 @@ def monitor_oxion_reversals(trade_date=None):
             cutoff = now
             payload = build_timeframe_payload(
                 symbol, str(stock["company"] or symbol), opening_gain,
-                aggregate_1h_from_15m(candles, cutoff), candles, candles_5m, cutoff
+                candles_1h, candles, candles_5m, cutoff
             )
             if not payload:
                 continue
