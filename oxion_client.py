@@ -223,7 +223,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                 "pullback_zone": "visible price zone and candle evidence",
                 "trigger_evidence": "latest visible completed candle trigger",
                 "reversal_candle_time": "exact timestamp of latest completed 5M trigger candle",
-                "evidence_candle_times": ["exact supplied timestamps only"],
+                "evidence_candle_times": ["exact supplied completed 5M timestamps only"],
                 "entry_price": "number or null",
                 "stop_loss": "number or null",
                 "target_1": "number or null",
@@ -237,7 +237,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
         "rules": [
             "Return exactly one candidate per supplied stock.",
             "BUY reversal_candle_time must equal that stock's latest completed 5M candle timestamp.",
-            "All evidence timestamps must be in that stock's supplied candles.",
+            "All evidence timestamps must be exact timestamps from that stock's supplied completed 5M candles.",
             "Never infer a signal from candles after replay_timestamp.",
             "Never send a delayed BUY for a reversal candle earlier than the current replay candle.",
             "BUY requires bullish structure, a controlled pullback, a held support area, a current completed-candle trigger, and valid risk levels.",
