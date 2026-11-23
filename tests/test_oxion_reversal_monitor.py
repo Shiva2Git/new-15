@@ -61,7 +61,7 @@ class OxionReversalValidationTests(unittest.TestCase):
 
     def test_unprovided_reversal_timestamp_rejected(self):
         candidate = dict(self.candidate, reversal_candle_time=(self.reversal_time - timedelta(minutes=5)).isoformat())
-        self.assertIn("not in the supplied completed 5-minute", self.validate(candidate)[1])
+        self.assertIn("latest completed 5-minute", self.validate(candidate)[1])
 
     def test_stale_reversal_rejected(self):
         candidate = dict(self.candidate, reversal_candle_time=(self.reversal_time - timedelta(minutes=60)).isoformat())
