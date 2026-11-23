@@ -15,7 +15,7 @@ from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
 from box_range_strategy import detect_box_range_breakout
 from telegram_alerts import send_market_replay_buy_alert
 from stock_chart import build_stock_chart
-from oxion_client import analyze_replay_reversal_candidates
+from reversal_ai import analyze_replay_reversal_candidates
 from oxion_replay import build_replay_stock_payload, validate_replay_candidate
 
 IST = ZoneInfo("Asia/Kolkata")
