@@ -388,14 +388,24 @@ alert_rows = get_fib_alerts(selected_date.isoformat())
 if alert_rows:
     alert_frame = pd.DataFrame([dict(row) for row in alert_rows])
     alert_view = alert_frame[[
-        "symbol","company","candle_time","fib_ratio","fib_price",
-        "signal_price","candle_low","candle_close","status","error"
+        "symbol","company","fib_ratio","fib_price","sweep_time","sweep_low",
+        "sweep_close","swept_levels","candle_time","signal_price",
+        "candle_low","candle_close","status","telegram_message_id","telegram_chat_id","error"
     ]].copy()
     alert_view.columns = [
-        "Symbol","Company","15m candle","Fib level","Level price (₹)",
-        "Signal close (₹)","Candle low (₹)","Candle close (₹)","Telegram status","Error"
+        "Symbol","Company","Actual swept Fib","Fib price (₹)","B sweep candle",
+        "B sweep low (₹)","B sweep close (₹)","All swept levels",
+        "D confirmation candle","BUY reference (₹)","D candle low (₹)",
+        "D candle close (₹)","Telegram status","Telegram message ID",
+        "Delivered chat ID","Delivery error"
     ]
     st.dataframe(alert_view,use_container_width=True,hide_index=True)
+    st.download_button(
+        "⬇️ Download Fibonacci alert audit CSV",
+        alert_view.to_csv(index=False).encode("utf-8"),
+        f"fibonacci_alert_audit_{selected_date.isoformat()}.csv",
+        "text/csv"
+    )
 else:
     st.caption("No Fibonacci sweep alerts recorded for this date yet.")
 
