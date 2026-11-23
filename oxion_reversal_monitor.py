@@ -27,12 +27,12 @@ def _completed_candles(raw, trade_date, now):
 
 def _validate_candidate(candidate, stock, candles, now):
     if not isinstance(candidate, dict):
-        return None, "OxionAI candidate is not an object."
+        return None, "AI candidate is not an object."
     symbol = str(candidate.get("symbol", "")).strip().upper()
     if symbol != str(stock["symbol"]).strip().upper():
         return None, "Returned symbol does not match the selected stock."
     if str(candidate.get("decision", "")).upper() != "BUY":
-        return None, "OxionAI classified this stock as WATCH or NO_TRADE."
+        return None, "AI classified this stock as WATCH or NO_TRADE."
     try:
         confidence = int(candidate.get("confidence"))
         entry = float(candidate["entry_price"])
@@ -41,7 +41,7 @@ def _validate_candidate(candidate, stock, candles, now):
         target_2 = float(candidate["target_2"])
         reversal_time = datetime.fromisoformat(str(candidate["reversal_candle_time"]))
     except (TypeError, ValueError, KeyError):
-        return None, "OxionAI response is missing valid confidence, price or candle-time fields."
+        return None, "AI response is missing valid confidence, price or candle-time fields."
     if confidence < MIN_CONFIDENCE:
         return None, f"Confidence below {MIN_CONFIDENCE}%."
     if not (0 < stop < entry < target_1 <= target_2):
@@ -67,7 +67,10 @@ def _validate_candidate(candidate, stock, candles, now):
         return None, "Rationale or invalidation explanation is missing."
     return {
         "confidence": confidence,
-        "reversal_type": str(candidate.get("reversal_type", "Bullish reversal"))[:100],
+        "reversal_type": str(candidate.get("reversal_type", "Bullish pullback"))[:100],
+        "trend_structure": str(candidate.get("trend_structure", ""))[:350],
+        "pullback_zone": str(candidate.get("pullback_zone", ""))[:350],
+        "trigger_evidence": str(candidate.get("trigger_evidence", ""))[:350],
         "reversal_candle_time": reversal_time.isoformat(),
         "evidence_candle_times": [str(x) for x in evidence_times[:6]],
         "entry_price": entry,
@@ -207,12 +210,13 @@ def monitor_oxion_reversals(trade_date=None):
                 alert = {
                     "alert_key": alert_key,
                     "symbol": symbol,
-                    "alert_type": "OXIONAI_REVERSAL_BUY",
+                    "alert_type": "AI_PULLBACK_BUY",
                     "timeframe": "15m",
                     "candle_time": signal_time,
                     "payload": {
                         **valid,
                         "model": response.get("model", ""),
+                        "provider": response.get("provider", ""),
                         "usage": response.get("usage", {}),
                         "opening_candle_rule": "09:15-09:30 gain 3%-9%",
                     },
