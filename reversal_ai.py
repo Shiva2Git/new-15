@@ -82,6 +82,23 @@ def resolve_gemini_model(api_key=None):
         )
     return configured
 
+def _price_action_payload(stocks):
+    allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode", "candles")
+    allowed_candle_fields = ("timestamp", "open", "high", "low", "close", "volume")
+    cleaned = []
+    for stock in stocks or []:
+        if not isinstance(stock, dict):
+            continue
+        item = {key: stock[key] for key in allowed_stock_fields if key in stock and key != "candles"}
+        item["candles"] = [
+            {key: candle[key] for key in allowed_candle_fields if key in candle}
+            for candle in (stock.get("candles") or [])
+            if isinstance(candle, dict)
+        ]
+        cleaned.append(item)
+    return cleaned
+
+
 def _extract_json(content):
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError("Selected AI provider returned an empty response.")
@@ -165,6 +182,7 @@ def _complete(provider, messages, timeout=55):
     return _completion(messages, timeout=timeout)
 
 def analyze_reversal_candidates(stocks):
+    stocks = _price_action_payload(stocks)
     from oxion_client import analyze_reversal_candidates as oxion_analysis
     provider = get_active_reversal_provider()
     if provider == "OxionAI":
@@ -234,6 +252,7 @@ def analyze_reversal_candidates(stocks):
 
 
 def analyze_replay_reversal_candidates(stocks, replay_timestamp):
+    stocks = _price_action_payload(stocks)
     from oxion_client import analyze_replay_reversal_candidates as oxion_replay
     provider = get_active_reversal_provider()
     if provider == "OxionAI":
