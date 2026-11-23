@@ -11,7 +11,7 @@ class OxionReversalValidationTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 11, 23, 12, 0, tzinfo=IST)
         self.stock = {"symbol": "PGIL", "company": "Pearl Global", "gain_pct": 6.03}
-        self.reversal_time = self.now - timedelta(minutes=30)
+        self.reversal_time = self.now - timedelta(minutes=45)
         self.candles = [
             {"timestamp": self.reversal_time, "open": 100, "high": 103, "low": 98, "close": 102, "volume": 1000},
             {"timestamp": self.reversal_time + timedelta(minutes=15), "open": 102, "high": 105, "low": 101, "close": 104, "volume": 1200},
