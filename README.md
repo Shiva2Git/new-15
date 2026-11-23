@@ -12,18 +12,20 @@ Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, in
 
 ## Global reversal AI provider
 
-The sidebar has one global **Active provider for Live + Historical Replay** selector. It is persisted in SQLite and controls both the live 15-minute reversal monitor and Historical Market Replay. Switching providers changes the next AI request in both workflows; it does not change the opening-stock selection, the four existing strategies, candle data sources, or Telegram safety validation. OXIONAI remains available as a separate provider choice. The default provider is OxionAI. Provider failures are surfaced rather than silently switching to the other provider.
+The sidebar has one global **Active provider for Live + Historical Replay** selector. Gemini is the default provider and OxionAI remains independently selectable. The same provider router is used by live reversal detection and Historical Market Replay. Gemini failures can optionally fall back to OxionAI; this is enabled by default and can be disabled in the sidebar. Fallback calls use the OxionAI API and may incur its own usage or charges. Provider errors are shown if both providers fail.
 
-For NaraRouter, add these root-level Streamlit Secrets:
+Add these root-level Streamlit Secrets:
 
 ```toml
-NARAROUTER_API_KEY = "sk-nry-your-key"
-NARAROUTER_MODEL = "deepseek-3.2"
+GEMINI_API_KEY = "your-google-ai-studio-api-key"
+GEMINI_MODEL = "gemini-2.5-flash"
+OXIONAI_API_KEY = "your-oxionai-api-key"
+OXIONAI_MODEL = "optional-exact-model-id"
 ```
 
-`NARAROUTER_MODEL` is optional; when omitted, the app selects the first model returned by the authenticated `/v1/models` endpoint. If configured, the model must be present in that account's available model list. Use the dashboard's **Test [provider] connection** button after changing the provider. OxionAI continues to use `OXIONAI_API_KEY` and optional `OXIONAI_MODEL`. Never commit provider API keys to Git.
+The dashboard **Test Gemini connection** button verifies model discovery and confirms that the configured model supports `generateContent`. The default model is `gemini-2.5-flash`; it must appear in the models available to the API key. Get a key from Google AI Studio. Free-tier limits and model availability vary by account, region and time; check Google AI Studio before relying on free quota. Never commit API keys.
 
-NaraRouter uses the documented OpenAI-compatible `https://router.bynara.id/v1/chat/completions` endpoint, Bearer authentication, and `reasoning_effort="medium"`. Both providers return the same structured reversal schema so the existing local confidence, freshness, entry/stop/target and point-in-time replay checks remain in force. No automatic trading is performed.
+Both providers return the same structured reversal schema. Existing local confidence, freshness, entry/stop/target and point-in-time replay validation remain in force. Replay sends only candles visible at the simulated time. No automatic trading is performed.
 
 ## Three-agent intelligence
 
