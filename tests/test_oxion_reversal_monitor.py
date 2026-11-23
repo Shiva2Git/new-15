@@ -19,7 +19,10 @@ class OxionReversalValidationTests(unittest.TestCase):
         ]
         self.candidate = {
             "symbol": "PGIL", "decision": "BUY", "confidence": 85,
-            "reversal_type": "Liquidity sweep and bullish displacement",
+            "reversal_type": "Bullish pullback and reclaim",
+            "trend_structure": "Higher high followed by higher low after bullish impulse.",
+            "pullback_zone": "Retest of prior breakout support between 101 and 103.",
+            "trigger_evidence": "Latest completed candle rejected 103 and closed at 105.",
             "reversal_candle_time": self.reversal_time.isoformat(),
             "evidence_candle_times": [self.reversal_time.isoformat()],
             "entry_price": 105, "stop_loss": 98, "target_1": 112, "target_2": 119,
@@ -32,6 +35,11 @@ class OxionReversalValidationTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(result["confidence"], 85)
         self.assertEqual(result["entry_price"], 105)
+
+
+    def test_buy_without_pullback_evidence_is_rejected(self):
+        candidate = dict(self.candidate, pullback_zone="")
+        self.assertIn("pullback zone", _validate_candidate(candidate, self.stock, self.candles, self.now)[1])
 
     def test_wrong_symbol_rejected(self):
         candidate = dict(self.candidate, symbol="OTHER")
