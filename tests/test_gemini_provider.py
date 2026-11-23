@@ -5,6 +5,9 @@ import reversal_ai
 
 
 class GeminiProviderTests(unittest.TestCase):
+    def test_gemini_31_pro_preview_is_default_model(self):
+        self.assertEqual(reversal_ai.GEMINI_DEFAULT_MODEL, "gemini-3.1-pro-preview")
+
     def test_gemini_is_default_provider(self):
         with patch.object(reversal_ai, "get_app_setting", return_value=None):
             self.assertEqual(reversal_ai.get_active_reversal_provider(), "Gemini")
