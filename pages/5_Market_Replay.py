@@ -379,7 +379,7 @@ def _process_oxion_replay_step(state, stamp):
     for offset in range(0, len(payloads), 6):
         batch = payloads[offset:offset + 6]
         try:
-            response = analyze_replay_reversal_candidates(batch, stamp.isoformat())
+            response = analyze_replay_reversal_candidates(batch, replay_cutoff.isoformat())
             candidates = response.get("candidates")
             if not isinstance(candidates, list):
                 raise RuntimeError("OxionAI replay response has no candidates array.")
