@@ -114,7 +114,7 @@ class FibonacciReversalTests(unittest.TestCase):
         start = datetime(2026, 11, 20, 9, 15)
         rows = [
             c(start, 111, 112, 110.5, 111.5),
-            c(start + timedelta(minutes=15), 111.5, 111.8, 106.5, 110.5),
+            c(start + timedelta(minutes=15), 111.5, 111.8, 103.5, 110.5),
             c(start + timedelta(minutes=30), 109, 114, 108, 113),
             c(start + timedelta(minutes=45), 113, 116, 112.5, 115),
         ]
