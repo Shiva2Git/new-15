@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
 from reversal_ai import analyze_reversal_candidates
+from multi_timeframe import aggregate_1h_from_15m, build_timeframe_payload
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ def _completed_candles(raw, trade_date, now):
     ]
 
 
-def _validate_candidate(candidate, stock, candles, now):
+def _validate_candidate(candidate, stock, candles, candles_5m, now):
     if not isinstance(candidate, dict):
         return None, "AI candidate is not an object."
     symbol = str(candidate.get("symbol", "")).strip().upper()
@@ -46,13 +47,13 @@ def _validate_candidate(candidate, stock, candles, now):
         return None, f"Confidence below {MIN_CONFIDENCE}%."
     if not (0 < stop < entry < target_1 <= target_2):
         return None, "Entry, stop and targets do not form a valid long setup."
-    by_time = {c["timestamp"]: c for c in candles}
+    by_time = {c["timestamp"]: c for c in candles_5m}
     if reversal_time not in by_time:
-        return None, "Reversal candle timestamp is not in the supplied completed candles."
-    age = now - (reversal_time + timedelta(minutes=15))
+        return None, "Reversal trigger timestamp is not in the supplied completed 5-minute candles."
+    age = now - (reversal_time + timedelta(minutes=5))
     if age < timedelta(0) or age > MAX_SIGNAL_AGE:
         return None, "Reversal confirmation is not fresh."
-    latest_close = float(candles[-1]["close"])
+    latest_close = float(candles_5m[-1]["close"])
     if latest_close <= stop:
         return None, "Latest completed close has already invalidated the proposed stop."
     if abs(latest_close / entry - 1) * 100 > MAX_ENTRY_DISTANCE_PCT:
@@ -60,7 +61,7 @@ def _validate_candidate(candidate, stock, candles, now):
     evidence_times = candidate.get("evidence_candle_times") or []
     allowed_times = {x.isoformat() for x in by_time}
     if not evidence_times or any(str(item) not in allowed_times for item in evidence_times):
-        return None, "Evidence candle timestamps are missing or not in supplied data."
+        return None, "Evidence timestamps must match supplied completed 5-minute candles."
     rationale = str(candidate.get("rationale", "")).strip()
     invalidation = str(candidate.get("invalidation", "")).strip()
     trend_structure = str(candidate.get("trend_structure", "")).strip()
@@ -140,6 +141,14 @@ def monitor_oxion_reversals(trade_date=None):
         try:
             raw = get_15m_candles(symbol, token, trade_date, now)
             candles = _completed_candles(raw, trade_date, now)
+            from angelone_provider import get_5m_candles
+            raw_5m = get_5m_candles(symbol, token, now)
+            candles_5m = [
+                item for item in normalize_candle_rows(raw_5m, IST)
+                if item["timestamp"].date() == trade_date
+                and time(9, 15) <= item["timestamp"].time().replace(tzinfo=None) < time(15, 30)
+                and item["timestamp"] + timedelta(minutes=5) <= now
+            ]
             eligibility = next(
                 (item for item in candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
                 None,
@@ -157,19 +166,15 @@ def monitor_oxion_reversals(trade_date=None):
                 continue
             if len(candles) < 4:
                 continue
-            prepared.append({
-                "symbol": symbol,
-                "company": str(stock["company"] or symbol),
-                "opening_gain_pct": float(opening_gain),
-                "gain_mode": str(stock["gain_mode"] or "open_close"),
-                "candles": [{
-                    "timestamp": item["timestamp"].isoformat(),
-                    "open": float(item["open"]), "high": float(item["high"]),
-                    "low": float(item["low"]), "close": float(item["close"]),
-                    "volume": int(item.get("volume", 0) or 0),
-                } for item in candles[-24:]],
-            })
-            stock_by_symbol[symbol] = (stock, candles)
+            cutoff = now
+            payload = build_timeframe_payload(
+                symbol, str(stock["company"] or symbol), opening_gain,
+                aggregate_1h_from_15m(candles, cutoff), candles, candles_5m, cutoff
+            )
+            if not payload:
+                continue
+            prepared.append(payload)
+            stock_by_symbol[symbol] = (stock, candles, candles_5m)
             stats["checked"] += 1
         except Exception as exc:
             logger.exception("OxionAI candle preparation failed for %s", symbol)
@@ -205,8 +210,8 @@ def monitor_oxion_reversals(trade_date=None):
                 if str(candidate.get("decision", "")).upper() != "BUY":
                     stats["no_trade"] += 1
                     continue
-                stock, candles = stock_by_symbol[symbol]
-                valid, reason = _validate_candidate(candidate, stock, candles, now)
+                stock, candles, candles_5m = stock_by_symbol[symbol]
+                valid, reason = _validate_candidate(candidate, stock, candles, candles_5m, now)
                 if reason:
                     stats["rejected_buy_candidates"].append(f"{symbol}: {reason}")
                     continue
