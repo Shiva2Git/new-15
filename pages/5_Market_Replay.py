@@ -81,7 +81,7 @@ if not test_mode:
 cached_symbols = set(get_historical_15m_symbols(selected_day, SOURCE))
 cached_5m_symbols = set(get_historical_5m_symbols(selected_day, SOURCE))
 cached_1h_symbols = set(get_historical_1h_symbols(selected_day, SOURCE))
-cached_1h_context_symbols = set(get_historical_1h_context_symbols(24, SOURCE))
+cached_1h_context_symbols = set(get_historical_1h_context_symbols(24, SOURCE, selected_day))
 missing_symbols = [symbol for symbol in universe if symbol not in cached_symbols or symbol not in cached_5m_symbols or symbol not in cached_1h_symbols or symbol not in cached_1h_context_symbols]
 data_col1, data_col2, data_col3 = st.columns(3)
 data_col1.metric("Symbols with 15M archive", f"{len(cached_symbols):,}")
