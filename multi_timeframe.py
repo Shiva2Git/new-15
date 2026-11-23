@@ -45,7 +45,7 @@ def build_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, 
     h1 = _clean_rows(candles_1h, cutoff, 60, 48)
     m15 = _clean_rows(candles_15m, cutoff, 15, 48)
     m5 = _clean_rows(candles_5m, cutoff, 5, 72)
-    if not h1 or not m15 or not m5:
+    if len(h1) < 6 or len(m15) < 4 or len(m5) < 6:
         return None
     return {
         "symbol": str(symbol).strip().upper(),
