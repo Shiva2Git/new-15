@@ -119,7 +119,7 @@ def analyze_reversal_candidates(stocks):
         "You are an independent NSE cash-equity price-action analyst. Find a BULLISH BUY-THE-PULLBACK "
         "setup from raw supplied OHLCV candles only. Do not run, imitate, combine, score, or learn from "
         "the user's four existing strategy engines; their signals, names, rules, scores, and outcomes "
-        "are completely separate and are not inputs. The supplied stocks have already passed the fixed "
+        "are completely separate and are not inputs. Use 1H for trend, 15M for reversal/pullback context, and the latest completed 5M candle for the trigger. The reversal_candle_time must equal the latest completed 5M timestamp and evidence_candle_times must be timestamps from the supplied 5M array. The supplied stocks have already passed the fixed "
         "09:15-09:30 15-minute 3%-9% filter; this is eligibility only, never bullish evidence. Independently "
         "assess bullish structure (higher highs/higher lows or a clear bullish impulse/breakout), a controlled "
         "retracement toward a visible prior breakout/swing/demand/base/support area, whether that area holds, "
@@ -156,7 +156,7 @@ def analyze_reversal_candidates(stocks):
         },
         "rules": [
             "Return one candidate per supplied symbol, including NO_TRADE where appropriate.",
-            "Use only timestamps present in that symbol's candle list.",
+            "Use only timestamps in the supplied timeframe arrays; reversal_candle_time and evidence_candle_times must reference supplied completed 5M candles.",
             "BUY requires bullish structure, a controlled pullback, a held support area, a current completed-candle bullish trigger, and valid entry/stop/targets.",
             "Do not output a BUY if the reversal candle is old and price has already moved too far.",
             "Never change the 3%-9% selection rule or scan outside the supplied watchlist.",
@@ -206,7 +206,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
         "pullback's minor lower high. Do not call a falling knife a pullback or chase an extended move. Use only "
         "supplied OHLCV/volume; do not invent indicators, news, prices, levels, or timestamps. BUY only when the "
         "latest visible completed candle confirms an actionable trigger now. BUY reversal_candle_time must equal "
-        "that stock's latest supplied candle timestamp. Place stop below pullback invalidation and targets at "
+        "that stock's latest completed 5M candle timestamp. Place stop below pullback invalidation and targets at "
         "visible structure. If trend, pullback, support hold, or trigger is missing, return WATCH or NO_TRADE. "
         "Return strict JSON."
     )
@@ -236,7 +236,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
         },
         "rules": [
             "Return exactly one candidate per supplied stock.",
-            "BUY reversal_candle_time must equal that stock's latest supplied candle timestamp.",
+            "BUY reversal_candle_time must equal that stock's latest completed 5M candle timestamp.",
             "All evidence timestamps must be in that stock's supplied candles.",
             "Never infer a signal from candles after replay_timestamp.",
             "Never send a delayed BUY for a reversal candle earlier than the current replay candle.",
