@@ -250,6 +250,9 @@ def monitor_oxion_reversals(trade_date=None):
                 except Exception as exc:
                     finish_agent_alert(alert_key, "failed", str(exc))
                     stats["errors"].append(f"{symbol}: Telegram delivery failed: {exc}")
+            for item in batch:
+                setting_key = f"oxion_last_analyzed:{trade_date.isoformat()}:{item['symbol']}"
+                set_app_setting(setting_key, item["timeframes"]["5m"][-1]["timestamp"])
         except Exception as exc:
             logger.exception("OxionAI reversal analysis failed")
             stats["errors"].append(f"OxionAI batch {offset // BATCH_SIZE + 1}: {exc}")
