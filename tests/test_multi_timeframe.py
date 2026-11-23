@@ -115,6 +115,43 @@ class MultiTimeframeTests(unittest.TestCase):
         self.assertIn("professional institutional trader", system)
         self.assertIn("never synthesize", system.lower())
 
+    def test_oxion_live_prompt_uses_same_professional_top_down_analysis(self):
+        import oxion_client
+        stock = {
+            "symbol": "TEST", "opening_gain_pct": 4.5,
+            "timeframes": {
+                "1h": [{"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000}],
+                "15m": [{"timestamp": "2026-11-23T10:00:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 500}],
+                "5m": [{"timestamp": "2026-11-23T10:10:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 200}],
+            },
+        }
+        with patch.object(oxion_client, "_completion", return_value=({"candidates": []}, "oxion-model", {})) as complete:
+            oxion_client.analyze_reversal_candidates([stock])
+        system = complete.call_args.args[0][0]["content"]
+        self.assertIn("1H", system)
+        self.assertIn("15M", system)
+        self.assertIn("5M", system)
+        self.assertIn("Never synthesize missing timeframe data", system)
+        self.assertIn("four existing strategy engines", system)
+
+    def test_oxion_replay_prompt_is_top_down_and_point_in_time(self):
+        import oxion_client
+        stock = {
+            "symbol": "TEST",
+            "timeframes": {
+                "1h": [{"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000}],
+                "15m": [{"timestamp": "2026-11-23T10:00:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 500}],
+                "5m": [{"timestamp": "2026-11-23T10:10:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 200}],
+            },
+        }
+        with patch.object(oxion_client, "_completion", return_value=({"candidates": []}, "oxion-model", {})) as complete:
+            oxion_client.analyze_replay_reversal_candidates([stock], self.cutoff.isoformat())
+        system = complete.call_args.args[0][0]["content"]
+        self.assertIn("1H", system)
+        self.assertIn("15M", system)
+        self.assertIn("5M", system)
+        self.assertIn("Never use future candles", system)
+
     def test_replay_buy_must_use_latest_completed_five_minute_trigger(self):
         stock = {
             "symbol": "TEST",
