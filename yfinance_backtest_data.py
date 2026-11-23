@@ -203,3 +203,47 @@ def download_yfinance_5m_batch(symbols, trade_date, retries=2):
         if rows:
             results[str(symbol).strip().upper()] = rows
     return results
+
+
+def download_yfinance_1h_batch(symbols, trade_date, retries=2):
+    if not symbols:
+        return {}
+    if isinstance(trade_date, datetime):
+        trade_date = trade_date.date()
+    if not isinstance(trade_date, date):
+        raise TypeError("trade_date must be a date.")
+    tickers = [f"{str(symbol).strip().upper()}.NS" for symbol in symbols]
+    last_error = None
+    downloaded = None
+    for attempt in range(max(int(retries), 0) + 1):
+        try:
+            downloaded = yf.download(
+                tickers=tickers,
+                start=trade_date.isoformat(),
+                end=(trade_date + timedelta(days=1)).isoformat(),
+                interval="60m",
+                group_by="ticker",
+                auto_adjust=False,
+                prepost=False,
+                progress=False,
+                threads=min(4, len(tickers)),
+                timeout=30,
+                multi_level_index=True,
+            )
+            if downloaded is not None and not downloaded.empty:
+                break
+            last_error = RuntimeError("Yahoo Finance returned no 60-minute data.")
+        except Exception as exc:
+            last_error = exc
+            logger.warning("Yahoo Finance 1h batch failed for %s: %s", symbols[0], exc)
+        if attempt < max(int(retries), 0):
+            sleep_time.sleep(2 ** attempt)
+    if downloaded is None or downloaded.empty:
+        raise RuntimeError(f"Yahoo Finance 5-minute download failed: {last_error}")
+    results = {}
+    for symbol, ticker in zip(symbols, tickers):
+        frame = _extract_ticker_frame(downloaded, ticker, len(tickers))
+        rows = normalize_yfinance_frame(frame, trade_date)
+        if rows:
+            results[str(symbol).strip().upper()] = rows
+    return results
