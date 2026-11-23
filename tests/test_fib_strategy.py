@@ -107,6 +107,25 @@ class FibonacciReversalTests(unittest.TestCase):
         self.assertEqual(signal["invalidation_price"], 107)
         self.assertEqual(signal["fib_ratio"], 0.618)
 
+    def test_deepest_swept_level_is_reported_when_multiple_levels_reclaimed(self):
+        from datetime import datetime, timedelta
+        from fib_strategy import detect_fib_reversal_sequences
+
+        start = datetime(2026, 11, 20, 9, 15)
+        rows = [
+            c(start, 111, 112, 110.5, 111.5),
+            c(start + timedelta(minutes=15), 111.5, 111.8, 106.5, 110.5),
+            c(start + timedelta(minutes=30), 109, 114, 108, 113),
+            c(start + timedelta(minutes=45), 113, 116, 112.5, 115),
+        ]
+        signals = detect_fib_reversal_sequences(rows, self.levels)
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["fib_ratio"], 0.786)
+        self.assertEqual(
+            [item["ratio"] for item in signals[0]["swept_levels"]],
+            [0.5, 0.618, 0.786],
+        )
+
     def test_first_pattern_candle_sweep_blocks_sequence(self):
         from datetime import datetime, timedelta
         from fib_strategy import detect_fib_reversal_sequences
