@@ -15,8 +15,7 @@ from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
-from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
-from database import set_app_setting
+from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, get_oxion_backup_enabled, set_oxion_backup_enabled, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -75,7 +74,16 @@ with st.sidebar:
             st.success(f"{selected_provider} connected · {active_model} · {len(available_models)} available models")
         except Exception as exc:
             st.error(f"{selected_provider} connection failed: {exc}")
-    st.caption("The selected provider analyzes only today's 3%-9% selected stocks after completed 15-minute candles and is also used by Historical Market Replay.")
+    if selected_provider == "Gemini":
+        backup_enabled = st.checkbox(
+            "Use OxionAI automatically if Gemini fails",
+            value=get_oxion_backup_enabled(),
+            key="global_reversal_ai_oxion_backup",
+            help="If Gemini is unavailable, the same request is retried through OxionAI. Disable this to avoid backup-provider API usage.",
+        )
+        if backup_enabled != get_oxion_backup_enabled():
+            set_oxion_backup_enabled(backup_enabled)
+    st.caption("The selected provider analyzes only eligible 3%-9% stocks after completed 15-minute candles and is also used by Historical Market Replay. Existing strategies are independent.")
 
     if telegram_error:
         with st.expander("Telegram configuration help"):
