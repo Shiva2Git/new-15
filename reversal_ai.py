@@ -84,23 +84,13 @@ def resolve_gemini_model(api_key=None):
     configured = str(_secret("GEMINI_MODEL", GEMINI_DEFAULT_MODEL) or GEMINI_DEFAULT_MODEL).strip()
     models = get_gemini_models(api_key)
     ids = {str(item.get("id")) for item in models}
-    if configured in ids:
-        return configured
-    if GEMINI_DEFAULT_MODEL in ids:
-        return GEMINI_DEFAULT_MODEL
-    flash_models = sorted(
-        model_id for model_id in ids
-        if "flash" in model_id.lower() and not any(
-            marker in model_id.lower() for marker in ("preview", "experimental", "exp")
+    if configured not in ids:
+        raise RuntimeError(
+            f"Configured Gemini model '{configured}' is not available to this API key. "
+            "No automatic model substitution was made. Check the exact model ID and API access. "
+            f"Available generateContent models: {', '.join(sorted(ids))}"
         )
-    )
-    if flash_models:
-        return flash_models[-1]
-    raise RuntimeError(
-        f"Configured GEMINI_MODEL '{configured}' is unavailable. "
-        f"Available generation models: {', '.join(sorted(ids)) or 'none'}. "
-        "Set GEMINI_MODEL to an exact model ID returned by the Gemini API."
-    )
+    return configured
 
 
 def _price_action_payload(stocks):
