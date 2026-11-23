@@ -125,19 +125,9 @@ def start_scheduler():
     )
 
     _scheduler.add_job(
-        scheduled_fibonacci_monitor,
-        CronTrigger(day_of_week="mon-fri", hour=9, minute=46, timezone=IST),
-        id="fib_monitor_first_after_open", **common_options
-    )
-    _scheduler.add_job(
-        scheduled_fibonacci_monitor,
-        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="1,16,31,46", timezone=IST),
-        id="fib_monitor_regular_15m", **common_options
-    )
-    _scheduler.add_job(
-        scheduled_fibonacci_monitor,
-        CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16,31", timezone=IST),
-        id="fib_monitor_market_close", **common_options
+        scheduled_fibonacci_monitor, "interval", seconds=60,
+        id="fib_monitor_every_60s", replace_existing=True,
+        max_instances=1, coalesce=True, misfire_grace_time=30,
     )
     _scheduler.add_job(
         scheduled_opening_range_monitor, "interval", seconds=60,
