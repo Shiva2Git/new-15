@@ -3,7 +3,6 @@ import logging
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from angelone_provider import get_15m_candles, get_nse_eq_token_map
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
 from oxion_client import analyze_reversal_candidates
@@ -95,6 +94,8 @@ def monitor_oxion_reversals(trade_date=None):
         raise RuntimeError("NSE is closed on weekends.")
     if not (time(9, 46) <= now.time() <= time(15, 31)):
         raise RuntimeError("OxionAI reversal monitoring runs from 9:46 AM to 3:31 PM IST.")
+
+    from angelone_provider import get_15m_candles, get_nse_eq_token_map
 
     watchlist = get_watchlist(trade_date.isoformat())
     stats = {
