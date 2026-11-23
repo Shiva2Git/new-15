@@ -38,7 +38,7 @@ def _extract_ticker_frame(downloaded, ticker, batch_size):
     return pd.DataFrame()
 
 
-def normalize_yfinance_frame(frame, trade_date):
+def normalize_yfinance_frame(frame, trade_date=None):
     if frame is None or frame.empty:
         return []
 
@@ -57,7 +57,7 @@ def normalize_yfinance_frame(frame, trade_date):
     for position, timestamp in enumerate(index):
         stamp = timestamp.to_pydatetime()
         local_time = stamp.timetz().replace(tzinfo=None)
-        if stamp.date() != trade_date or local_time < time(9, 15) or local_time >= time(15, 30):
+        if (trade_date is not None and stamp.date() != trade_date) or local_time < time(9, 15) or local_time >= time(15, 30):
             continue
 
         record = frame.iloc[position]
@@ -243,7 +243,7 @@ def download_yfinance_1h_batch(symbols, trade_date, retries=2, lookback_days=14)
     results = {}
     for symbol, ticker in zip(symbols, tickers):
         frame = _extract_ticker_frame(downloaded, ticker, len(tickers))
-        rows = normalize_yfinance_frame(frame, trade_date)
+        rows = normalize_yfinance_frame(frame, None)
         if rows:
             results[str(symbol).strip().upper()] = rows
     return results
