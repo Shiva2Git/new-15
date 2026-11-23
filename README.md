@@ -94,7 +94,7 @@ Community Cloud's local filesystem is ephemeral and an app can sleep, so do not 
 MODEL_GIST_ID = "private-gist-id"
 MODEL_GIST_TOKEN = "github-token-with-gist-scope"
 OXIONAI_API_KEY = "your-oxionai-api-key"
-OXIONAI_MODEL = "model-id-from-https://oxionai.com/v1/models"
+OXIONAI_MODEL = "optional-exact-model-id-from-https://www.oxionai.com/v1/models"
 ```
 
 The model state (weights, validated outcome examples, model version and metrics) is saved as `new15_local_model_backup.json` in that private Gist. Never commit tokens, API keys, trained model backups, or private feedback into this repository. Download and restore are available from Model Lab. Import validates the backup schema before replacing the persisted state.
@@ -105,7 +105,7 @@ Add these GitHub Actions repository secrets: `MODEL_GIST_ID`, `MODEL_GIST_TOKEN`
 
 ### OxionAI review
 
-The integration calls the OpenAI-compatible `https://oxionai.com/v1/chat/completions` endpoint after a local prediction when explicitly invoked by the signal pipeline. The response is stored as advisory feedback, not as a training label. Only independently resolved market outcomes are training labels. Configure an available model ID from the provider's `/v1/models` endpoint.
+The API client uses `https://www.oxionai.com/v1`, discovers available chat models through `/models`, and validates the configured model ID before inference. The dashboard's OxionAI connection test checks model discovery. OxionAI's independent reversal monitor reads only the existing daily selected-stock watchlist (09:15–09:30 gain 3%–9%), fetches completed 15-minute Angel One candles, and asks the model to identify potential bullish reversal points. It checks at most 24 recent completed candles per selected stock and sends stocks in batches of six. It analyzes each symbol again only after a new 15-minute candle closes. A BUY candidate must pass local validation for selected symbol, exact candle timestamps, freshness, confidence (at least 75), valid entry/stop/targets, and distance from the latest close before Telegram delivery. Rejected candidates remain non-alerts. The OxionAI message is research-only; no orders are placed. The original four strategy detectors remain independent and unchanged. The older OxionAI review of local neural-network predictions is still advisory and is stored separately from verified training outcomes.
 
 ### Learning safeguards and current scope
 
