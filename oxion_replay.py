@@ -33,6 +33,10 @@ def build_replay_stock_payload(symbol, company, gain_pct, visible_candles, curre
     }
 
 
+def build_replay_timeframe_payload(symbol, company, gain_pct, visible_15m, visible_5m, replay_cutoff):
+    from multi_timeframe import build_replay_timeframe_payload as build
+    return build(symbol, company, gain_pct, visible_15m, visible_5m, replay_cutoff)
+
 def validate_replay_candidate(candidate, stock, current_timestamp):
     if not isinstance(candidate, dict):
         return None, "AI candidate is not an object."
@@ -52,23 +56,41 @@ def validate_replay_candidate(candidate, stock, current_timestamp):
         return None, "AI response is missing valid confidence, timestamp or price fields."
     if confidence < MIN_CONFIDENCE:
         return None, f"Confidence below {MIN_CONFIDENCE}%."
-    if reversal_time != current_timestamp:
+    if stock.get("timeframes"):
+        latest_5m = (stock.get("timeframes") or {}).get("5m") or []
+        expected_trigger = _parse_timestamp(latest_5m[-1]["timestamp"]) if latest_5m else None
+        if reversal_time != expected_trigger:
+            return None, "Candidate is not confirmed on the latest completed 5M trigger candle."
+    elif reversal_time != current_timestamp:
         return None, "Candidate is not confirmed on the current replay candle; future or delayed signals are rejected."
     if not (0 < stop < entry < target_1 <= target_2):
         return None, "Entry, stop and targets do not form a valid long setup."
-    candles = stock.get("candles") or []
-    if not candles:
-        return None, "No visible replay candles were supplied."
-    latest = candles[-1]
-    latest_time = _parse_timestamp(latest["timestamp"])
-    latest_close = float(latest["close"])
-    if latest_time != current_timestamp:
-        return None, "Latest supplied candle does not match the replay clock."
+    timeframes = stock.get("timeframes") or {}
+    if timeframes:
+        candles_5m = timeframes.get("5m") or []
+        if not timeframes.get("1h") or not timeframes.get("15m") or not candles_5m:
+            return None, "Replay requires completed 1H, 15M and 5M candles."
+        latest = candles_5m[-1]
+        latest_time = _parse_timestamp(latest["timestamp"])
+        latest_close = float(latest["close"])
+        from datetime import timedelta
+        if latest_time + timedelta(minutes=5) != current_timestamp:
+            return None, "Latest completed 5M candle does not end at the replay clock."
+        allowed_times = {_parse_timestamp(item["timestamp"]) for item in candles_5m}
+    else:
+        candles = stock.get("candles") or []
+        if not candles:
+            return None, "No visible replay candles were supplied."
+        latest = candles[-1]
+        latest_time = _parse_timestamp(latest["timestamp"])
+        latest_close = float(latest["close"])
+        if latest_time != current_timestamp:
+            return None, "Latest supplied candle does not match the replay clock."
+        allowed_times = {_parse_timestamp(item["timestamp"]) for item in candles}
     if latest_close <= stop:
         return None, "Latest completed close has already invalidated the proposed stop."
     if latest_close <= 0 or abs(latest_close / entry - 1) * 100 > MAX_ENTRY_DISTANCE_PCT:
         return None, "Current replay price has moved too far from the proposed entry."
-    allowed_times = {_parse_timestamp(item["timestamp"]) for item in candles}
     evidence = candidate.get("evidence_candle_times") or []
     if not evidence:
         return None, "Evidence candle timestamps are missing."
@@ -77,7 +99,7 @@ def validate_replay_candidate(candidate, stock, current_timestamp):
     except (TypeError, ValueError):
         return None, "Evidence candle timestamps are invalid."
     if any(item not in allowed_times for item in evidence_times):
-        return None, "Evidence includes a candle that was not visible at this replay time."
+        return None, "Evidence includes a candle that was not visible in completed 5M data."
     rationale = str(candidate.get("rationale", "")).strip()
     invalidation = str(candidate.get("invalidation", "")).strip()
     trend_structure = str(candidate.get("trend_structure", "")).strip()
