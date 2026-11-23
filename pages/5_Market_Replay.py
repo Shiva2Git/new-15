@@ -361,6 +361,7 @@ def _process_oxion_replay_step(state, stamp):
     if not state.get("oxion_enabled", False):
         return
     stamp_key = stamp.isoformat()
+    replay_clock_key = (stamp + timedelta(minutes=15)).isoformat()
     if stamp_key in state.setdefault("oxion_analyzed_timestamps", []):
         return
     state["oxion_analyzed_timestamps"].append(stamp_key)
@@ -390,14 +391,14 @@ def _process_oxion_replay_step(state, stamp):
             for candidate in candidates:
                 symbol = str(candidate.get("symbol", "")).strip().upper() if isinstance(candidate, dict) else ""
                 if symbol not in stock_lookup or symbol in seen:
-                    state["oxion_results"].append({"time": stamp_key, "symbol": symbol or "UNKNOWN", "decision": "REJECTED", "reason": "Unknown or duplicate symbol in model response."})
+                    state["oxion_results"].append({"time": replay_clock_key, "symbol": symbol or "UNKNOWN", "decision": "REJECTED", "reason": "Unknown or duplicate symbol in model response."})
                     continue
                 seen.add(symbol)
                 valid, reason = validate_replay_candidate(candidate, stock_lookup[symbol], replay_cutoff)
                 if reason:
                     decision = str(candidate.get("decision", "UNKNOWN")).upper() if isinstance(candidate, dict) else "UNKNOWN"
                     state["oxion_results"].append({
-                        "time": stamp_key, "symbol": symbol,
+                        "time": replay_clock_key, "symbol": symbol,
                         "decision": decision if decision != "BUY" else "REJECTED",
                         "confidence": candidate.get("confidence") if isinstance(candidate, dict) else None,
                         "reason": reason,
@@ -415,7 +416,7 @@ def _process_oxion_replay_step(state, stamp):
                 trigger_stamp = datetime.fromisoformat(valid["reversal_candle_time"])
                 _send_replay_signal(state, symbol, "AI · Historical Reversal", trigger_stamp, valid["entry_price"], valid["stop_loss"], details)
                 state["oxion_results"].append({
-                    "time": stamp_key, "symbol": symbol, "decision": "BUY",
+                    "time": replay_clock_key, "symbol": symbol, "decision": "BUY",
                     "confidence": valid["confidence"], "reason": valid["rationale"],
                     "trend_structure": valid.get("trend_structure", ""),
                     "pullback_zone": valid.get("pullback_zone", ""),
@@ -430,7 +431,7 @@ def _process_oxion_replay_step(state, stamp):
                 })
         except Exception as exc:
             state["errors"].append(f"AI replay at {stamp.astimezone(IST).strftime('%H:%M')}: {str(exc)[:220]}")
-            state["oxion_results"].append({"time": stamp_key, "symbol": "BATCH", "decision": "ERROR", "reason": str(exc)[:220]})
+            state["oxion_results"].append({"time": replay_clock_key, "symbol": "BATCH", "decision": "ERROR", "reason": str(exc)[:220]})
 
 
 state = st.session_state.get("market_replay_state")
