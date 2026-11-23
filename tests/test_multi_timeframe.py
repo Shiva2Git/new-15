@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+
+import reversal_ai
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -79,6 +82,26 @@ class MultiTimeframeTests(unittest.TestCase):
         self.assertEqual(set(payload[0]["timeframes"]), {"1h", "15m", "5m"})
         self.assertNotIn("strategy_1_signal", payload[0])
         self.assertNotIn("strategy_signal", payload[0]["timeframes"]["1h"][0])
+
+    def test_gemini_prompt_uses_professional_top_down_timeframes(self):
+        stock = {
+            "symbol": "TEST", "opening_gain_pct": 4.5,
+            "timeframes": {
+                "1h": [{"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000}],
+                "15m": [{"timestamp": "2026-11-23T10:00:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 500}],
+                "5m": [{"timestamp": "2026-11-23T10:10:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 200}],
+            },
+        }
+        with patch.object(reversal_ai, "get_active_reversal_provider", return_value="Gemini"), patch.object(
+            reversal_ai, "_complete", return_value=({"candidates": []}, "gemini-2.5-flash", {})
+        ) as complete:
+            reversal_ai.analyze_reversal_candidates([stock])
+        system = complete.call_args.args[1][0]["content"]
+        self.assertIn("1H", system)
+        self.assertIn("15M", system)
+        self.assertIn("5M", system)
+        self.assertIn("professional institutional trader", system)
+        self.assertIn("never synthesize", system.lower())
 
     def test_replay_buy_must_use_latest_completed_five_minute_trigger(self):
         stock = {
