@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from database import get_historical_15m_candles, get_historical_15m_symbols, save_historical_15m_candles, get_historical_5m_candles, get_historical_5m_symbols, save_historical_5m_candles, get_historical_1h_candles, get_historical_1h_symbols, save_historical_1h_candles
+from database import get_historical_15m_candles, get_historical_15m_symbols, save_historical_15m_candles, get_historical_5m_candles, get_historical_5m_symbols, save_historical_5m_candles, get_historical_1h_candles, get_historical_1h_symbols, save_historical_1h_candles, get_historical_1h_context_symbols
 from yfinance_backtest_data import download_yfinance_15m_batch, download_yfinance_5m_batch, download_yfinance_1h_batch
 from opening_range_strategy import detect_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
 from bullish_reversal_strategy import detect_bullish_reversal_breakout
@@ -81,7 +81,8 @@ if not test_mode:
 cached_symbols = set(get_historical_15m_symbols(selected_day, SOURCE))
 cached_5m_symbols = set(get_historical_5m_symbols(selected_day, SOURCE))
 cached_1h_symbols = set(get_historical_1h_symbols(selected_day, SOURCE))
-missing_symbols = [symbol for symbol in universe if symbol not in cached_symbols or symbol not in cached_5m_symbols or symbol not in cached_1h_symbols]
+cached_1h_context_symbols = set(get_historical_1h_context_symbols(24, SOURCE))
+missing_symbols = [symbol for symbol in universe if symbol not in cached_symbols or symbol not in cached_5m_symbols or symbol not in cached_1h_symbols or symbol not in cached_1h_context_symbols]
 data_col1, data_col2, data_col3 = st.columns(3)
 data_col1.metric("Symbols with 15M archive", f"{len(cached_symbols):,}")
 data_col2.metric("Symbols missing 1H / 15M / 5M", f"{len(missing_symbols):,}")
