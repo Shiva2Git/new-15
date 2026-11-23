@@ -15,6 +15,8 @@ from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
 from box_range_strategy import detect_box_range_breakout
 from telegram_alerts import send_market_replay_buy_alert
 from stock_chart import build_stock_chart
+from oxion_client import analyze_replay_reversal_candidates
+from oxion_replay import build_replay_stock_payload, validate_replay_candidate
 
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
@@ -159,6 +161,12 @@ with speed_col:
         index=0,
         key="market_replay_speed",
     )
+    enable_oxion = st.checkbox(
+        "Enable OXIONAI reversal analysis",
+        value=True,
+        key="market_replay_oxion_enabled",
+        help="Analyzes only stocks that passed the 09:15-09:30 3%-9% filter, using candles visible at the simulated replay time.",
+    )
 with start_col:
     st.write("")
     st.write("")
@@ -208,6 +216,9 @@ if start_market:
             "excluded_symbols": [],
             "eligibility_checked": [],
             "errors": [],
+            "oxion_enabled": bool(enable_oxion),
+            "oxion_analyzed_timestamps": [],
+            "oxion_results": [],
         }
         st.rerun()
 
@@ -309,6 +320,73 @@ def _process_replay_step(state, step_index):
                 state, symbol, "Strategy 4 · Box Range Breakout + Retest", stamp, entry, stop,
                 f"Bullish close above consolidation box ₹{box_signal['box_high']:.2f}, followed by bullish retest hold · box low ₹{box_signal['box_low']:.2f} · {box_signal['box_candles']} box candles · upper/lower touches {box_signal['upper_touches']}/{box_signal['lower_touches']} · 09:15 gain {gain:.2f}%",
             )
+    _process_oxion_replay_step(state, stamp)
+
+
+
+def _process_oxion_replay_step(state, stamp):
+    if not state.get("oxion_enabled", False):
+        return
+    stamp_key = stamp.isoformat()
+    if stamp_key in state.setdefault("oxion_analyzed_timestamps", []):
+        return
+    state["oxion_analyzed_timestamps"].append(stamp_key)
+    eligible = {item["symbol"]: item for item in state.get("eligible_symbols", [])}
+    payloads = []
+    stock_lookup = {}
+    for symbol, gain_info in eligible.items():
+        rows = [row for row in state["candles_by_symbol"].get(symbol, []) if row["timestamp"] <= stamp]
+        payload = build_replay_stock_payload(symbol, company_by_symbol.get(symbol, symbol), gain_info["gain_pct"], rows, stamp)
+        if payload:
+            payloads.append(payload)
+            stock_lookup[symbol] = payload
+    for offset in range(0, len(payloads), 6):
+        batch = payloads[offset:offset + 6]
+        try:
+            response = analyze_replay_reversal_candidates(batch, stamp.isoformat())
+            candidates = response.get("candidates")
+            if not isinstance(candidates, list):
+                raise RuntimeError("OxionAI replay response has no candidates array.")
+            seen = set()
+            for candidate in candidates:
+                symbol = str(candidate.get("symbol", "")).strip().upper() if isinstance(candidate, dict) else ""
+                if symbol not in stock_lookup or symbol in seen:
+                    state["oxion_results"].append({"time": stamp_key, "symbol": symbol or "UNKNOWN", "decision": "REJECTED", "reason": "Unknown or duplicate symbol in model response."})
+                    continue
+                seen.add(symbol)
+                valid, reason = validate_replay_candidate(candidate, stock_lookup[symbol], stamp)
+                if reason:
+                    decision = str(candidate.get("decision", "UNKNOWN")).upper() if isinstance(candidate, dict) else "UNKNOWN"
+                    state["oxion_results"].append({
+                        "time": stamp_key, "symbol": symbol,
+                        "decision": decision if decision != "BUY" else "REJECTED",
+                        "confidence": candidate.get("confidence") if isinstance(candidate, dict) else None,
+                        "reason": reason,
+                    })
+                    continue
+                details = (
+                    f"OXIONAI bullish reversal · {valid['reversal_type']} · confidence {valid['confidence']}% · "
+                    f"AI target 1 ₹{valid['target_1']:.2f} · AI target 2 ₹{valid['target_2']:.2f} · "
+                    f"latest replay close ₹{valid['latest_close']:.2f} · "
+                    f"evidence: {', '.join(valid['evidence_candle_times'])} · "
+                    f"why: {valid['rationale']} · invalidation: {valid['invalidation']}"
+                )
+                _send_replay_signal(state, symbol, "OXIONAI · Historical Reversal", stamp, valid["entry_price"], valid["stop_loss"], details)
+                state["oxion_results"].append({
+                    "time": stamp_key, "symbol": symbol, "decision": "BUY",
+                    "confidence": valid["confidence"], "reason": valid["rationale"],
+                    "entry": valid["entry_price"], "stop": valid["stop_loss"],
+                    "target_1": valid["target_1"], "target_2": valid["target_2"],
+                    "telegram": "SENT" if any(
+                        a["symbol"] == symbol and a["strategy"] == "OXIONAI · Historical Reversal"
+                        and a["signal_time"] == stamp.astimezone(IST).strftime("%H:%M")
+                        for a in state["alerts"]
+                    ) else "NOT SENT",
+                })
+        except Exception as exc:
+            state["errors"].append(f"OXIONAI replay at {stamp.astimezone(IST).strftime('%H:%M')}: {str(exc)[:220]}")
+            state["oxion_results"].append({"time": stamp_key, "symbol": "BATCH", "decision": "ERROR", "reason": str(exc)[:220]})
+
 
 state = st.session_state.get("market_replay_state")
 if state and state.get("date") == selected_day.isoformat():
