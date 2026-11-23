@@ -224,7 +224,7 @@ if start_market:
             if row["timestamp"].astimezone(IST).date() == selected_day
             and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)
         ]
-        if rows and rows_5m and rows_1h:
+        if rows:
             candles_by_symbol[symbol] = rows
             timeline.update(row["timestamp"] for row in rows)
     timestamps = sorted(timeline)
@@ -584,7 +584,7 @@ if state and state.get("date") == selected_day.isoformat():
 
         oxion_rows = current.get("oxion_results", [])
         st.markdown("#### 🧠 Global AI historical reversal analysis")
-        st.caption("Independent AI price-action analysis: bullish structure → controlled pullback → support hold → current bullish trigger. The four strategy engines are not model inputs; only eligible-stock details and candles visible at the simulated clock are supplied.")
+        st.caption("Independent top-down AI analysis: 1H trend → 15M reversal/pullback → 5M completed trigger. The four strategy engines are not model inputs; only eligible-stock details and genuine timeframe candles completed by the simulated clock are supplied.")
         if oxion_rows:
             oxion_frame = pd.DataFrame([{
                 "Replay time": pd.to_datetime(item["time"]).tz_convert(IST).strftime("%H:%M") if pd.to_datetime(item["time"]).tzinfo else pd.to_datetime(item["time"]).strftime("%H:%M"),
@@ -603,7 +603,7 @@ if state and state.get("date") == selected_day.isoformat():
             } for item in oxion_rows[-200:]])
             st.dataframe(oxion_frame, use_container_width=True, hide_index=True, height=280)
         elif current.get("oxion_enabled"):
-            st.info("The selected AI provider will analyze eligible stocks after the first replay candle closes.")
+            st.info("The selected AI provider will analyze eligible stocks when completed 1H, 15M and 5M candles are all available at the replay clock.")
         else:
             st.info("AI reversal analysis is disabled for this replay session.")
 
