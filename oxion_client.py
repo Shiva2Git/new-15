@@ -157,3 +157,56 @@ def review_local_prediction(state, strategy, signal_payload, local_prediction):
         {"role": "user", "content": json.dumps(task, ensure_ascii=False, default=str)},
     ])
     return {"enabled": True, "feedback": result, "model": model, "usage": usage}
+
+
+def analyze_replay_reversal_candidates(stocks, replay_timestamp):
+    system = (
+        "You are an institutional-style NSE cash-equity historical replay analyst. "
+        "Analyze only the supplied preselected stocks and only candles visible up to the supplied replay timestamp. "
+        "This is a point-in-time simulation. Never use future candles, later price action, hindsight, news, or external data. "
+        "Identify possible bullish reversal points using market structure, sell-side liquidity sweeps and reclaim, "
+        "failed breakdowns, support rejection, bullish displacement, market-structure shift, and volume. "
+        "Only return BUY when the reversal is confirmed by the final currently visible completed candle itself. "
+        "The reversal_candle_time for BUY must equal the last supplied candle timestamp for that stock. "
+        "If a reversal happened earlier, return WATCH or NO_TRADE, not a late BUY. "
+        "Use only exact supplied timestamps and prices. Do not invent values. Return strict JSON."
+    )
+    user = {
+        "task": "Analyze this historical replay snapshot as if the market clock is exactly replay_timestamp.",
+        "replay_timestamp": str(replay_timestamp),
+        "output_schema": {
+            "candidates": [{
+                "symbol": "exact supplied symbol",
+                "decision": "BUY | WATCH | NO_TRADE",
+                "confidence": "integer 0-100",
+                "reversal_type": "short label",
+                "reversal_candle_time": "exact timestamp of the current last visible candle",
+                "evidence_candle_times": ["exact supplied timestamps only"],
+                "entry_price": "number or null",
+                "stop_loss": "number or null",
+                "target_1": "number or null",
+                "target_2": "number or null",
+                "rationale": "evidence-based explanation",
+                "invalidation": "what invalidates the setup"
+            }],
+            "market_summary": "brief",
+            "limitations": ["data limitations"]
+        },
+        "rules": [
+            "Return exactly one candidate per supplied stock.",
+            "BUY reversal_candle_time must equal that stock's latest supplied candle timestamp.",
+            "All evidence timestamps must be in that stock's supplied candles.",
+            "Never infer a signal from candles after replay_timestamp.",
+            "Never send a delayed BUY for a reversal candle earlier than the current replay candle.",
+            "Use the 09:15-09:30 3%-9% filter as an existing eligibility constraint, not as reversal evidence.",
+            "If uncertain, return WATCH or NO_TRADE."
+        ],
+        "stocks": stocks,
+    }
+    result, model, usage = _completion([
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(user, ensure_ascii=False, default=str)},
+    ], timeout=55)
+    result["model"] = model
+    result["usage"] = usage
+    return result
