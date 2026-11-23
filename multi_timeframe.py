@@ -40,38 +40,6 @@ def _clean_rows(rows, cutoff, interval_minutes, limit):
     return cleaned[-limit:]
 
 
-def aggregate_1h_from_15m(rows, cutoff, limit=36):
-    cutoff = _stamp(cutoff)
-    groups = {}
-    for row in rows or []:
-        try:
-            stamp = _stamp(row["timestamp"])
-            if stamp > cutoff or stamp + timedelta(minutes=15) > cutoff:
-                continue
-            minutes = stamp.hour * 60 + stamp.minute - (9 * 60 + 15)
-            if minutes < 0:
-                continue
-            bucket = minutes // 60
-            groups.setdefault(bucket, []).append((stamp, row))
-        except (KeyError, TypeError, ValueError):
-            continue
-    result = []
-    for bucket in sorted(groups):
-        items = sorted(groups[bucket], key=lambda pair: pair[0])
-        if len(items) != 4:
-            continue
-        candles = [item[1] for item in items]
-        result.append({
-            "timestamp": items[0][0].isoformat(),
-            "open": float(candles[0]["open"]),
-            "high": max(float(item["high"]) for item in candles),
-            "low": min(float(item["low"]) for item in candles),
-            "close": float(candles[-1]["close"]),
-            "volume": sum(int(item.get("volume", 0) or 0) for item in candles),
-        })
-    return result[-limit:]
-
-
 def build_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff):
     cutoff = _stamp(cutoff)
     h1 = _clean_rows(candles_1h, cutoff, 60, 48)
@@ -88,8 +56,7 @@ def build_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, 
     }
 
 
-def build_replay_timeframe_payload(symbol, company, gain_pct, candles_15m, candles_5m, cutoff):
-    h1 = aggregate_1h_from_15m(candles_15m, cutoff)
+def build_replay_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff):
     return build_timeframe_payload(
-        symbol, company, gain_pct, h1, candles_15m, candles_5m, cutoff
+        symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff
     )
