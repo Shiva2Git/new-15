@@ -26,6 +26,15 @@ def _completed_candles(raw, trade_date, now):
     ]
 
 
+def _completed_one_hour_candles(raw, now):
+    """Keep genuine completed 1H candles across prior sessions for trend context."""
+    candles = normalize_candle_rows(raw, IST)
+    return [
+        candle for candle in candles
+        if candle["timestamp"] + timedelta(minutes=60) <= now
+    ]
+
+
 def _validate_candidate(candidate, stock, candles, candles_5m, now):
     if not isinstance(candidate, dict):
         return None, "AI candidate is not an object."
@@ -145,11 +154,7 @@ def monitor_oxion_reversals(trade_date=None):
             candles = _completed_candles(raw, trade_date, now)
             from angelone_provider import get_5m_candles
             raw_1h = get_1h_candles(symbol, token, now)
-            candles_1h = [
-                item for item in normalize_candle_rows(raw_1h, IST)
-                if item["timestamp"].date() == trade_date
-                and item["timestamp"] + timedelta(minutes=60) <= now
-            ]
+            candles_1h = _completed_one_hour_candles(raw_1h, now)
             raw_5m = get_5m_candles(symbol, token, now)
             candles_5m = [
                 item for item in normalize_candle_rows(raw_5m, IST)
