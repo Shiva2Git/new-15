@@ -56,7 +56,7 @@ with st.sidebar:
     st.caption("Telegram: configured" if telegram_error is None else "Telegram: needs configuration")
 
     st.divider()
-    st.markdown("**🧠 Global reversal AI provider**")
+    st.markdown("**🧠 Independent bullish pullback AI**")
     selected_provider = st.selectbox(
         "Active provider for Live + Historical Replay",
         options=list(SUPPORTED_PROVIDERS),
@@ -83,7 +83,7 @@ with st.sidebar:
         )
         if backup_enabled != get_oxion_backup_enabled():
             set_oxion_backup_enabled(backup_enabled)
-    st.caption("The selected provider analyzes only eligible 3%-9% stocks after completed 15-minute candles and is also used by Historical Market Replay. Existing strategies are independent.")
+    st.caption("The selected provider receives only eligible stock details and raw OHLCV candles. It independently finds bullish buy-the-pullback setups; outputs from Strategies 1–4 are excluded. The same AI is used in Live Detection and Historical Replay.")
 
     if telegram_error:
         with st.expander("Telegram configuration help"):
