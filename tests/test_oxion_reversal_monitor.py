@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from oxion_reversal_monitor import _validate_candidate
+from oxion_reversal_monitor import _completed_one_hour_candles, _validate_candidate
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -36,6 +36,18 @@ class OxionReversalValidationTests(unittest.TestCase):
 
     def validate(self, candidate):
         return _validate_candidate(candidate, self.stock, self.candles_15m, self.candles_5m, self.now)
+
+    def test_live_hourly_context_keeps_prior_sessions_and_excludes_open_hour(self):
+        previous_day = self.now.replace(day=20, hour=13, minute=15)
+        rows = [
+            {"timestamp": previous_day, "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000},
+            {"timestamp": self.now - timedelta(hours=1), "open": 104, "high": 108, "low": 103, "close": 107, "volume": 1200},
+            {"timestamp": self.now - timedelta(minutes=30), "open": 107, "high": 110, "low": 106, "close": 109, "volume": 1500},
+        ]
+        completed = _completed_one_hour_candles(rows, self.now)
+        self.assertEqual(len(completed), 2)
+        self.assertEqual(completed[0]["timestamp"], previous_day)
+        self.assertEqual(completed[-1]["timestamp"], self.now - timedelta(hours=1))
 
     def test_valid_candidate_passes(self):
         result, error = self.validate(self.candidate)
