@@ -7,7 +7,35 @@ from box_range_strategy import detect_box_range_breakout
 from database import claim_agent_alert, finish_agent_alert, get_watchlist
 from fib_strategy import normalize_candle_rows
 from opening_range_strategy import is_opening_gain_eligible
-from telegram_alerts import send_box_range_breakout_alert
+def send_box_range_breakout_alert(alert):
+    import html
+    import requests
+    from constant import get_telegram_credentials
+
+    credentials = get_telegram_credentials(required=True)
+    token = credentials["bot_token"]
+    payload = alert.get("payload", {})
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(payload.get("company", symbol)))
+    message = (
+        "🟢 <b>CRT BOX RANGE BREAKOUT + RETEST BUY</b>\\n\\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
+        f"📦 <b>Box:</b> <code>₹{float(payload.get('box_low', 0)):.2f} – ₹{float(payload.get('box_high', 0)):.2f}</code>\\n"
+        f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\\n"
+        f"🛑 <b>Invalidation:</b> <code>₹{float(payload.get('stop_price', 0)):.2f}</code>\\n"
+        f"🕒 <b>Confirmed:</b> <code>{html.escape(str(payload.get('signal_time', '')))}</code>\\n\\n"
+        "⚠️ Research alert only. No order is placed."
+    )
+    response = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={"chat_id": credentials["chat_id"], "text": message, "parse_mode": "HTML"},
+        timeout=30,
+    )
+    response.raise_for_status()
+    result = response.json()
+    if result.get("ok") is not True:
+        raise RuntimeError(result.get("description", "Telegram rejected the CRT alert."))
+    return result
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
