@@ -4,7 +4,7 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from angelone_provider import get_15m_candles, get_nse_eq_token_map
-from database import claim_agent_alert, finish_agent_alert, get_watchlist
+from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
 from opening_range_strategy import is_opening_gain_eligible
 from oxion_client import analyze_reversal_candidates
@@ -157,6 +157,17 @@ def monitor_oxion_reversals(trade_date=None):
         except Exception as exc:
             logger.exception("OxionAI candle preparation failed for %s", symbol)
             stats["errors"].append(f"{symbol}: {exc}")
+
+    fresh_prepared = []
+    for item in prepared:
+        latest_time = item['candles'][-1]['timestamp']
+        setting_key = f"oxion_last_analyzed:{trade_date.isoformat()}:{item['symbol']}"
+        if get_app_setting(setting_key, '') != latest_time:
+            fresh_prepared.append(item)
+    prepared = fresh_prepared
+    stats['awaiting_new_candle'] = len(prepared)
+    if not prepared:
+        return stats
 
     for offset in range(0, len(prepared), BATCH_SIZE):
         batch = prepared[offset:offset + BATCH_SIZE]
