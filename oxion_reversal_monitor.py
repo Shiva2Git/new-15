@@ -63,13 +63,13 @@ def _validate_candidate(candidate, stock, candles, now):
         return None, "Evidence candle timestamps are missing or not in supplied data."
     rationale = str(candidate.get("rationale", "")).strip()
     invalidation = str(candidate.get("invalidation", "")).strip()
-    if not rationale or not invalidation:
     trend_structure = str(candidate.get("trend_structure", "")).strip()
     pullback_zone = str(candidate.get("pullback_zone", "")).strip()
     trigger_evidence = str(candidate.get("trigger_evidence", "")).strip()
+    if not rationale or not invalidation:
+        return None, "Rationale or invalidation explanation is missing."
     if not trend_structure or not pullback_zone or not trigger_evidence:
         return None, "Bullish structure, pullback zone, and current trigger evidence are required for a BUY."
-        return None, "Rationale or invalidation explanation is missing."
     return {
         "confidence": confidence,
         "reversal_type": str(candidate.get("reversal_type", "Bullish pullback"))[:100],
