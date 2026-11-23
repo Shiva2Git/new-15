@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
 from oxion_client import analyze_reversal_candidates
-from telegram_alerts import send_oxion_reversal_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
@@ -96,6 +95,7 @@ def monitor_oxion_reversals(trade_date=None):
         raise RuntimeError("OxionAI reversal monitoring runs from 9:46 AM to 3:31 PM IST.")
 
     from angelone_provider import get_15m_candles, get_nse_eq_token_map
+    from telegram_alerts import send_oxion_reversal_alert
 
     watchlist = get_watchlist(trade_date.isoformat())
     stats = {
