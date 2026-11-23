@@ -304,7 +304,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                 "rules": [
                     "Return exactly one candidate per supplied stock.",
                     "BUY reversal_candle_time must equal that stock's latest completed 5M candle timestamp.",
-                    "Evidence timestamps must all be supplied timestamps.",
+                    "Evidence timestamps must be exact timestamps from the supplied completed 5M candle array.",
                     "Never use candles after replay_timestamp.",
                     "Never send a delayed BUY for an earlier reversal candle.",
                     "The 09:15-09:30 3%-9% filter is eligibility only.",
