@@ -272,7 +272,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                 "Find a BULLISH BUY-THE-PULLBACK setup from raw supplied OHLCV candles only. Do not run, "
                 "imitate, combine, score, or learn from the user's four existing strategy engines; their signals, "
                 "names, rules, scores, and outcomes are completely separate and are not inputs. Analyze only "
-                "the supplied stocks and candles visible at replay_timestamp. Never use future candles, hindsight, "
+                "the supplied stocks and separate genuine 1H, 15M and 5M candles visible at replay_timestamp. Use 1H for primary trend and major structure, 15M for reversal/pullback context, and 5M for the precise current trigger. Never synthesize missing timeframe data; if any timeframe is missing or contradictory, return WATCH or NO_TRADE. Never use future candles, hindsight, "
                 "later price action, external data, or later news. The 09:15-09:30 3%-9% filter is eligibility "
                 "only, not bullish evidence. Use the genuine 1H feed for trend, 15M for reversal/pullback, and the latest completed 5M candle for entry trigger. Never synthesize missing timeframe data. Independently assess bullish structure (higher highs/higher lows "
                 "or bullish impulse/breakout), a controlled retracement toward a visible prior breakout/swing/"
