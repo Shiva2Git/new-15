@@ -788,13 +788,17 @@ def get_historical_1h_symbols(trade_date=None, source=None):
         rows = conn.execute("SELECT DISTINCT symbol FROM historical_1h_candles" + where + " ORDER BY symbol", tuple(params)).fetchall()
     return [row["symbol"] for row in rows]
 
-def get_historical_1h_context_symbols(min_candles=24, source=None):
+def get_historical_1h_context_symbols(min_candles=24, source=None, through_date=None):
     init_db()
     clauses = []
     params = []
     if source is not None:
         clauses.append("source=?")
         params.append(str(source))
+    if through_date is not None:
+        day = through_date.isoformat() if hasattr(through_date, "isoformat") else str(through_date)
+        clauses.append("substr(candle_time,1,10)<=?")
+        params.append(day)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     params.append(int(min_candles))
     with connection() as conn:
