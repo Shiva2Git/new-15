@@ -28,12 +28,11 @@ class GeminiProviderTests(unittest.TestCase):
             models = reversal_ai.get_gemini_models()
         self.assertEqual([item["id"] for item in models], ["gemini-2.5-flash"])
 
-    def test_configured_model_must_be_available(self):
+    def test_unavailable_configured_model_falls_back_to_available_flash(self):
         with patch.object(reversal_ai, "_secret", side_effect=lambda name, default="": "gemini-missing" if name == "GEMINI_MODEL" else "test-key"), patch.object(
             reversal_ai, "get_gemini_models", return_value=[{"id": "gemini-2.5-flash"}]
         ):
-            with self.assertRaisesRegex(RuntimeError, "not available"):
-                reversal_ai.resolve_gemini_model()
+            self.assertEqual(reversal_ai.resolve_gemini_model(), "gemini-2.5-flash")
 
     @patch("reversal_ai.requests.post")
     def test_gemini_completion_parses_structured_json(self, post):
@@ -55,6 +54,32 @@ class GeminiProviderTests(unittest.TestCase):
         self.assertEqual(model, "gemini-2.5-flash")
         self.assertEqual(usage["totalTokenCount"], 12)
         self.assertIn(":generateContent", post.call_args.args[0])
+
+    @patch("reversal_ai.time.sleep")
+    @patch("reversal_ai.requests.post")
+    def test_gemini_completion_retries_temporary_503(self, post, sleep):
+        overloaded = Mock()
+        overloaded.ok = False
+        overloaded.status_code = 503
+        overloaded.text = "temporarily overloaded"
+        recovered = Mock()
+        recovered.ok = True
+        recovered.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": '{"candidates": []}'}]}}],
+            "usageMetadata": {},
+        }
+        post.side_effect = [overloaded, recovered]
+        with patch.object(reversal_ai, "_secret", side_effect=lambda name, default="": "test-key" if name == "GEMINI_API_KEY" else "gemini-3.8-flash"), patch.object(
+            reversal_ai, "get_gemini_models", return_value=[{"id": "gemini-3.8-flash"}]
+        ):
+            result, model, _ = reversal_ai._gemini_completion([
+                {"role": "system", "content": "Return JSON"},
+                {"role": "user", "content": "Hello"},
+            ])
+        self.assertEqual(result, {"candidates": []})
+        self.assertEqual(model, "gemini-3.8-flash")
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(1)
 
     def test_live_gemini_failure_uses_oxion_backup_when_enabled(self):
         with patch.object(reversal_ai, "get_active_reversal_provider", return_value="Gemini"), patch.object(
