@@ -214,7 +214,7 @@ if start_market:
     for symbol in symbols:
         rows = get_historical_15m_candles(symbol, selected_day, SOURCE)
         rows_5m = get_historical_5m_candles(symbol, selected_day, SOURCE)
-        rows_1h = get_historical_1h_candles(symbol, selected_day, SOURCE)
+        rows_1h = get_historical_1h_candles(symbol, None, SOURCE)
         if rows_5m:
             candles_5m_by_symbol[symbol] = rows_5m
         if rows_1h:
