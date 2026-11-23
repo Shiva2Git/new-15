@@ -199,6 +199,8 @@ with start_col:
             or selected_day.weekday() >= 5
             or (selected_day == now.date() and now.time() < time(15, 31))
             or not get_historical_15m_symbols(selected_day, SOURCE)
+            or not get_historical_5m_symbols(selected_day, SOURCE)
+            or not get_historical_1h_symbols(selected_day, SOURCE)
             or download_state.get("status") == "downloading"
         ),
     )
@@ -614,7 +616,7 @@ if state and state.get("date") == selected_day.isoformat():
 
     replay_panel()
 else:
-    st.info("Prepare the selected date's Yahoo Finance 15-minute data, keep TEST MODE enabled, then press START MARKET.")
+    st.info("Prepare the selected date's genuine Yahoo Finance 1-hour, 15-minute and 5-minute data, keep TEST MODE enabled, then press START MARKET.")
 
 st.warning(
     "Data availability: Yahoo Finance intraday candles are generally limited to approximately 60 days and may omit individual symbols. "
