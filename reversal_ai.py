@@ -211,7 +211,7 @@ def analyze_reversal_candidates(stocks):
                 "swing level, demand/base area, or support formed by the supplied candles; (3) whether the "
                 "pullback is holding that area rather than breaking down; (4) whether selling pressure appears "
                 "to be weakening relative to the impulse, using only supplied OHLCV/volume; and (5) whether "
-                "the latest completed candle gives a clear bullish trigger such as rejection and reclaim, "
+                "the latest completed 5M candle gives a clear bullish trigger such as rejection and reclaim, "
                 "bullish engulfing/displacement, or break of the pullback's minor lower high. These are "
                 "price-action lenses, not mandatory checkboxes. Do not call a falling knife a pullback. "
                 "Do not invent VWAP, EMA, RSI, order flow, news, prices, levels, or timestamps that were not "
