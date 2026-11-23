@@ -8,7 +8,7 @@ import requests
 from database import get_app_setting
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_DEFAULT_MODEL = "gemini-3.1-pro"
 GEMINI_FREE_MODEL_PREFERENCE = (
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
@@ -84,23 +84,22 @@ def resolve_gemini_model(api_key=None):
     configured = str(_secret("GEMINI_MODEL", GEMINI_DEFAULT_MODEL) or GEMINI_DEFAULT_MODEL).strip()
     models = get_gemini_models(api_key)
     ids = {str(item.get("id")) for item in models}
-    if configured in GEMINI_FREE_MODEL_PREFERENCE and configured in ids:
+    if configured in ids:
         return configured
-    for model_id in GEMINI_FREE_MODEL_PREFERENCE:
-        if model_id in ids:
-            return model_id
-    available_free_flash = sorted(
+    if GEMINI_DEFAULT_MODEL in ids:
+        return GEMINI_DEFAULT_MODEL
+    flash_models = sorted(
         model_id for model_id in ids
-        if "flash" in model_id.lower()
-        and "lite" in model_id.lower()
-        and not any(marker in model_id.lower() for marker in ("preview", "experimental", "exp"))
+        if "flash" in model_id.lower() and not any(
+            marker in model_id.lower() for marker in ("preview", "experimental", "exp")
+        )
     )
-    if available_free_flash:
-        return available_free_flash[-1]
+    if flash_models:
+        return flash_models[-1]
     raise RuntimeError(
-        "No supported free-tier Gemini Flash model was found for this API key. "
+        f"Configured GEMINI_MODEL '{configured}' is unavailable. "
         f"Available generation models: {', '.join(sorted(ids)) or 'none'}. "
-        "Check the Gemini API free-tier model availability and quota."
+        "Set GEMINI_MODEL to an exact model ID returned by the Gemini API."
     )
 
 
