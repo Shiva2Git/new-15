@@ -15,6 +15,7 @@ from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
+from oxion_client import get_oxion_models, resolve_oxion_model
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -53,6 +54,18 @@ with st.sidebar:
     st.caption("Angel One: configured" if angelone_configured() else "Angel One: credentials missing")
     telegram_error = get_telegram_configuration_error()
     st.caption("Telegram: configured" if telegram_error is None else "Telegram: needs configuration")
+
+    st.divider()
+    st.markdown("**🧠 OxionAI reversal analyst**")
+    if st.button("🔌 Test OxionAI connection", use_container_width=True):
+        try:
+            available_models = get_oxion_models()
+            active_model = resolve_oxion_model()
+            st.success(f"OxionAI connected · {active_model} · {len(available_models)} available models")
+        except Exception as exc:
+            st.error(f"OxionAI connection failed: {exc}")
+    st.caption("Analyzes only today's 3%-9% selected stocks after completed 15-minute candles.")
+
     if telegram_error:
         with st.expander("Telegram configuration help"):
             st.error(telegram_error)
