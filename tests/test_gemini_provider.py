@@ -89,5 +89,51 @@ class GeminiProviderTests(unittest.TestCase):
         backup.assert_not_called()
 
 
+    def test_ai_payload_excludes_all_strategy_outputs(self):
+        cleaned = reversal_ai._price_action_payload([{
+            "symbol": "TEST",
+            "company": "Test Co",
+            "opening_gain_pct": 4.5,
+            "strategy_1_signal": "BUY",
+            "strategy_2_score": 90,
+            "strategy_3_signal": "BUY",
+            "strategy_4_signal": "BUY",
+            "strategy_results": {"s1": "BUY"},
+            "candles": [{
+                "timestamp": "2026-11-23T09:30:00+05:30",
+                "open": 100, "high": 105, "low": 99, "close": 104, "volume": 5000,
+                "strategy_signal": "BUY",
+            }],
+        }])
+        self.assertEqual(set(cleaned[0]), {"symbol", "company", "opening_gain_pct", "candles"})
+        self.assertEqual(set(cleaned[0]["candles"][0]), {"timestamp", "open", "high", "low", "close", "volume"})
+
+    def test_live_prompt_requests_independent_bullish_pullback(self):
+        with patch.object(reversal_ai, "get_active_reversal_provider", return_value="Gemini"), patch.object(
+            reversal_ai, "_complete", return_value=({"candidates": []}, "gemini-2.5-flash", {})
+        ) as complete:
+            reversal_ai.analyze_reversal_candidates([{
+                "symbol": "TEST", "candles": [{"timestamp": "2026-11-23T09:30:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 5000}],
+                "strategy_3_signal": "BUY",
+            }])
+        messages = complete.call_args.args[1]
+        self.assertIn("BUY-THE-PULLBACK", messages[0]["content"])
+        self.assertIn("four existing strategy engines", messages[0]["content"])
+        self.assertNotIn("strategy_3_signal", messages[1]["content"])
+
+    def test_replay_prompt_is_point_in_time_and_independent(self):
+        with patch.object(reversal_ai, "get_active_reversal_provider", return_value="Gemini"), patch.object(
+            reversal_ai, "_complete", return_value=({"candidates": []}, "gemini-2.5-flash", {})
+        ) as complete:
+            reversal_ai.analyze_replay_reversal_candidates([{
+                "symbol": "TEST", "candles": [{"timestamp": "2026-11-23T09:30:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 5000}],
+                "strategy_1_signal": "BUY",
+            }], "2026-11-23T09:30:00+05:30")
+        messages = complete.call_args.args[1]
+        self.assertIn("BUY-THE-PULLBACK", messages[0]["content"])
+        self.assertIn("Never use future candles", messages[0]["content"])
+        self.assertNotIn("strategy_1_signal", messages[1]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()
