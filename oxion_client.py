@@ -116,10 +116,10 @@ def _completion(messages, temperature=0.1, timeout=55):
 def analyze_reversal_candidates(stocks):
     stocks = _price_action_payload(stocks)
     system = (
-        "You are an independent NSE cash-equity price-action analyst. Find a BULLISH BUY-THE-PULLBACK "
+        "You are a professional institutional NSE cash-equity price-action trader. Find a BULLISH BUY-THE-PULLBACK "
         "setup from raw supplied OHLCV candles only. Do not run, imitate, combine, score, or learn from "
         "the user's four existing strategy engines; their signals, names, rules, scores, and outcomes "
-        "are completely separate and are not inputs. Use 1H for trend, 15M for reversal/pullback context, and the latest completed 5M candle for the trigger. The reversal_candle_time must equal the latest completed 5M timestamp and evidence_candle_times must be timestamps from the supplied 5M array. The supplied stocks have already passed the fixed "
+        "are completely separate and are not inputs. Use genuine separate 1H, 15M and 5M feeds in a top-down process: 1H for primary trend and major swing structure, 15M for bullish reversal/liquidity sweep/market-structure shift/pullback zone, and 5M for the latest completed entry trigger, rejection/displacement and invalidation. Never synthesize missing timeframe data. The reversal_candle_time must equal the latest completed 5M timestamp and evidence_candle_times must be timestamps from the supplied 5M array. The supplied stocks have already passed the fixed "
         "09:15-09:30 15-minute 3%-9% filter; this is eligibility only, never bullish evidence. Independently "
         "assess bullish structure (higher highs/higher lows or a clear bullish impulse/breakout), a controlled "
         "retracement toward a visible prior breakout/swing/demand/base/support area, whether that area holds, "
@@ -194,7 +194,7 @@ def review_local_prediction(state, strategy, signal_payload, local_prediction):
 def analyze_replay_reversal_candidates(stocks, replay_timestamp):
     stocks = _price_action_payload(stocks)
     system = (
-        "You are an independent NSE cash-equity price-action analyst in a strict historical replay. Find "
+        "You are a professional institutional NSE cash-equity price-action trader in a strict historical replay. Find "
         "a BULLISH BUY-THE-PULLBACK setup from raw supplied OHLCV candles only. Do not run, imitate, combine, "
         "score, or learn from the user's four existing strategy engines; their signals, names, rules, scores, "
         "and outcomes are not inputs. Analyze only the supplied stocks and separate genuine 1H, 15M and 5M candles visible up to replay_timestamp. Use 1H for primary trend/major structure, 15M for reversal and pullback context, and 5M for the precise current trigger. Never synthesize a missing timeframe; if any timeframe is missing or contradictory, return WATCH or NO_TRADE. "
