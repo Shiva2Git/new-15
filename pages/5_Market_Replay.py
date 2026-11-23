@@ -162,7 +162,7 @@ with speed_col:
         key="market_replay_speed",
     )
     enable_oxion = st.checkbox(
-        "Enable OXIONAI reversal analysis",
+        "Enable global AI reversal analysis",
         value=True,
         key="market_replay_oxion_enabled",
         help="Analyzes only stocks that passed the 09:15-09:30 3%-9% filter, using candles visible at the simulated replay time.",
@@ -365,26 +365,26 @@ def _process_oxion_replay_step(state, stamp):
                     })
                     continue
                 details = (
-                    f"OXIONAI bullish reversal · {valid['reversal_type']} · confidence {valid['confidence']}% · "
+                    f"AI bullish reversal · {valid['reversal_type']} · confidence {valid['confidence']}% · "
                     f"AI target 1 ₹{valid['target_1']:.2f} · AI target 2 ₹{valid['target_2']:.2f} · "
                     f"latest replay close ₹{valid['latest_close']:.2f} · "
                     f"evidence: {', '.join(valid['evidence_candle_times'])} · "
                     f"why: {valid['rationale']} · invalidation: {valid['invalidation']}"
                 )
-                _send_replay_signal(state, symbol, "OXIONAI · Historical Reversal", stamp, valid["entry_price"], valid["stop_loss"], details)
+                _send_replay_signal(state, symbol, "AI · Historical Reversal", stamp, valid["entry_price"], valid["stop_loss"], details)
                 state["oxion_results"].append({
                     "time": stamp_key, "symbol": symbol, "decision": "BUY",
                     "confidence": valid["confidence"], "reason": valid["rationale"],
                     "entry": valid["entry_price"], "stop": valid["stop_loss"],
                     "target_1": valid["target_1"], "target_2": valid["target_2"],
                     "telegram": "SENT" if any(
-                        a["symbol"] == symbol and a["strategy"] == "OXIONAI · Historical Reversal"
+                        a["symbol"] == symbol and a["strategy"] == "AI · Historical Reversal"
                         and a["signal_time"] == stamp.astimezone(IST).strftime("%H:%M")
                         for a in state["alerts"]
                     ) else "NOT SENT",
                 })
         except Exception as exc:
-            state["errors"].append(f"OXIONAI replay at {stamp.astimezone(IST).strftime('%H:%M')}: {str(exc)[:220]}")
+            state["errors"].append(f"AI replay at {stamp.astimezone(IST).strftime('%H:%M')}: {str(exc)[:220]}")
             state["oxion_results"].append({"time": stamp_key, "symbol": "BATCH", "decision": "ERROR", "reason": str(exc)[:220]})
 
 
@@ -540,7 +540,7 @@ if state and state.get("date") == selected_day.isoformat():
             st.info("No BUY signals have appeared yet. The strategies are checked only against candles already revealed.")
 
         oxion_rows = current.get("oxion_results", [])
-        st.markdown("#### 🧠 OXIONAI historical reversal analysis")
+        st.markdown("#### 🧠 Global AI historical reversal analysis")
         st.caption("Point-in-time AI review. Only candles visible at the simulated clock are supplied; BUY candidates must confirm on the current replay candle.")
         if oxion_rows:
             oxion_frame = pd.DataFrame([{
@@ -557,9 +557,9 @@ if state and state.get("date") == selected_day.isoformat():
             } for item in oxion_rows[-200:]])
             st.dataframe(oxion_frame, use_container_width=True, hide_index=True, height=280)
         elif current.get("oxion_enabled"):
-            st.info("OXIONAI will analyze eligible stocks after the first replay candle closes.")
+            st.info("The selected AI provider will analyze eligible stocks after the first replay candle closes.")
         else:
-            st.info("OXIONAI analysis is disabled for this replay session.")
+            st.info("AI reversal analysis is disabled for this replay session.")
 
         if current["errors"]:
             with st.expander(f"Telegram / replay errors ({len(current['errors'])})"):
