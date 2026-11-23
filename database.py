@@ -76,6 +76,18 @@ def init_db():
             )
         """)
 
+        fib_columns = {row["name"] for row in conn.execute("PRAGMA table_info(fib_alerts)").fetchall()}
+        for column, definition in {
+            "sweep_time": "TEXT",
+            "sweep_low": "REAL",
+            "sweep_close": "REAL",
+            "swept_levels": "TEXT NOT NULL DEFAULT ''",
+            "telegram_message_id": "TEXT NOT NULL DEFAULT ''",
+            "telegram_chat_id": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if column not in fib_columns:
+                conn.execute(f"ALTER TABLE fib_alerts ADD COLUMN {column} {definition}")
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS orderbook_watchlist (symbol TEXT PRIMARY KEY, company TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)
         """)
@@ -260,8 +272,10 @@ def claim_fib_alert(alert, stale_after_minutes=10):
             INSERT INTO fib_alerts (
                 trade_date, symbol, company, candle_time, fib_ratio, fib_price,
                 signal_price, candle_open, candle_high, candle_low, candle_close,
-                volume, status, error, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', '', ?, ?)
+                volume, status, error, created_at, updated_at,
+                sweep_time, sweep_low, sweep_close, swept_levels,
+                telegram_message_id, telegram_chat_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', '', ?, ?, ?, ?, ?, ?, '', '')
             ON CONFLICT(trade_date, symbol, candle_time, fib_ratio) DO UPDATE SET
                 company=excluded.company,
                 fib_price=excluded.fib_price,
@@ -271,6 +285,12 @@ def claim_fib_alert(alert, stale_after_minutes=10):
                 candle_low=excluded.candle_low,
                 candle_close=excluded.candle_close,
                 volume=excluded.volume,
+                sweep_time=excluded.sweep_time,
+                sweep_low=excluded.sweep_low,
+                sweep_close=excluded.sweep_close,
+                swept_levels=excluded.swept_levels,
+                telegram_message_id='',
+                telegram_chat_id='',
                 status='sending',
                 error='',
                 updated_at=excluded.updated_at
@@ -278,18 +298,21 @@ def claim_fib_alert(alert, stale_after_minutes=10):
             trade_date, alert["symbol"], alert.get("company", ""), alert["candle_time"],
             float(alert["fib_ratio"]), float(alert["fib_price"]), float(alert["signal_price"]),
             float(alert["candle_open"]), float(alert["candle_high"]), float(alert["candle_low"]),
-            float(alert["candle_close"]), int(alert.get("volume", 0)), now, now
+            float(alert["candle_close"]), int(alert.get("volume", 0)), now, now,
+            alert.get("sweep_time", ""), alert.get("sweep_low"), alert.get("sweep_close"),
+            alert.get("swept_levels", "")
         ))
         return True
 
-def finish_fib_alert(trade_date, symbol, candle_time, fib_ratio, status, error=""):
+def finish_fib_alert(trade_date, symbol, candle_time, fib_ratio, status, error="", message_id="", chat_id=""):
     now = datetime.now(IST).isoformat(timespec="seconds")
     with connection() as conn:
         conn.execute("""
             UPDATE fib_alerts
-            SET status = ?, error = ?, updated_at = ?
+            SET status = ?, error = ?, telegram_message_id = ?, telegram_chat_id = ?, updated_at = ?
             WHERE trade_date = ? AND symbol = ? AND candle_time = ? AND fib_ratio = ?
-        """, (status, str(error)[:1000], now, str(trade_date), symbol, str(candle_time), float(fib_ratio)))
+        """, (status, str(error)[:1000], str(message_id or ""), str(chat_id or ""), now,
+              str(trade_date), symbol, str(candle_time), float(fib_ratio)))
 
 def get_fib_alerts(trade_date=None, limit=100):
     trade_date = trade_date or datetime.now(IST).date().isoformat()
