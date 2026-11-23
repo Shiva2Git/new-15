@@ -144,7 +144,7 @@ def monitor_oxion_reversals(trade_date=None):
             from angelone_provider import get_5m_candles
             raw_1h = get_historical_candles(
                 symbol, token, "ONE_HOUR",
-                f"{trade_date.isoformat()} 09:15",
+                f"{(trade_date - timedelta(days=14)).isoformat()} 09:15",
                 now.astimezone(IST).strftime("%Y-%m-%d %H:%M")
             )
             candles_1h = [
