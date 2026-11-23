@@ -1,0 +1,98 @@
+from datetime import datetime
+
+MIN_CONFIDENCE = 75
+MAX_ENTRY_DISTANCE_PCT = 1.5
+MAX_CANDLES = 24
+
+
+def _parse_timestamp(value):
+    stamp = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return stamp
+
+
+def build_replay_stock_payload(symbol, company, gain_pct, visible_candles, current_timestamp):
+    rows = sorted(
+        [row for row in visible_candles if row["timestamp"] <= current_timestamp],
+        key=lambda row: row["timestamp"],
+    )[-MAX_CANDLES:]
+    if len(rows) < 4 or rows[-1]["timestamp"] != current_timestamp:
+        return None
+    return {
+        "symbol": str(symbol).strip().upper(),
+        "company": str(company or symbol),
+        "opening_gain_pct": float(gain_pct),
+        "gain_mode": "open_close",
+        "candles": [{
+            "timestamp": row["timestamp"].isoformat(),
+            "open": float(row["open"]),
+            "high": float(row["high"]),
+            "low": float(row["low"]),
+            "close": float(row["close"]),
+            "volume": int(row.get("volume", 0) or 0),
+        } for row in rows],
+    }
+
+
+def validate_replay_candidate(candidate, stock, current_timestamp):
+    if not isinstance(candidate, dict):
+        return None, "OxionAI candidate is not an object."
+    symbol = str(candidate.get("symbol", "")).strip().upper()
+    if symbol != str(stock.get("symbol", "")).strip().upper():
+        return None, "Returned symbol does not match the replay-selected stock."
+    if str(candidate.get("decision", "")).upper() != "BUY":
+        return None, "OxionAI classified this stock as WATCH or NO_TRADE."
+    try:
+        confidence = int(candidate.get("confidence"))
+        reversal_time = _parse_timestamp(candidate["reversal_candle_time"])
+        entry = float(candidate["entry_price"])
+        stop = float(candidate["stop_loss"])
+        target_1 = float(candidate["target_1"])
+        target_2 = float(candidate["target_2"])
+    except (TypeError, ValueError, KeyError):
+        return None, "OxionAI response is missing valid confidence, timestamp or price fields."
+    if confidence < MIN_CONFIDENCE:
+        return None, f"Confidence below {MIN_CONFIDENCE}%."
+    if reversal_time != current_timestamp:
+        return None, "Candidate is not confirmed on the current replay candle; future or delayed signals are rejected."
+    if not (0 < stop < entry < target_1 <= target_2):
+        return None, "Entry, stop and targets do not form a valid long setup."
+    candles = stock.get("candles") or []
+    if not candles:
+        return None, "No visible replay candles were supplied."
+    latest = candles[-1]
+    latest_time = _parse_timestamp(latest["timestamp"])
+    latest_close = float(latest["close"])
+    if latest_time != current_timestamp:
+        return None, "Latest supplied candle does not match the replay clock."
+    if latest_close <= stop:
+        return None, "Latest completed close has already invalidated the proposed stop."
+    if latest_close <= 0 or abs(latest_close / entry - 1) * 100 > MAX_ENTRY_DISTANCE_PCT:
+        return None, "Current replay price has moved too far from the proposed entry."
+    allowed_times = {_parse_timestamp(item["timestamp"]) for item in candles}
+    evidence = candidate.get("evidence_candle_times") or []
+    if not evidence:
+        return None, "Evidence candle timestamps are missing."
+    try:
+        evidence_times = [_parse_timestamp(item) for item in evidence]
+    except (TypeError, ValueError):
+        return None, "Evidence candle timestamps are invalid."
+    if any(item not in allowed_times for item in evidence_times):
+        return None, "Evidence includes a candle that was not visible at this replay time."
+    rationale = str(candidate.get("rationale", "")).strip()
+    invalidation = str(candidate.get("invalidation", "")).strip()
+    if not rationale or not invalidation:
+        return None, "Rationale or invalidation explanation is missing."
+    return {
+        "symbol": symbol,
+        "confidence": confidence,
+        "reversal_type": str(candidate.get("reversal_type", "Bullish reversal"))[:100],
+        "reversal_candle_time": reversal_time.isoformat(),
+        "evidence_candle_times": [item.isoformat() for item in evidence_times[:6]],
+        "entry_price": entry,
+        "stop_loss": stop,
+        "target_1": target_1,
+        "target_2": target_2,
+        "latest_close": latest_close,
+        "rationale": rationale[:1000],
+        "invalidation": invalidation[:400],
+    }, None
