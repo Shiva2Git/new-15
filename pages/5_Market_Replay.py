@@ -539,6 +539,28 @@ if state and state.get("date") == selected_day.isoformat():
         else:
             st.info("No BUY signals have appeared yet. The strategies are checked only against candles already revealed.")
 
+        oxion_rows = current.get("oxion_results", [])
+        st.markdown("#### 🧠 OXIONAI historical reversal analysis")
+        st.caption("Point-in-time AI review. Only candles visible at the simulated clock are supplied; BUY candidates must confirm on the current replay candle.")
+        if oxion_rows:
+            oxion_frame = pd.DataFrame([{
+                "Replay time": pd.to_datetime(item["time"]).tz_convert(IST).strftime("%H:%M") if pd.to_datetime(item["time"]).tzinfo else pd.to_datetime(item["time"]).strftime("%H:%M"),
+                "Symbol": item.get("symbol"),
+                "Decision": item.get("decision"),
+                "Confidence": item.get("confidence"),
+                "Entry": item.get("entry"),
+                "Stop": item.get("stop"),
+                "Target 1": item.get("target_1"),
+                "Target 2": item.get("target_2"),
+                "Telegram": item.get("telegram"),
+                "Reason": item.get("reason"),
+            } for item in oxion_rows[-200:]])
+            st.dataframe(oxion_frame, use_container_width=True, hide_index=True, height=280)
+        elif current.get("oxion_enabled"):
+            st.info("OXIONAI will analyze eligible stocks after the first replay candle closes.")
+        else:
+            st.info("OXIONAI analysis is disabled for this replay session.")
+
         if current["errors"]:
             with st.expander(f"Telegram / replay errors ({len(current['errors'])})"):
                 for error in current["errors"][-30:]:
