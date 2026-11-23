@@ -355,4 +355,12 @@ def send_oxion_reversal_alert(alert):
         f"<b>Invalidation:</b> {html.escape(str(payload.get('invalidation', ''))[:350])}\n\n"
         "⚠️ AI-assisted research alert only. Verify price, liquidity and risk manually. No order is placed."
     )
-    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+    result = _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+    delivered = result.get("result", {})
+    delivered_chat_id = delivered.get("chat", {}).get("id")
+    message_id = delivered.get("message_id")
+    if delivered_chat_id is None or message_id is None:
+        raise RuntimeError("Telegram did not return a verifiable chat ID and message ID for the OxionAI alert.")
+    if str(delivered_chat_id) != str(chat_id):
+        raise RuntimeError("Telegram delivered the OxionAI alert to a different chat than the configured destination.")
+    return result
