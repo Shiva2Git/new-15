@@ -83,22 +83,30 @@ def resolve_gemini_model(api_key=None):
     return configured
 
 def _price_action_payload(stocks):
-    allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode", "candles")
+    allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode")
     allowed_candle_fields = ("timestamp", "open", "high", "low", "close", "volume")
     cleaned = []
     for stock in stocks or []:
         if not isinstance(stock, dict):
             continue
-        item = {key: stock[key] for key in allowed_stock_fields if key in stock and key != "candles"}
-        item["candles"] = [
-            {key: candle[key] for key in allowed_candle_fields if key in candle}
-            for candle in (stock.get("candles") or [])
-            if isinstance(candle, dict)
-        ]
+        item = {key: stock[key] for key in allowed_stock_fields if key in stock}
+        timeframes = stock.get("timeframes")
+        if isinstance(timeframes, dict):
+            item["timeframes"] = {}
+            for timeframe in ("1h", "15m", "5m"):
+                rows = timeframes.get(timeframe) or []
+                item["timeframes"][timeframe] = [
+                    {key: candle[key] for key in allowed_candle_fields if key in candle}
+                    for candle in rows if isinstance(candle, dict)
+                ]
+        else:
+            item["candles"] = [
+                {key: candle[key] for key in allowed_candle_fields if key in candle}
+                for candle in (stock.get("candles") or [])
+                if isinstance(candle, dict)
+            ]
         cleaned.append(item)
     return cleaned
-
-
 def _extract_json(content):
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError("Selected AI provider returned an empty response.")
@@ -228,11 +236,11 @@ def analyze_reversal_candidates(stocks):
                 }], "market_summary": "brief", "limitations": ["data limitations"]},
                 "rules": [
                     "Return one candidate per supplied symbol, including NO_TRADE.",
-                    "Use only timestamps in that symbol's candles.",
+                    "Use only supplied timestamps in the timeframe arrays. The reversal_candle_time must equal the latest completed 5M candle timestamp; evidence_candle_times must be exact timestamps from supplied 5M candles.",
                     "BUY requires bullish structure, a controlled pullback, a held support area, a current completed-candle bullish trigger, and valid entry/stop/targets.",
                     "Do not issue stale or already-missed BUY signals.",
                     "Never alter the 3%-9% selection rule or add symbols.",
-                    "The opening gain is eligibility only, not reversal evidence. Do not use or infer any of the four local strategy outputs."
+                    "The opening gain is eligibility only, not reversal evidence. Analyse 1H trend → 15M reversal/pullback → 5M trigger; do not issue BUY unless the three timeframes align and the latest completed 5M candle confirms. Do not use or infer any of the four local strategy outputs."
                 ],
                 "stocks": stocks,
             }, ensure_ascii=False, default=str)}
@@ -295,7 +303,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                 }], "market_summary": "brief", "limitations": ["data limitations"]},
                 "rules": [
                     "Return exactly one candidate per supplied stock.",
-                    "BUY timestamp must equal that stock's latest supplied candle.",
+                    "BUY reversal_candle_time must equal that stock's latest completed 5M candle timestamp.",
                     "Evidence timestamps must all be supplied timestamps.",
                     "Never use candles after replay_timestamp.",
                     "Never send a delayed BUY for an earlier reversal candle.",
