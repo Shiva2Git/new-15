@@ -27,6 +27,18 @@ The dashboard **Test Gemini connection** button verifies model discovery and con
 
 Both providers use the same independent price-action brief: find a bullish buy-the-pullback setup from raw OHLCV only. The model assesses bullish structure, a controlled retracement to visible support/breakout structure, whether the area holds, weakening selling pressure, and a current completed-candle bullish trigger. It returns the observed structure, pullback zone, trigger evidence, entry, invalidation stop, and targets. The four existing strategy engines, their signals, scores, rules, and outcomes are not inputs to this AI analysis and are not used to train it. The fixed 09:15–09:30 3%–9% stock filter remains only an eligibility gate. Existing local confidence, freshness, entry/stop/target and point-in-time replay validation remain in force. Replay sends only candles visible at the simulated time. No automatic trading is performed.
 
+### AI multi-timeframe analysis
+
+The independent AI reversal workflow now receives three separate completed OHLCV datasets:
+
+- **1H:** primary market direction, major swing structure and key supply/demand levels.
+- **15M:** reversal structure, liquidity sweep, market-structure shift and controlled pullback zone.
+- **5M:** latest completed entry trigger, rejection/displacement evidence and invalidation.
+
+Live monitoring requests 1H and 15M candles from Angel One SmartAPI and 5M candles from its dedicated five-minute endpoint. Historical Market Replay archives Yahoo Finance 60-minute, 15-minute and 5-minute candles separately in SQLite. It does not construct 1H candles from 15M candles or 5M candles from 15M candles. A symbol is passed to AI only when all three timeframe feeds have completed candles available at the live/replay clock. Replay filters each timeframe independently so no candle that finishes after the simulated clock is supplied. The AI's reversal timestamp and evidence timestamps must refer to the latest completed 5M trigger candles.
+
+The professional top-down sequence is **1H trend → 15M reversal/pullback → 5M trigger**. Missing or conflicting timeframe context should produce WATCH/NO_TRADE rather than a forced BUY. The existing 09:15–09:30 3%–9% eligibility filter and all four local strategy engines remain unchanged; their signals and scores are not AI inputs. AI analysis remains alert-only and never places broker orders.
+
 ## Three-agent intelligence
 
 The new **Three-Agent Intelligence** page consumes only symbols already saved by the opening scanner. It does not change scanner filters or add stocks.
