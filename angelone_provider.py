@@ -18,6 +18,7 @@ REQUEST_GAP_SECONDS = 1.05
 HISTORICAL_RETRIES = 2
 _five_minute_cache = {}
 _fifteen_minute_cache = {}
+_one_hour_cache = {}
 _historical_cache_lock = threading.Lock()
 
 _client = None
@@ -196,6 +197,31 @@ def get_5m_candles(symbol, symbol_token, now=None):
             for old_key in list(_five_minute_cache)[:1000]:
                 _five_minute_cache.pop(old_key, None)
     return rows
+
+
+def get_1h_candles(symbol, symbol_token, now=None, lookback_days=14):
+    now = now or datetime.now(IST)
+    local_now = now.astimezone(IST)
+    day = local_now.date()
+    cache_key = (str(symbol).upper(), str(symbol_token), day.isoformat(), int(lookback_days))
+    now_ts = time.monotonic()
+    with _historical_cache_lock:
+        cached = _one_hour_cache.get(cache_key)
+        if cached and now_ts - cached["at"] < 300:
+            return cached["data"]
+    start = day - __import__("datetime").timedelta(days=int(lookback_days))
+    rows = get_historical_candles(
+        symbol, symbol_token, "ONE_HOUR",
+        f"{start.isoformat()} 09:15",
+        local_now.strftime("%Y-%m-%d %H:%M")
+    )
+    with _historical_cache_lock:
+        _one_hour_cache[cache_key] = {"at": time.monotonic(), "data": rows}
+        if len(_one_hour_cache) > 3000:
+            for old_key in list(_one_hour_cache)[:1000]:
+                _one_hour_cache.pop(old_key, None)
+    return rows
+
 
 def get_daily_candles(symbol, symbol_token, now=None, lookback_days=45):
     from datetime import timedelta
