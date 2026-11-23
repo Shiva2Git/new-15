@@ -7,13 +7,16 @@ st.title("💬 AI Chat")
 st.caption("Chat with the model selected by the global provider setting. This conversation is separate from trading signals and strategy engines.")
 
 provider = get_active_reversal_provider()
+default_model = "gemini-3.1-pro" if provider == "Gemini" else "enter-oxion-model-id"
+model_name = st.text_input("Model name", value=st.session_state.get("standalone_ai_chat_model", default_model), help="Enter the exact model ID from your provider. This chat will send requests to this model.")
+st.session_state["standalone_ai_chat_model"] = model_name.strip()
 left, right = st.columns([2, 1])
 with left:
     st.markdown(f"**Active provider:** {provider}")
 with right:
     if st.button("Check model connection", use_container_width=True):
         try:
-            st.success(f"Connected · {resolve_provider_model(provider)}")
+            st.success(f"Selected model · {model_name.strip()}")
         except Exception as exc:
             st.error(str(exc))
 
@@ -46,7 +49,7 @@ if prompt:
                 },
                 *history[-20:],
             ]
-            result = chat_with_selected_model(messages)
+            result = chat_with_selected_model(messages, model_name=model_name.strip())
             answer = result["answer"]
             response_area.markdown(answer)
             st.caption(f'{result["provider"]} · {result["model"]}')
