@@ -18,12 +18,12 @@ def send_box_range_breakout_alert(alert):
     symbol = html.escape(str(alert.get("symbol", "")))
     company = html.escape(str(payload.get("company", symbol)))
     message = (
-        "🟢 <b>CRT BOX RANGE BREAKOUT + RETEST BUY</b>\\n\\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        f"📦 <b>Box:</b> <code>₹{float(payload.get('box_low', 0)):.2f} – ₹{float(payload.get('box_high', 0)):.2f}</code>\\n"
-        f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\\n"
-        f"🛑 <b>Invalidation:</b> <code>₹{float(payload.get('stop_price', 0)):.2f}</code>\\n"
-        f"🕒 <b>Confirmed:</b> <code>{html.escape(str(payload.get('signal_time', '')))}</code>\\n\\n"
+        "🟢 <b>CRT BOX RANGE BREAKOUT + RETEST BUY</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"📦 <b>Box:</b> <code>₹{float(payload.get('box_low', 0)):.2f} – ₹{float(payload.get('box_high', 0)):.2f}</code>\n"
+        f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\n"
+        f"🛑 <b>Invalidation:</b> <code>₹{float(payload.get('stop_price', 0)):.2f}</code>\n"
+        f"🕒 <b>Confirmed:</b> <code>{html.escape(str(payload.get('signal_time', '')))}</code>\n\n"
         "⚠️ Research alert only. No order is placed."
     )
     response = requests.post(
