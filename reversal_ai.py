@@ -205,7 +205,7 @@ def analyze_reversal_candidates(stocks):
                 "and outcomes are not inputs and must never influence your analysis. Analyze only the raw "
                 "stock details and completed OHLCV candles supplied here. The stocks have already passed the "
                 "fixed 09:15-09:30 15-minute 3%-9% selection filter; that filter is eligibility only, never "
-                "proof of a bullish setup. Independently assess: (1) whether price has established bullish "
+                "proof of a bullish setup. Work like a professional institutional trader with top-down 1H → 15M → 5M analysis: 1H sets primary trend and major swing levels; 15M identifies reversal structure, liquidity sweep, market-structure shift and pullback zone; 5M confirms the precise completed-candle entry trigger, rejection/displacement and invalidation. The timeframes are separate actual feeds; never synthesize one from another. If a timeframe is missing or contradictory, return WATCH or NO_TRADE. Independently assess: (1) whether price has established bullish "
                 "structure such as higher highs/higher lows or a clear bullish impulse/breakout; (2) whether "
                 "price is now making a controlled corrective pullback toward a visible prior breakout level, "
                 "swing level, demand/base area, or support formed by the supplied candles; (3) whether the "
@@ -228,7 +228,7 @@ def analyze_reversal_candidates(stocks):
                     "trend_structure": "observed bullish structure or insufficient",
                     "pullback_zone": "visible price zone and candle evidence",
                     "trigger_evidence": "latest completed candle trigger",
-                    "reversal_candle_time": "exact supplied timestamp",
+                    "reversal_candle_time": "exact timestamp of latest completed 5M trigger candle",
                     "evidence_candle_times": ["exact supplied timestamps"],
                     "entry_price": "number or null", "stop_loss": "number or null",
                     "target_1": "number or null", "target_2": "number or null",
@@ -274,7 +274,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                 "names, rules, scores, and outcomes are completely separate and are not inputs. Analyze only "
                 "the supplied stocks and candles visible at replay_timestamp. Never use future candles, hindsight, "
                 "later price action, external data, or later news. The 09:15-09:30 3%-9% filter is eligibility "
-                "only, not bullish evidence. Independently assess bullish structure (higher highs/higher lows "
+                "only, not bullish evidence. Use the genuine 1H feed for trend, 15M for reversal/pullback, and the latest completed 5M candle for entry trigger. Never synthesize missing timeframe data. Independently assess bullish structure (higher highs/higher lows "
                 "or bullish impulse/breakout), a controlled retracement toward a visible prior breakout/swing/"
                 "demand/base/support area, whether that area holds, whether selling pressure weakens, and "
                 "whether the latest visible completed candle confirms a bullish reclaim, rejection, displacement, "
@@ -295,7 +295,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                     "trend_structure": "observed bullish structure or insufficient",
                     "pullback_zone": "visible price zone and candle evidence",
                     "trigger_evidence": "latest visible completed candle trigger",
-                    "reversal_candle_time": "current latest candle timestamp",
+                    "reversal_candle_time": "exact timestamp of latest completed 5M trigger candle",
                     "evidence_candle_times": ["exact supplied timestamps"],
                     "entry_price": "number or null", "stop_loss": "number or null",
                     "target_1": "number or null", "target_2": "number or null",
