@@ -411,7 +411,8 @@ def _process_oxion_replay_step(state, stamp):
                     f"evidence: {', '.join(valid['evidence_candle_times'])} · "
                     f"why: {valid['rationale']} · invalidation: {valid['invalidation']}"
                 )
-                _send_replay_signal(state, symbol, "AI · Historical Reversal", stamp, valid["entry_price"], valid["stop_loss"], details)
+                trigger_stamp = datetime.fromisoformat(valid["reversal_candle_time"])
+                _send_replay_signal(state, symbol, "AI · Historical Reversal", trigger_stamp, valid["entry_price"], valid["stop_loss"], details)
                 state["oxion_results"].append({
                     "time": stamp_key, "symbol": symbol, "decision": "BUY",
                     "confidence": valid["confidence"], "reason": valid["rationale"],
@@ -422,7 +423,7 @@ def _process_oxion_replay_step(state, stamp):
                     "target_1": valid["target_1"], "target_2": valid["target_2"],
                     "telegram": "SENT" if any(
                         a["symbol"] == symbol and a["strategy"] == "AI · Historical Reversal"
-                        and a["signal_time"] == stamp.astimezone(IST).strftime("%H:%M")
+                        and a["signal_time"] == trigger_stamp.astimezone(IST).strftime("%H:%M")
                         for a in state["alerts"]
                     ) else "NOT SENT",
                 })
