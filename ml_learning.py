@@ -269,32 +269,20 @@ def restore_bytes(raw):
 
 
 def review_with_oxion(state, strategy, payload, local_prediction):
-    api_key = _secret("OXIONAI_API_KEY")
-    if not api_key:
-        return {"enabled": False, "reason": "OXIONAI_API_KEY is not configured."}
-    model = _secret("OXIONAI_MODEL", "oxionai")
-    prompt = {"role": "user", "content": json.dumps({
-        "task": "Review this local price-action model prediction. Do not invent missing market facts. Return JSON with assessment, concerns, missing_evidence, and feedback_label. Your feedback is advisory, not ground truth.",
-        "strategy": strategy, "signal_evidence": payload, "local_prediction": local_prediction,
-        "instruction": "Do not modify strategy rules. Do not claim certainty. feedback_label must be positive, non_positive, or uncertain."
-    }, default=str)}
-    response = requests.post("https://oxionai.com/v1/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json={"model": model, "messages": [prompt], "temperature": .1,
-              "response_format": {"type": "json_object"}}, timeout=35)
-    response.raise_for_status()
-    body = response.json()
-    content = body["choices"][0]["message"]["content"]
-    try:
-        feedback = json.loads(content)
-    except (TypeError, ValueError):
-        feedback = {"assessment": str(content)[:3000], "feedback_label": "uncertain"}
-    record = {"strategy": strategy, "local_prediction": local_prediction, "oxion_feedback": feedback,
-              "recorded_at": datetime.now(timezone.utc).isoformat(), "validated": False}
-    state.setdefault("feedback", []).append(record)
-    state["feedback"] = state["feedback"][-500:]
-    return {"enabled": True, "feedback": feedback}
-
+    from oxion_client import review_local_prediction
+    external = review_local_prediction(state, strategy, payload, local_prediction)
+    if external.get("enabled"):
+        record = {
+            "strategy": strategy,
+            "local_prediction": local_prediction,
+            "oxion_feedback": external.get("feedback", {}),
+            "model": external.get("model", ""),
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "validated": False,
+        }
+        state.setdefault("feedback", []).append(record)
+        state["feedback"] = state["feedback"][-500:]
+    return external
 
 
 def enrich_signal_with_models(alert, strategy, candles=None):
