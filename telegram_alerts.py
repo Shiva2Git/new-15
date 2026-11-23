@@ -48,7 +48,7 @@ def send_telegram_test_message():
 
 def send_fib_alert_photo(image_bytes, caption):
     url, chat_id, token = _telegram_api("sendPhoto")
-    return _post_telegram(
+    result = _post_telegram(
         url,
         token,
         data={
@@ -58,6 +58,21 @@ def send_fib_alert_photo(image_bytes, caption):
         },
         files={"photo": ("nse_fib_sweep.png", image_bytes, "image/png")},
     )
+    message = result.get("result", {})
+    delivered_chat = message.get("chat", {}).get("id")
+    message_id = message.get("message_id")
+    if delivered_chat is None or message_id is None:
+        raise RuntimeError("Telegram returned success without a verifiable destination chat and message ID.")
+    try:
+        if str(int(delivered_chat)) != str(int(chat_id)):
+            raise RuntimeError(
+                f"Telegram delivered the Fibonacci alert to chat {delivered_chat}, "
+                f"but the configured chat is {chat_id}."
+            )
+    except ValueError:
+        if str(delivered_chat) != str(chat_id):
+            raise RuntimeError("Telegram delivered the Fibonacci alert to a different configured destination.")
+    return result
 
 
 
