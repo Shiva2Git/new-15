@@ -10,6 +10,7 @@ from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
 from box_range_monitor import monitor_box_range_watchlist
+from oxion_reversal_monitor import monitor_oxion_reversals
 from scanner import scan_nifty500
 from agent_coordinator import run_three_agents, collect_watchlist_news
 from telegram_alerts import send_agent_news_digest
@@ -97,6 +98,17 @@ def scheduled_box_range_monitor():
 
 
 
+def scheduled_oxion_reversal_monitor():
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(9, 46) <= now.time() <= time(15, 31)):
+        return
+    try:
+        result = monitor_oxion_reversals(now.date())
+        logger.info("OxionAI selected-stock reversal monitor completed: %s", result)
+    except Exception:
+        logger.exception("Scheduled OxionAI reversal analysis failed")
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler and _scheduler.running:
@@ -122,6 +134,12 @@ def start_scheduler():
         CronTrigger(day_of_week="mon-fri", hour=9, minute=36, timezone=IST),
         id="three_agent_daily_news_digest", replace_existing=True,
         max_instances=1, coalesce=True, misfire_grace_time=600
+    )
+
+    _scheduler.add_job(
+        scheduled_oxion_reversal_monitor, "interval", seconds=60,
+        id="oxion_reversal_monitor_every_60s", replace_existing=True,
+        max_instances=1, coalesce=True, misfire_grace_time=30,
     )
 
     _scheduler.add_job(
