@@ -163,6 +163,16 @@ def init_db():
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_historical_5m_symbol_time ON historical_5m_candles(symbol, candle_time, source)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS historical_1h_candles (
+                symbol TEXT NOT NULL, candle_time TEXT NOT NULL,
+                open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
+                close REAL NOT NULL, volume INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL, saved_at TEXT NOT NULL,
+                PRIMARY KEY(symbol, candle_time, source)
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_historical_1h_symbol_time ON historical_1h_candles(symbol, candle_time, source)")
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS historical_download_jobs (
@@ -717,4 +727,63 @@ def get_historical_5m_symbols(trade_date=None, source=None):
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     with connection() as conn:
         rows = conn.execute("SELECT DISTINCT symbol FROM historical_5m_candles" + where + " ORDER BY symbol", tuple(params)).fetchall()
+    return [row["symbol"] for row in rows]
+
+def save_historical_1h_candles(symbol, rows, source="Yahoo Finance"):
+    init_db()
+    symbol = str(symbol).strip().upper()
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    saved = 0
+    with connection() as conn:
+        for row in rows or []:
+            stamp = row["timestamp"]
+            if hasattr(stamp, "to_pydatetime"):
+                stamp = stamp.to_pydatetime()
+            stamp = stamp.replace(tzinfo=IST) if stamp.tzinfo is None else stamp.astimezone(IST)
+            conn.execute("""
+                INSERT INTO historical_1h_candles
+                (symbol, candle_time, open, high, low, close, volume, source, saved_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(symbol, candle_time, source) DO UPDATE SET
+                    open=excluded.open, high=excluded.high, low=excluded.low,
+                    close=excluded.close, volume=excluded.volume, saved_at=excluded.saved_at
+            """, (symbol, stamp.isoformat(timespec="seconds"), float(row["open"]),
+                  float(row["high"]), float(row["low"]), float(row["close"]),
+                  int(row.get("volume", 0) or 0), str(source), now))
+            saved += 1
+    return saved
+
+
+def get_historical_1h_candles(symbol, trade_date=None, source=None):
+    init_db()
+    clauses = ["symbol=?"]
+    params = [str(symbol).strip().upper()]
+    if trade_date is not None:
+        day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
+        clauses.append("substr(candle_time,1,10)=?")
+        params.append(day)
+    if source is not None:
+        clauses.append("source=?")
+        params.append(str(source))
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT candle_time AS timestamp, open, high, low, close, volume FROM historical_1h_candles WHERE "
+            + " AND ".join(clauses) + " ORDER BY candle_time", tuple(params)
+        ).fetchall()
+    return [{**dict(row), "timestamp": datetime.fromisoformat(row["timestamp"]).astimezone(IST)} for row in rows]
+
+
+def get_historical_1h_symbols(trade_date=None, source=None):
+    init_db()
+    clauses, params = [], []
+    if trade_date is not None:
+        day = trade_date.isoformat() if hasattr(trade_date, "isoformat") else str(trade_date)
+        clauses.append("substr(candle_time,1,10)=?")
+        params.append(day)
+    if source is not None:
+        clauses.append("source=?")
+        params.append(str(source))
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with connection() as conn:
+        rows = conn.execute("SELECT DISTINCT symbol FROM historical_1h_candles" + where + " ORDER BY symbol", tuple(params)).fetchall()
     return [row["symbol"] for row in rows]
