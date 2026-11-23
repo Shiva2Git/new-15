@@ -182,7 +182,7 @@ def monitor_oxion_reversals(trade_date=None):
 
     fresh_prepared = []
     for item in prepared:
-        latest_time = item['candles'][-1]['timestamp']
+        latest_time = item['timeframes']['5m'][-1]['timestamp']
         setting_key = f"oxion_last_analyzed:{trade_date.isoformat()}:{item['symbol']}"
         if get_app_setting(setting_key, '') != latest_time:
             fresh_prepared.append(item)
@@ -221,7 +221,7 @@ def monitor_oxion_reversals(trade_date=None):
                     "alert_key": alert_key,
                     "symbol": symbol,
                     "alert_type": "AI_PULLBACK_BUY",
-                    "timeframe": "15m",
+                    "timeframe": "5m",
                     "candle_time": signal_time,
                     "payload": {
                         **valid,
