@@ -118,7 +118,7 @@ class GeminiProviderTests(unittest.TestCase):
             }])
         messages = complete.call_args.args[1]
         self.assertIn("BUY-THE-PULLBACK", messages[0]["content"])
-        self.assertIn("four existing strategy engines", messages[0]["content"])
+        self.assertIn("four strategy engines", messages[0]["content"])
         self.assertNotIn("strategy_3_signal", messages[1]["content"])
 
     def test_replay_prompt_is_point_in_time_and_independent(self):
