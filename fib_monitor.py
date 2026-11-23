@@ -56,7 +56,9 @@ def monitor_fibonacci_watchlist(trade_date=None):
             if len(completed) < 5:
                 continue
 
-            fib_levels = calculate_fib_levels(float(stock["low"]), float(stock["high"]))
+            opening_low = float(eligibility_candle["low"])
+            opening_high = float(eligibility_candle["high"])
+            fib_levels = calculate_fib_levels(opening_low, opening_high)
             signals = detect_fib_reversal_sequences(completed, fib_levels)
             sweep_count = sum(
                 1 for candle in completed
@@ -65,7 +67,8 @@ def monitor_fibonacci_watchlist(trade_date=None):
             stats["pending_sweeps"] += max(0, sweep_count - len(signals))
 
             for signal in signals:
-                signal_age = now - signal["candle_time"]
+                confirmation_completed_at = signal["candle_time"] + timedelta(minutes=15)
+                signal_age = now - confirmation_completed_at
                 if signal_age < timedelta(0) or signal_age > timedelta(minutes=20):
                     logger.info("Skipping stale Fibonacci signal for %s at %s (age %s)", symbol, signal["candle_time"], signal_age)
                     continue
@@ -97,13 +100,14 @@ def monitor_fibonacci_watchlist(trade_date=None):
                     visible_candles = [item for item in completed if item["timestamp"] <= signal["candle_time"]]
                     chart = create_fib_chart(
                         symbol, stock["company"] or "", visible_candles,
-                        float(stock["low"]), float(stock["high"]), signal,
+                        opening_low, opening_high, signal,
                     )
                     safe_company = html.escape(str(stock["company"] or symbol))
                     caption = (
                         f"🟢 <b>15M SELL-SIDE REVERSAL BUY CONFIRMED</b>\n\n"
                         f"📌 <b>Stock:</b> <code>{symbol}</code> · {safe_company}\n"
-                        f"🎯 <b>Fib location:</b> <code>{signal['fib_ratio']:.3f}</code> at <code>₹{signal['fib_price']:.2f}</code>\n"
+                        f"🎯 <b>Actual swept Fib:</b> <code>{signal['fib_ratio']:.3f}</code> at <code>₹{signal['fib_price']:.2f}</code>\n"
+                        f"📊 <b>All swept levels:</b> <code>{alert['swept_levels'] or '—'}</code>\n"
                         f"🧹 <b>Sell-side sweep:</b> <code>{signal['sweep_time'].strftime('%H:%M')} IST</code> · low <code>₹{signal['sweep_low']:.2f}</code>\n"
                         f"🧭 <b>Previous candle:</b> no bullish sweep at a watched Fib level\n"
                         f"📐 <b>Breakout:</b> third candle closed above previous candle high <code>₹{signal['structure_break_level']:.2f}</code>\n"
@@ -113,7 +117,7 @@ def monitor_fibonacci_watchlist(trade_date=None):
                         f"🛑 <b>Invalidation:</b> <code>₹{signal['invalidation_price']:.2f}</code> (sweep low)\n"
                         f"📦 <b>Confirmation volume:</b> <code>{int(confirmation['volume']):,}</code>\n"
                         f"⏱️ <b>Bars after sweep:</b> <code>{signal['confirmation_bars']}</code>\n\n"
-                        f"📍 <b>Opening range:</b> <code>₹{float(stock['low']):.2f} – ₹{float(stock['high']):.2f}</code>\n"
+                        f"📍 <b>09:15 candle Fib anchors:</b> <code>₹{opening_low:.2f} – ₹{opening_high:.2f}</code>\n"
                         f"📅 <b>Date:</b> <code>{trade_date.isoformat()}</code>\n"
                         "⚠️ <b>Research alert only:</b> no order is placed; confirmation does not guarantee continuation."
                     )
