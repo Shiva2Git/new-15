@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 from angelone_provider import get_15m_candles, get_nse_eq_token_map
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
-from opening_range_strategy import is_opening_gain_eligible
 from oxion_client import analyze_reversal_candidates
 from telegram_alerts import send_oxion_reversal_alert
 
@@ -136,14 +135,23 @@ def monitor_oxion_reversals(trade_date=None):
                 (item for item in candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
                 None,
             )
-            if not is_opening_gain_eligible(eligibility):
+            if not eligibility:
+                continue
+            gain_mode = str(stock["gain_mode"] or "open_close").strip().lower()
+            if gain_mode == "low_high":
+                base = float(eligibility["low"])
+                opening_gain = ((float(eligibility["high"]) - base) / base * 100) if base > 0 else -999
+            else:
+                base = float(eligibility["open"])
+                opening_gain = ((float(eligibility["close"]) - base) / base * 100) if base > 0 else -999
+            if not 3.0 <= opening_gain <= 9.0:
                 continue
             if len(candles) < 4:
                 continue
             prepared.append({
                 "symbol": symbol,
                 "company": str(stock["company"] or symbol),
-                "opening_gain_pct": float(stock["gain_pct"]),
+                "opening_gain_pct": float(opening_gain),
                 "gain_mode": str(stock["gain_mode"] or "open_close"),
                 "candles": [{
                     "timestamp": item["timestamp"].isoformat(),
