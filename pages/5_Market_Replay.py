@@ -365,7 +365,9 @@ def _process_oxion_replay_step(state, stamp):
                     })
                     continue
                 details = (
-                    f"AI bullish reversal · {valid['reversal_type']} · confidence {valid['confidence']}% · "
+                    f"AI bullish pullback · {valid['reversal_type']} · confidence {valid['confidence']}% · "
+                    f"Structure: {valid.get('trend_structure', '')} · Pullback: {valid.get('pullback_zone', '')} · "
+                    f"Trigger: {valid.get('trigger_evidence', '')} · "
                     f"AI target 1 ₹{valid['target_1']:.2f} · AI target 2 ₹{valid['target_2']:.2f} · "
                     f"latest replay close ₹{valid['latest_close']:.2f} · "
                     f"evidence: {', '.join(valid['evidence_candle_times'])} · "
@@ -375,6 +377,9 @@ def _process_oxion_replay_step(state, stamp):
                 state["oxion_results"].append({
                     "time": stamp_key, "symbol": symbol, "decision": "BUY",
                     "confidence": valid["confidence"], "reason": valid["rationale"],
+                    "trend_structure": valid.get("trend_structure", ""),
+                    "pullback_zone": valid.get("pullback_zone", ""),
+                    "trigger_evidence": valid.get("trigger_evidence", ""),
                     "entry": valid["entry_price"], "stop": valid["stop_loss"],
                     "target_1": valid["target_1"], "target_2": valid["target_2"],
                     "telegram": "SENT" if any(
@@ -541,7 +546,7 @@ if state and state.get("date") == selected_day.isoformat():
 
         oxion_rows = current.get("oxion_results", [])
         st.markdown("#### 🧠 Global AI historical reversal analysis")
-        st.caption("Point-in-time AI review. Only candles visible at the simulated clock are supplied; BUY candidates must confirm on the current replay candle.")
+        st.caption("Independent AI price-action analysis: bullish structure → controlled pullback → support hold → current bullish trigger. The four strategy engines are not model inputs; only eligible-stock details and candles visible at the simulated clock are supplied.")
         if oxion_rows:
             oxion_frame = pd.DataFrame([{
                 "Replay time": pd.to_datetime(item["time"]).tz_convert(IST).strftime("%H:%M") if pd.to_datetime(item["time"]).tzinfo else pd.to_datetime(item["time"]).strftime("%H:%M"),
@@ -553,6 +558,9 @@ if state and state.get("date") == selected_day.isoformat():
                 "Target 1": item.get("target_1"),
                 "Target 2": item.get("target_2"),
                 "Telegram": item.get("telegram"),
+                "Bullish structure": item.get("trend_structure"),
+                "Pullback zone": item.get("pullback_zone"),
+                "Trigger": item.get("trigger_evidence"),
                 "Reason": item.get("reason"),
             } for item in oxion_rows[-200:]])
             st.dataframe(oxion_frame, use_container_width=True, hide_index=True, height=280)
