@@ -15,7 +15,8 @@ from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
-from oxion_client import get_oxion_models, resolve_oxion_model
+from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
+from database import set_app_setting
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -56,15 +57,25 @@ with st.sidebar:
     st.caption("Telegram: configured" if telegram_error is None else "Telegram: needs configuration")
 
     st.divider()
-    st.markdown("**🧠 OxionAI reversal analyst**")
-    if st.button("🔌 Test OxionAI connection", use_container_width=True):
+    st.markdown("**🧠 Global reversal AI provider**")
+    selected_provider = st.selectbox(
+        "Active provider for Live + Historical Replay",
+        options=list(SUPPORTED_PROVIDERS),
+        index=list(SUPPORTED_PROVIDERS).index(get_active_reversal_provider()),
+        key="global_reversal_ai_provider",
+        help="Changing this setting immediately switches both live reversal detection and Historical Market Replay. OXIONAI remains available as a separate choice.",
+    )
+    if selected_provider != get_active_reversal_provider():
+        set_app_setting(PROVIDER_SETTING_KEY, selected_provider)
+        st.rerun()
+    if st.button(f"🔌 Test {selected_provider} connection", use_container_width=True):
         try:
-            available_models = get_oxion_models()
-            active_model = resolve_oxion_model()
-            st.success(f"OxionAI connected · {active_model} · {len(available_models)} available models")
+            available_models = get_provider_models(selected_provider)
+            active_model = resolve_provider_model(selected_provider)
+            st.success(f"{selected_provider} connected · {active_model} · {len(available_models)} available models")
         except Exception as exc:
-            st.error(f"OxionAI connection failed: {exc}")
-    st.caption("Analyzes only today's 3%-9% selected stocks after completed 15-minute candles.")
+            st.error(f"{selected_provider} connection failed: {exc}")
+    st.caption("The selected provider analyzes only today's 3%-9% selected stocks after completed 15-minute candles and is also used by Historical Market Replay.")
 
     if telegram_error:
         with st.expander("Telegram configuration help"):
