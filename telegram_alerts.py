@@ -329,3 +329,30 @@ def send_box_range_breakout_alert(alert):
         "⚠️ <b>Research alert only:</b> no order is placed. Confirm live price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
+def send_oxion_reversal_alert(alert):
+    import html
+    payload = alert.get("payload", {})
+    url, chat_id, token = _telegram_api("sendMessage")
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(payload.get("company", symbol)))
+    evidence = ", ".join(html.escape(str(x)[11:16] if "T" in str(x) else str(x)) for x in payload.get("evidence_candle_times", [])[:6])
+    message = (
+        "🧠 <b>OXIONAI · BULLISH REVERSAL BUY</b>\n\n"
+        f"📌 <b>Selected stock:</b> <code>{symbol}</code> · {company}\n"
+        f"🎯 <b>Opening gain:</b> <code>{float(payload.get('gain_pct', 0)):.2f}%</code> (09:15–09:30 · eligible 3%–9%)\n"
+        f"🔎 <b>Reversal:</b> {html.escape(str(payload.get('reversal_type', 'Bullish reversal')))}\n"
+        f"🧠 <b>OxionAI confidence:</b> <code>{int(payload.get('confidence', 0))}%</code>\n"
+        f"🕯️ <b>Reversal candle:</b> <code>{html.escape(str(payload.get('reversal_candle_time', '')))}</code>\n"
+        f"📚 <b>Evidence candles:</b> <code>{evidence}</code>\n\n"
+        f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\n"
+        f"🛑 <b>Stop loss:</b> <code>₹{float(payload.get('stop_loss', 0)):.2f}</code>\n"
+        f"🎯 <b>Target 1:</b> <code>₹{float(payload.get('target_1', 0)):.2f}</code>\n"
+        f"🎯 <b>Target 2:</b> <code>₹{float(payload.get('target_2', 0)):.2f}</code>\n"
+        f"📈 <b>Latest close:</b> <code>₹{float(payload.get('latest_close', 0)):.2f}</code>\n\n"
+        f"<b>Why:</b> {html.escape(str(payload.get('rationale', ''))[:900])}\n"
+        f"<b>Invalidation:</b> {html.escape(str(payload.get('invalidation', ''))[:350])}\n\n"
+        "⚠️ AI-assisted research alert only. Verify price, liquidity and risk manually. No order is placed."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
