@@ -216,13 +216,15 @@ def _complete(provider, messages, timeout=55):
     return _completion(messages, timeout=timeout)
 
 
-def chat_with_selected_model(messages, timeout=90):
+def chat_with_selected_model(messages, model_name=None, timeout=90):
     provider = get_active_reversal_provider()
     if provider == "Gemini":
         api_key = _secret("GEMINI_API_KEY")
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY is missing from Streamlit Secrets.")
-        model = resolve_gemini_model(api_key)
+        model = str(model_name or resolve_gemini_model(api_key)).strip()
+        if not model:
+            raise RuntimeError("Enter a Gemini model name.")
         system_text = "\\n\\n".join(
             str(item.get("content", "")) for item in messages if item.get("role") == "system"
         )
@@ -261,7 +263,9 @@ def chat_with_selected_model(messages, timeout=90):
     api_key = oxion_secret("OXIONAI_API_KEY")
     if not api_key:
         raise RuntimeError("OXIONAI_API_KEY is missing from Streamlit Secrets.")
-    model = resolve_oxion_model(api_key)
+    model = str(model_name or resolve_oxion_model(api_key)).strip()
+    if not model:
+        raise RuntimeError("Enter an OxionAI model name.")
     response = requests.post(
         f"{BASE_URL}/chat/completions",
         headers=_headers(api_key),
