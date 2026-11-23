@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
-from oxion_client import analyze_reversal_candidates
+from reversal_ai import analyze_reversal_candidates
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
