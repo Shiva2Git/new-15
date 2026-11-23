@@ -7,8 +7,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from database import get_historical_15m_candles, get_historical_15m_symbols, save_historical_15m_candles
-from yfinance_backtest_data import download_yfinance_15m_batch
+from database import get_historical_15m_candles, get_historical_15m_symbols, save_historical_15m_candles, get_historical_5m_candles, get_historical_5m_symbols, save_historical_5m_candles
+from yfinance_backtest_data import download_yfinance_15m_batch, download_yfinance_5m_batch
 from opening_range_strategy import detect_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
 from bullish_reversal_strategy import detect_bullish_reversal_breakout
 from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
@@ -16,7 +16,7 @@ from box_range_strategy import detect_box_range_breakout
 from telegram_alerts import send_market_replay_buy_alert
 from stock_chart import build_stock_chart
 from reversal_ai import analyze_replay_reversal_candidates
-from oxion_replay import build_replay_stock_payload, validate_replay_candidate
+from oxion_replay import build_replay_timeframe_payload, validate_replay_candidate
 
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
@@ -79,10 +79,11 @@ if not test_mode:
     st.error("Market Replay is locked. Turn TEST MODE on to continue. This page cannot place real or virtual orders.")
 
 cached_symbols = set(get_historical_15m_symbols(selected_day, SOURCE))
-missing_symbols = [symbol for symbol in universe if symbol not in cached_symbols]
+cached_5m_symbols = set(get_historical_5m_symbols(selected_day, SOURCE))
+missing_symbols = [symbol for symbol in universe if symbol not in cached_symbols or symbol not in cached_5m_symbols]
 data_col1, data_col2, data_col3 = st.columns(3)
-data_col1.metric("Symbols already archived", f"{len(cached_symbols):,}")
-data_col2.metric("Symbols needing download", f"{len(missing_symbols):,}")
+data_col1.metric("Symbols with 15M archive", f"{len(cached_symbols):,}")
+data_col2.metric("Symbols missing 15M / 5M", f"{len(missing_symbols):,}")
 data_col3.metric("Data source", SOURCE)
 
 download_key = "market_replay_download_state"
@@ -111,17 +112,27 @@ if download_state.get("date") == selected_day.isoformat() and download_state.get
     start_index = int(download_state.get("next_index", 0))
     batch = symbols[start_index:start_index + BATCH_SIZE]
     if batch:
-        progress = st.progress(start_index / max(len(symbols), 1), text=f"Downloading historical 15-minute data: {start_index}/{len(symbols)}")
+        progress = st.progress(start_index / max(len(symbols), 1), text=f"Downloading historical 15M + 5M data: {start_index}/{len(symbols)}")
         try:
             downloaded = download_yfinance_15m_batch(batch, selected_day)
+            downloaded_5m = download_yfinance_5m_batch(batch, selected_day)
             for symbol in batch:
                 rows = downloaded.get(symbol, [])
+                rows_5m = downloaded_5m.get(symbol, [])
                 if rows:
                     save_historical_15m_candles(symbol, rows, SOURCE)
+                if rows_5m:
+                    save_historical_5m_candles(symbol, rows_5m, SOURCE)
+                if rows and rows_5m:
                     download_state["downloaded"] += 1
                 else:
                     download_state["empty"] += 1
-                    download_state["errors"].append(f"{symbol}: no Yahoo Finance candles")
+                    missing = []
+                    if not rows:
+                        missing.append("15M")
+                    if not rows_5m:
+                        missing.append("5M")
+                    download_state["errors"].append(f"{symbol}: no Yahoo Finance {'/'.join(missing)} candles")
             download_state["next_index"] = start_index + len(batch)
             if download_state["next_index"] >= len(symbols):
                 download_state["status"] = "completed"
@@ -187,14 +198,18 @@ if start_market:
     symbols = get_historical_15m_symbols(selected_day, SOURCE)
     candles_by_symbol = {}
     timeline = set()
+    candles_5m_by_symbol = {}
     for symbol in symbols:
         rows = get_historical_15m_candles(symbol, selected_day, SOURCE)
+        rows_5m = get_historical_5m_candles(symbol, selected_day, SOURCE)
+        if rows_5m:
+            candles_5m_by_symbol[symbol] = rows_5m
         rows = [
             row for row in rows
             if row["timestamp"].astimezone(IST).date() == selected_day
             and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)
         ]
-        if rows:
+        if rows and rows_5m:
             candles_by_symbol[symbol] = rows
             timeline.update(row["timestamp"] for row in rows)
     timestamps = sorted(timeline)
@@ -207,6 +222,7 @@ if start_market:
             "index": -1,
             "timestamps": timestamps,
             "candles_by_symbol": candles_by_symbol,
+            "candles_5m_by_symbol": candles_5m_by_symbol,
             "symbols": sorted(candles_by_symbol),
             "seconds_per_candle": int(seconds_per_candle),
             "last_tick": clock.monotonic(),
@@ -336,7 +352,12 @@ def _process_oxion_replay_step(state, stamp):
     stock_lookup = {}
     for symbol, gain_info in eligible.items():
         rows = [row for row in state["candles_by_symbol"].get(symbol, []) if row["timestamp"] <= stamp]
-        payload = build_replay_stock_payload(symbol, company_by_symbol.get(symbol, symbol), gain_info["gain_pct"], rows, stamp)
+        replay_cutoff = stamp + timedelta(minutes=15)
+        rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
+        payload = build_replay_timeframe_payload(
+            symbol, company_by_symbol.get(symbol, symbol), gain_info["gain_pct"],
+            rows, rows_5m, replay_cutoff
+        )
         if payload:
             payloads.append(payload)
             stock_lookup[symbol] = payload
@@ -354,7 +375,7 @@ def _process_oxion_replay_step(state, stamp):
                     state["oxion_results"].append({"time": stamp_key, "symbol": symbol or "UNKNOWN", "decision": "REJECTED", "reason": "Unknown or duplicate symbol in model response."})
                     continue
                 seen.add(symbol)
-                valid, reason = validate_replay_candidate(candidate, stock_lookup[symbol], stamp)
+                valid, reason = validate_replay_candidate(candidate, stock_lookup[symbol], replay_cutoff)
                 if reason:
                     decision = str(candidate.get("decision", "UNKNOWN")).upper() if isinstance(candidate, dict) else "UNKNOWN"
                     state["oxion_results"].append({
