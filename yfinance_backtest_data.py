@@ -205,7 +205,7 @@ def download_yfinance_5m_batch(symbols, trade_date, retries=2):
     return results
 
 
-def download_yfinance_1h_batch(symbols, trade_date, retries=2):
+def download_yfinance_1h_batch(symbols, trade_date, retries=2, lookback_days=14):
     if not symbols:
         return {}
     if isinstance(trade_date, datetime):
@@ -219,7 +219,7 @@ def download_yfinance_1h_batch(symbols, trade_date, retries=2):
         try:
             downloaded = yf.download(
                 tickers=tickers,
-                start=trade_date.isoformat(),
+                start=(trade_date - timedelta(days=int(lookback_days))).isoformat(),
                 end=(trade_date + timedelta(days=1)).isoformat(),
                 interval="60m",
                 group_by="ticker",
