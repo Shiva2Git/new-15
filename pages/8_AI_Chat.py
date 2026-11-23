@@ -1,6 +1,6 @@
 import streamlit as st
 
-from reversal_ai import chat_with_selected_model, get_active_reversal_provider, resolve_provider_model
+from reversal_ai import chat_with_selected_model, get_active_reversal_provider, get_provider_models
 
 st.set_page_config(page_title="AI Chat", page_icon="💬", layout="wide")
 st.title("💬 AI Chat")
@@ -14,11 +14,23 @@ left, right = st.columns([2, 1])
 with left:
     st.markdown(f"**Active provider:** {provider}")
 with right:
-    if st.button("Check model connection", use_container_width=True):
+    if st.button("Load available model IDs", use_container_width=True):
         try:
-            st.success(f"Selected model · {model_name.strip()}")
+            available = get_provider_models(provider)
+            model_ids = [
+                str(item.get("id") or item.get("name") or "").replace("models/", "", 1)
+                for item in available
+                if isinstance(item, dict) and (item.get("id") or item.get("name"))
+            ]
+            st.session_state["standalone_ai_chat_available_models"] = model_ids
         except Exception as exc:
-            st.error(str(exc))
+            st.error(f"Could not load model catalogue: {exc}")
+
+available_models = st.session_state.get("standalone_ai_chat_available_models", [])
+if available_models:
+    st.caption("Model IDs returned by your selected provider. Copy an exact ID into the Model name field.")
+    st.code("\\n".join(available_models))
+    st.caption("Note: catalogue presence does not guarantee your API key has permission or quota to generate with that model.")
 
 if "standalone_ai_chat_messages" not in st.session_state:
     st.session_state["standalone_ai_chat_messages"] = []
