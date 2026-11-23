@@ -119,9 +119,28 @@ class MultiTimeframeTests(unittest.TestCase):
         stock = {
             "symbol": "TEST",
             "timeframes": {
-                "1h": [{"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 4000}],
-                "15m": [{"timestamp": "2026-11-23T10:00:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 1000}],
-                "5m": [{"timestamp": "2026-11-23T10:10:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 300}],
+                "1h": [
+                    {"timestamp": "2026-11-20T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 4000},
+                    {"timestamp": "2026-11-20T10:15:00+05:30", "open": 104, "high": 106, "low": 103, "close": 105, "volume": 3000},
+                    {"timestamp": "2026-11-20T11:15:00+05:30", "open": 105, "high": 107, "low": 104, "close": 106, "volume": 3000},
+                    {"timestamp": "2026-11-20T12:15:00+05:30", "open": 106, "high": 108, "low": 105, "close": 107, "volume": 3000},
+                    {"timestamp": "2026-11-20T13:15:00+05:30", "open": 107, "high": 109, "low": 106, "close": 108, "volume": 3000},
+                    {"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 4000}
+                ],
+                "15m": [
+                    {"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 102, "low": 99, "close": 101, "volume": 400},
+                    {"timestamp": "2026-11-23T09:30:00+05:30", "open": 101, "high": 103, "low": 100, "close": 102, "volume": 400},
+                    {"timestamp": "2026-11-23T09:45:00+05:30", "open": 102, "high": 104, "low": 101, "close": 103, "volume": 400},
+                    {"timestamp": "2026-11-23T10:00:00+05:30", "open": 103, "high": 104, "low": 101, "close": 102, "volume": 1000}
+                ],
+                "5m": [
+                    {"timestamp": "2026-11-23T09:45:00+05:30", "open": 100, "high": 102, "low": 99, "close": 101, "volume": 200},
+                    {"timestamp": "2026-11-23T09:50:00+05:30", "open": 101, "high": 102, "low": 100, "close": 101, "volume": 200},
+                    {"timestamp": "2026-11-23T09:55:00+05:30", "open": 101, "high": 103, "low": 100, "close": 102, "volume": 200},
+                    {"timestamp": "2026-11-23T10:00:00+05:30", "open": 102, "high": 103, "low": 101, "close": 102, "volume": 200},
+                    {"timestamp": "2026-11-23T10:05:00+05:30", "open": 102, "high": 103, "low": 100, "close": 101, "volume": 200},
+                    {"timestamp": "2026-11-23T10:10:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 300}
+                ]
             },
         }
         candidate = {
