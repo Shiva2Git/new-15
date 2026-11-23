@@ -7,7 +7,7 @@ import requests
 from database import get_app_setting
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_DEFAULT_MODEL = "gemini-2.5-flash"
+GEMINI_DEFAULT_MODEL = "gemini-3.8-flash"
 PROVIDER_SETTING_KEY = "reversal_ai_provider"
 BACKUP_SETTING_KEY = "reversal_ai_oxion_backup_enabled"
 SUPPORTED_PROVIDERS = ("Gemini", "OxionAI")
@@ -72,15 +72,26 @@ def get_gemini_models(api_key=None):
 
 
 def resolve_gemini_model(api_key=None):
-    configured = _secret("GEMINI_MODEL", GEMINI_DEFAULT_MODEL)
+    configured = str(_secret("GEMINI_MODEL", GEMINI_DEFAULT_MODEL) or GEMINI_DEFAULT_MODEL).strip()
     models = get_gemini_models(api_key)
     ids = {str(item.get("id")) for item in models}
-    if configured not in ids:
-        raise RuntimeError(
-            f"Configured GEMINI_MODEL '{configured}' is not available to this API key. "
-            f"Available generation models: {', '.join(sorted(ids))}"
+    if configured in ids:
+        return configured
+    if GEMINI_DEFAULT_MODEL in ids:
+        return GEMINI_DEFAULT_MODEL
+    flash_models = sorted(
+        model_id for model_id in ids
+        if "flash" in model_id.lower() and not any(
+            marker in model_id.lower() for marker in ("preview", "experimental", "exp")
         )
-    return configured
+    )
+    if flash_models:
+        return flash_models[-1]
+    raise RuntimeError(
+        f"Configured GEMINI_MODEL '{configured}' is unavailable and no supported stable Flash model "
+        f"was found for this API key. Available generation models: {', '.join(sorted(ids)) or 'none'}. "
+        "Update GEMINI_MODEL in Streamlit Secrets to a model listed by the Gemini API."
+    )
 
 def _price_action_payload(stocks):
     allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode")
