@@ -10,6 +10,21 @@ Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, in
 - Default filters in `scanner.py`: gain 6%–9% (configurable in the dashboard) and candle close between ₹150 and ₹3,000.
 - Uses Yahoo Finance 15-minute candles and stores qualifying opening candles in SQLite by trading date and symbol.
 
+## Global reversal AI provider
+
+The sidebar has one global **Active provider for Live + Historical Replay** selector. It is persisted in SQLite and controls both the live 15-minute reversal monitor and Historical Market Replay. Switching providers changes the next AI request in both workflows; it does not change the opening-stock selection, the four existing strategies, candle data sources, or Telegram safety validation. OXIONAI remains available as a separate provider choice. The default provider is OxionAI. Provider failures are surfaced rather than silently switching to the other provider.
+
+For NaraRouter, add these root-level Streamlit Secrets:
+
+```toml
+NARAROUTER_API_KEY = "sk-nry-your-key"
+NARAROUTER_MODEL = "deepseek-3.2"
+```
+
+`NARAROUTER_MODEL` is optional; when omitted, the app selects the first model returned by the authenticated `/v1/models` endpoint. If configured, the model must be present in that account's available model list. Use the dashboard's **Test [provider] connection** button after changing the provider. OxionAI continues to use `OXIONAI_API_KEY` and optional `OXIONAI_MODEL`. Never commit provider API keys to Git.
+
+NaraRouter uses the documented OpenAI-compatible `https://router.bynara.id/v1/chat/completions` endpoint, Bearer authentication, and `reasoning_effort="medium"`. Both providers return the same structured reversal schema so the existing local confidence, freshness, entry/stop/target and point-in-time replay checks remain in force. No automatic trading is performed.
+
 ## Three-agent intelligence
 
 The new **Three-Agent Intelligence** page consumes only symbols already saved by the opening scanner. It does not change scanner filters or add stocks.
