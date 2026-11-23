@@ -225,6 +225,69 @@ def _complete(provider, messages, timeout=55):
     from oxion_client import _completion
     return _completion(messages, timeout=timeout)
 
+
+def chat_with_selected_model(messages, timeout=90):
+    provider = get_active_reversal_provider()
+    if provider == "Gemini":
+        api_key = _secret("GEMINI_API_KEY")
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is missing from Streamlit Secrets.")
+        model = resolve_gemini_model(api_key)
+        system_text = "\\n\\n".join(
+            str(item.get("content", "")) for item in messages if item.get("role") == "system"
+        )
+        contents = [
+            {
+                "role": "user" if item.get("role") == "user" else "model",
+                "parts": [{"text": str(item.get("content", ""))}],
+            }
+            for item in messages if item.get("role") != "system"
+        ]
+        payload = {
+            "contents": contents,
+            "generationConfig": {"temperature": 0.5, "maxOutputTokens": 8192},
+        }
+        if system_text:
+            payload["systemInstruction"] = {"parts": [{"text": system_text}]}
+        response = requests.post(
+            f"{GEMINI_BASE_URL}/models/{model}:generateContent",
+            params={"key": api_key},
+            json=payload,
+            timeout=timeout,
+        )
+        if not response.ok:
+            raise RuntimeError(f"Gemini chat failed (HTTP {response.status_code}): {response.text[:700]}")
+        body = response.json()
+        candidates = body.get("candidates") or []
+        if not candidates:
+            raise RuntimeError("Gemini chat returned no response candidates.")
+        parts = ((candidates[0].get("content") or {}).get("parts") or [])
+        answer = "".join(str(part.get("text", "")) for part in parts if isinstance(part, dict)).strip()
+        if not answer:
+            raise RuntimeError("Gemini chat returned an empty response.")
+        return {"answer": answer, "provider": "Gemini", "model": model, "usage": body.get("usageMetadata", {})}
+
+    from oxion_client import _headers, _secret as oxion_secret, resolve_oxion_model, BASE_URL
+    api_key = oxion_secret("OXIONAI_API_KEY")
+    if not api_key:
+        raise RuntimeError("OXIONAI_API_KEY is missing from Streamlit Secrets.")
+    model = resolve_oxion_model(api_key)
+    response = requests.post(
+        f"{BASE_URL}/chat/completions",
+        headers=_headers(api_key),
+        json={"model": model, "messages": messages, "temperature": 0.5},
+        timeout=timeout,
+    )
+    if not response.ok:
+        raise RuntimeError(f"OxionAI chat failed (HTTP {response.status_code}): {response.text[:700]}")
+    body = response.json()
+    choices = body.get("choices") or []
+    answer = str((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+    if not answer:
+        raise RuntimeError("OxionAI chat returned an empty response.")
+    return {"answer": answer, "provider": "OxionAI", "model": model, "usage": body.get("usage", {})}
+
+
 def analyze_reversal_candidates(stocks):
     stocks = _price_action_payload(stocks)
     from oxion_client import analyze_reversal_candidates as oxion_analysis
