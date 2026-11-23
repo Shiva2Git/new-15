@@ -16,6 +16,23 @@ def _secret(name, default=""):
     return os.getenv(name, default)
 
 
+def _price_action_payload(stocks):
+    allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode", "candles")
+    allowed_candle_fields = ("timestamp", "open", "high", "low", "close", "volume")
+    cleaned = []
+    for stock in stocks or []:
+        if not isinstance(stock, dict):
+            continue
+        item = {key: stock[key] for key in allowed_stock_fields if key in stock and key != "candles"}
+        item["candles"] = [
+            {key: candle[key] for key in allowed_candle_fields if key in candle}
+            for candle in (stock.get("candles") or [])
+            if isinstance(candle, dict)
+        ]
+        cleaned.append(item)
+    return cleaned
+
+
 def _headers(api_key):
     return {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
@@ -89,6 +106,7 @@ def _completion(messages, temperature=0.1, timeout=55):
 
 
 def analyze_reversal_candidates(stocks):
+    stocks = _price_action_payload(stocks)
     system = (
         "You are an independent NSE cash-equity price-action analyst. Find a BULLISH BUY-THE-PULLBACK "
         "setup from raw supplied OHLCV candles only. Do not run, imitate, combine, score, or learn from "
@@ -166,6 +184,7 @@ def review_local_prediction(state, strategy, signal_payload, local_prediction):
 
 
 def analyze_replay_reversal_candidates(stocks, replay_timestamp):
+    stocks = _price_action_payload(stocks)
     system = (
         "You are an independent NSE cash-equity price-action analyst in a strict historical replay. Find "
         "a BULLISH BUY-THE-PULLBACK setup from raw supplied OHLCV candles only. Do not run, imitate, combine, "
