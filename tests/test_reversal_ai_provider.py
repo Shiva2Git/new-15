@@ -21,7 +21,7 @@ class ReversalAIProviderTests(unittest.TestCase):
         self.assertEqual(reversal_ai._extract_json('{"candidates": []}'), {"candidates": []})
 
     def test_json_parser_accepts_markdown_fence(self):
-        self.assertEqual(reversal_ai._extract_json('\\`\\`\\`json\\n{"candidates": []}\\n\\`\\`\\`'), {"candidates": []})
+        self.assertEqual(reversal_ai._extract_json('```json' + chr(10) + '{"candidates": []}' + chr(10) + '```'), {"candidates": []})
 
     def test_json_parser_rejects_invalid_output(self):
         with self.assertRaises(RuntimeError):
