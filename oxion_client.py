@@ -127,7 +127,7 @@ def analyze_reversal_candidates(stocks):
         "candle confirms a bullish reclaim, rejection, displacement/engulfing, or break of the pullback's "
         "minor lower high. These are analytical lenses, not mandatory checkboxes. Do not call a falling knife "
         "a pullback or chase an extended move. Do not invent VWAP, EMA, RSI, order flow, news, prices, levels, "
-        "or timestamps. BUY only when the latest completed candle gives a clear actionable trigger; place the "
+        "or timestamps. BUY only when the latest completed 5M candle gives a clear actionable trigger; place the "
         "stop below the pullback invalidation low and targets at visible structure. If trend, pullback, support "
         "hold, or trigger is missing, return WATCH or NO_TRADE. Return strict JSON only."
     )
@@ -205,7 +205,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
         "visible completed candle confirms a bullish reclaim, rejection, displacement/engulfing, or break of the "
         "pullback's minor lower high. Do not call a falling knife a pullback or chase an extended move. Use only "
         "supplied OHLCV/volume; do not invent indicators, news, prices, levels, or timestamps. BUY only when the "
-        "latest visible completed candle confirms an actionable trigger now. BUY reversal_candle_time must equal "
+        "latest visible completed 5M candle confirms an actionable trigger now. BUY reversal_candle_time must equal "
         "that stock's latest completed 5M candle timestamp. Place stop below pullback invalidation and targets at "
         "visible structure. If trend, pullback, support hold, or trigger is missing, return WATCH or NO_TRADE. "
         "Return strict JSON."
