@@ -133,7 +133,10 @@ def _get_candle_data_with_retry(client, params, symbol, interval):
 
 def get_15m_candles(symbol, symbol_token, trade_date, now=None):
     now = now or datetime.now(IST)
-    cache_key = (str(symbol).upper(), str(symbol_token), trade_date.isoformat())
+    local_now = now.astimezone(IST)
+    bucket_minute = (local_now.minute // 15) * 15
+    bucket = local_now.replace(minute=bucket_minute, second=0, microsecond=0).isoformat()
+    cache_key = (str(symbol).upper(), str(symbol_token), trade_date.isoformat(), bucket)
     now_ts = time.monotonic()
     with _historical_cache_lock:
         cached = _fifteen_minute_cache.get(cache_key)
@@ -203,7 +206,9 @@ def get_1h_candles(symbol, symbol_token, now=None, lookback_days=14):
     now = now or datetime.now(IST)
     local_now = now.astimezone(IST)
     day = local_now.date()
-    cache_key = (str(symbol).upper(), str(symbol_token), day.isoformat(), int(lookback_days))
+    minutes_from_open = local_now.hour * 60 + local_now.minute - (9 * 60 + 15)
+    completed_bucket = max(minutes_from_open, 0) // 60
+    cache_key = (str(symbol).upper(), str(symbol_token), day.isoformat(), int(lookback_days), completed_bucket)
     now_ts = time.monotonic()
     with _historical_cache_lock:
         cached = _one_hour_cache.get(cache_key)
