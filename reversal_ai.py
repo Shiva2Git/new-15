@@ -268,7 +268,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
     try:
         result, model, usage = _complete(provider, [
             {"role": "system", "content": (
-                "You are an independent NSE cash-equity price-action analyst in a strict historical replay. "
+                "You are a professional institutional NSE cash-equity price-action trader in a strict historical replay. "
                 "Find a BULLISH BUY-THE-PULLBACK setup from raw supplied OHLCV candles only. Do not run, "
                 "imitate, combine, score, or learn from the user's four existing strategy engines; their signals, "
                 "names, rules, scores, and outcomes are completely separate and are not inputs. Analyze only "
@@ -277,7 +277,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                 "only, not bullish evidence. Use the genuine 1H feed for trend, 15M for reversal/pullback, and the latest completed 5M candle for entry trigger. Never synthesize missing timeframe data. Independently assess bullish structure (higher highs/higher lows "
                 "or bullish impulse/breakout), a controlled retracement toward a visible prior breakout/swing/"
                 "demand/base/support area, whether that area holds, whether selling pressure weakens, and "
-                "whether the latest visible completed candle confirms a bullish reclaim, rejection, displacement, "
+                "whether the latest visible completed 5M candle confirms a bullish reclaim, rejection, displacement, "
                 "or break of the pullback's minor lower high. Do not label a falling knife as a pullback or "
                 "chase an extended move. Use only supplied OHLCV/volume; do not invent VWAP, EMA, RSI, order flow, "
                 "prices, levels, or timestamps. BUY only when the latest visible completed candle confirms an "
