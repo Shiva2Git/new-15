@@ -239,7 +239,7 @@ def download_yfinance_1h_batch(symbols, trade_date, retries=2):
         if attempt < max(int(retries), 0):
             sleep_time.sleep(2 ** attempt)
     if downloaded is None or downloaded.empty:
-        raise RuntimeError(f"Yahoo Finance 5-minute download failed: {last_error}")
+        raise RuntimeError(f"Yahoo Finance 60-minute download failed: {last_error}")
     results = {}
     for symbol, ticker in zip(symbols, tickers):
         frame = _extract_ticker_frame(downloaded, ticker, len(tickers))
