@@ -1,0 +1,114 @@
+import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from multi_timeframe import build_timeframe_payload, build_replay_timeframe_payload
+from oxion_replay import validate_replay_candidate
+from reversal_ai import _price_action_payload
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def candle(stamp, open_price=100, high=102, low=99, close=101, volume=1000):
+    return {
+        "timestamp": datetime.fromisoformat(stamp).replace(tzinfo=IST),
+        "open": open_price,
+        "high": high,
+        "low": low,
+        "close": close,
+        "volume": volume,
+    }
+
+
+class MultiTimeframeTests(unittest.TestCase):
+    def setUp(self):
+        self.cutoff = datetime.fromisoformat("2026-11-23T10:15:00+05:30")
+        self.h1 = [candle("2026-11-23T09:15:00", 100, 105, 99, 104)]
+        self.m15 = [
+            candle("2026-11-23T09:15:00"),
+            candle("2026-11-23T09:30:00"),
+            candle("2026-11-23T09:45:00"),
+            candle("2026-11-23T10:00:00"),
+        ]
+        self.m5 = [
+            candle("2026-11-23T10:05:00"),
+            candle("2026-11-23T10:10:00", 100, 103, 99, 102),
+            candle("2026-11-23T10:15:00", 102, 105, 101, 104),
+        ]
+
+    def test_payload_keeps_separate_timeframes_and_excludes_unfinished_candles(self):
+        payload = build_timeframe_payload(
+            "TEST", "Test Co", 4.5, self.h1, self.m15, self.m5, self.cutoff
+        )
+        self.assertIsNotNone(payload)
+        self.assertEqual(set(payload["timeframes"]), {"1h", "15m", "5m"})
+        self.assertEqual(len(payload["timeframes"]["1h"]), 1)
+        self.assertEqual(len(payload["timeframes"]["15m"]), 4)
+        self.assertEqual(
+            payload["timeframes"]["5m"][-1]["timestamp"],
+            "2026-11-23T10:10:00+05:30",
+        )
+        self.assertNotIn("candles", payload)
+
+    def test_missing_genuine_one_hour_feed_does_not_get_synthesized(self):
+        payload = build_replay_timeframe_payload(
+            "TEST", "Test Co", 4.5, [], self.m15, self.m5, self.cutoff
+        )
+        self.assertIsNone(payload)
+
+    def test_replay_builder_uses_direct_one_hour_rows(self):
+        payload = build_replay_timeframe_payload(
+            "TEST", "Test Co", 4.5, self.h1, self.m15, self.m5, self.cutoff
+        )
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload["timeframes"]["1h"][0]["open"], 100.0)
+        self.assertEqual(payload["timeframes"]["1h"][0]["close"], 104.0)
+
+    def test_ai_whitelist_keeps_timeframes_and_removes_strategy_outputs(self):
+        payload = _price_action_payload([{
+            "symbol": "TEST",
+            "company": "Test Co",
+            "opening_gain_pct": 4.5,
+            "strategy_1_signal": "BUY",
+            "timeframes": {
+                "1h": [{"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 1000, "strategy_signal": "BUY"}],
+                "15m": [{"timestamp": "2026-11-23T10:00:00+05:30", "open": 100, "high": 102, "low": 99, "close": 101, "volume": 500}],
+                "5m": [{"timestamp": "2026-11-23T10:10:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 200}],
+            },
+        }])
+        self.assertEqual(set(payload[0]["timeframes"]), {"1h", "15m", "5m"})
+        self.assertNotIn("strategy_1_signal", payload[0])
+        self.assertNotIn("strategy_signal", payload[0]["timeframes"]["1h"][0])
+
+    def test_replay_buy_must_use_latest_completed_five_minute_trigger(self):
+        stock = {
+            "symbol": "TEST",
+            "timeframes": {
+                "1h": [{"timestamp": "2026-11-23T09:15:00+05:30", "open": 100, "high": 105, "low": 99, "close": 104, "volume": 4000}],
+                "15m": [{"timestamp": "2026-11-23T10:00:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 1000}],
+                "5m": [{"timestamp": "2026-11-23T10:10:00+05:30", "open": 100, "high": 103, "low": 99, "close": 102, "volume": 300}],
+            },
+        }
+        candidate = {
+            "symbol": "TEST", "decision": "BUY", "confidence": 85,
+            "reversal_candle_time": "2026-11-23T10:10:00+05:30",
+            "evidence_candle_times": ["2026-11-23T10:10:00+05:30"],
+            "entry_price": 102, "stop_loss": 99, "target_1": 105, "target_2": 108,
+            "rationale": "Bullish 1H context, 15M pullback and 5M reclaim.",
+            "invalidation": "Below the 5M swing low.",
+            "trend_structure": "1H higher low",
+            "pullback_zone": "15M demand retest",
+            "trigger_evidence": "5M bullish reclaim",
+        }
+        valid, reason = validate_replay_candidate(candidate, stock, self.cutoff)
+        self.assertIsNone(reason)
+        self.assertEqual(valid["reversal_candle_time"], "2026-11-23T10:10:00+05:30")
+
+        candidate["reversal_candle_time"] = "2026-11-23T10:05:00+05:30"
+        valid, reason = validate_replay_candidate(candidate, stock, self.cutoff)
+        self.assertIsNone(valid)
+        self.assertIn("latest completed 5M", reason)
+
+
+if __name__ == "__main__":
+    unittest.main()
