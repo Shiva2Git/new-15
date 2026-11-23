@@ -45,7 +45,7 @@ def get_gemini_models(api_key=None):
         raise RuntimeError("GEMINI_API_KEY is missing from Streamlit Secrets.")
     response = requests.get(
         f"{GEMINI_BASE_URL}/models",
-        params={"key": api_key},
+        headers={"x-goog-api-key": api_key},
         timeout=20,
     )
     if not response.ok:
