@@ -67,9 +67,11 @@ def validate_replay_candidate(candidate, stock, current_timestamp):
         return None, "Entry, stop and targets do not form a valid long setup."
     timeframes = stock.get("timeframes") or {}
     if timeframes:
+        candles_1h = timeframes.get("1h") or []
+        candles_15m = timeframes.get("15m") or []
         candles_5m = timeframes.get("5m") or []
-        if not timeframes.get("1h") or not timeframes.get("15m") or not candles_5m:
-            return None, "Replay requires completed 1H, 15M and 5M candles."
+        if len(candles_1h) < 6 or len(candles_15m) < 4 or len(candles_5m) < 6:
+            return None, "Replay requires sufficient completed 1H, 15M and 5M candle history."
         latest = candles_5m[-1]
         latest_time = _parse_timestamp(latest["timestamp"])
         latest_close = float(latest["close"])
