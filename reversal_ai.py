@@ -8,7 +8,7 @@ import requests
 from database import get_app_setting
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_DEFAULT_MODEL = "gemini-3.8-flash"
+GEMINI_DEFAULT_MODEL = "gemini-3.1-pro-preview"
 PROVIDER_SETTING_KEY = "reversal_ai_provider"
 BACKUP_SETTING_KEY = "reversal_ai_oxion_backup_enabled"
 SUPPORTED_PROVIDERS = ("Gemini", "OxionAI")
