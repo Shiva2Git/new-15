@@ -5,8 +5,8 @@ import reversal_ai
 
 
 class GeminiProviderTests(unittest.TestCase):
-    def test_gemini_35_flash_lite_is_default_model(self):
-        self.assertEqual(reversal_ai.GEMINI_DEFAULT_MODEL, "gemini-3.5-flash-lite")
+    def test_gemini_31_pro_is_default_model(self):
+        self.assertEqual(reversal_ai.GEMINI_DEFAULT_MODEL, "gemini-3.1-pro")
 
     def test_gemini_is_default_provider(self):
         with patch.object(reversal_ai, "get_app_setting", return_value=None):
@@ -31,15 +31,15 @@ class GeminiProviderTests(unittest.TestCase):
             models = reversal_ai.get_gemini_models()
         self.assertEqual([item["id"] for item in models], ["gemini-2.5-flash"])
 
-    def test_paid_pro_secret_is_ignored_for_free_default(self):
-        with patch.object(reversal_ai, "_secret", side_effect=lambda name, default="": "gemini-3.1-pro-preview" if name == "GEMINI_MODEL" else "test-key"), patch.object(
+    def test_configured_pro_model_is_used_when_available(self):
+        with patch.object(reversal_ai, "_secret", side_effect=lambda name, default="": "gemini-3.1-pro" if name == "GEMINI_MODEL" else "test-key"), patch.object(
             reversal_ai, "get_gemini_models", return_value=[
-                {"id": "gemini-3.1-pro-preview"},
+                {"id": "gemini-3.1-pro"},
                 {"id": "gemini-3.5-flash-lite"},
                 {"id": "gemini-3.1-flash-lite"},
             ]
         ):
-            self.assertEqual(reversal_ai.resolve_gemini_model(), "gemini-3.5-flash-lite")
+            self.assertEqual(reversal_ai.resolve_gemini_model(), "gemini-3.1-pro")
 
     def test_free_model_falls_back_when_preferred_model_unavailable(self):
         with patch.object(reversal_ai, "_secret", side_effect=lambda name, default="": "gemini-missing" if name == "GEMINI_MODEL" else "test-key"), patch.object(
