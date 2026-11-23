@@ -83,6 +83,13 @@ def monitor_fibonacci_watchlist(trade_date=None):
                     "candle_low": signal["candle_low"],
                     "candle_close": signal["candle_close"],
                     "volume": confirmation["volume"],
+                    "sweep_time": signal["sweep_time"].isoformat(),
+                    "sweep_low": signal["sweep_low"],
+                    "sweep_close": signal["sweep_close"],
+                    "swept_levels": ", ".join(
+                        f"{item['ratio']:.3f} @ ₹{item['price']:.2f}"
+                        for item in signal.get("swept_levels", [])
+                    ),
                 }
                 if not claim_fib_alert(alert):
                     continue
@@ -115,8 +122,17 @@ def monitor_fibonacci_watchlist(trade_date=None):
                     model_note = alert.get("local_model_prediction", {})
                     if model_note.get("available"):
                         caption += "\n🧠 <b>Local model P(positive):</b> <code>{:.1%}</code>".format(model_note["probability_positive"])
-                    send_fib_alert_photo(chart, caption)
-                    finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "sent", "")
+                    telegram_result = send_fib_alert_photo(chart, caption)
+                    telegram_message = telegram_result.get("result", {})
+                    telegram_chat = telegram_message.get("chat", {})
+                    message_id = telegram_message.get("message_id")
+                    delivered_chat_id = telegram_chat.get("id")
+                    if message_id is None or delivered_chat_id is None:
+                        raise RuntimeError("Telegram API did not return a message ID and destination chat ID.")
+                    finish_fib_alert(
+                        trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"],
+                        "sent", "", message_id=message_id, chat_id=delivered_chat_id
+                    )
                     stats["alerts_sent"] += 1
                 except Exception as exc:
                     finish_fib_alert(trade_date.isoformat(), symbol, alert["candle_time"], alert["fib_ratio"], "failed", str(exc))
