@@ -137,9 +137,14 @@ def start_scheduler():
     )
 
     _scheduler.add_job(
-        scheduled_oxion_reversal_monitor, "interval", seconds=60,
-        id="oxion_reversal_monitor_every_60s", replace_existing=True,
-        max_instances=1, coalesce=True, misfire_grace_time=30,
+        scheduled_oxion_reversal_monitor,
+        CronTrigger(day_of_week="mon-fri", hour="9-14", minute="46,1,16,31", timezone=IST),
+        id="oxion_reversal_monitor_15m", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_oxion_reversal_monitor,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16", timezone=IST),
+        id="oxion_reversal_monitor_close", **common_options
     )
 
     _scheduler.add_job(
