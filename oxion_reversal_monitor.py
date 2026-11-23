@@ -1,0 +1,214 @@
+import html
+import logging
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from angelone_provider import get_15m_candles, get_nse_eq_token_map
+from database import claim_agent_alert, finish_agent_alert, get_watchlist
+from fib_strategy import normalize_candle_rows
+from opening_range_strategy import is_opening_gain_eligible
+from oxion_client import analyze_reversal_candidates
+from telegram_alerts import send_oxion_reversal_alert
+
+IST = ZoneInfo("Asia/Kolkata")
+logger = logging.getLogger(__name__)
+BATCH_SIZE = 6
+MIN_CONFIDENCE = 75
+MAX_SIGNAL_AGE = timedelta(minutes=30)
+MAX_ENTRY_DISTANCE_PCT = 1.5
+
+
+def _completed_candles(raw, trade_date, now):
+    candles = normalize_candle_rows(raw, IST)
+    return [
+        candle for candle in candles
+        if candle["timestamp"].date() == trade_date
+        and time(9, 15) <= candle["timestamp"].time().replace(tzinfo=None) < time(15, 30)
+        and candle["timestamp"] + timedelta(minutes=15) <= now
+    ]
+
+
+def _validate_candidate(candidate, stock, candles, now):
+    if not isinstance(candidate, dict):
+        return None, "OxionAI candidate is not an object."
+    symbol = str(candidate.get("symbol", "")).strip().upper()
+    if symbol != str(stock["symbol"]).strip().upper():
+        return None, "Returned symbol does not match the selected stock."
+    if str(candidate.get("decision", "")).upper() != "BUY":
+        return None, "OxionAI classified this stock as WATCH or NO_TRADE."
+    try:
+        confidence = int(candidate.get("confidence"))
+        entry = float(candidate["entry_price"])
+        stop = float(candidate["stop_loss"])
+        target_1 = float(candidate["target_1"])
+        target_2 = float(candidate["target_2"])
+        reversal_time = datetime.fromisoformat(str(candidate["reversal_candle_time"]))
+    except (TypeError, ValueError, KeyError):
+        return None, "OxionAI response is missing valid confidence, price or candle-time fields."
+    if confidence < MIN_CONFIDENCE:
+        return None, f"Confidence below {MIN_CONFIDENCE}%."
+    if not (0 < stop < entry < target_1 <= target_2):
+        return None, "Entry, stop and targets do not form a valid long setup."
+    by_time = {c["timestamp"]: c for c in candles}
+    if reversal_time not in by_time:
+        return None, "Reversal candle timestamp is not in the supplied completed candles."
+    age = now - (reversal_time + timedelta(minutes=15))
+    if age < timedelta(0) or age > MAX_SIGNAL_AGE:
+        return None, "Reversal confirmation is not fresh."
+    latest_close = float(candles[-1]["close"])
+    if latest_close <= stop:
+        return None, "Latest completed close has already invalidated the proposed stop."
+    if abs(latest_close / entry - 1) * 100 > MAX_ENTRY_DISTANCE_PCT:
+        return None, "Current price has moved too far from the proposed entry."
+    evidence_times = candidate.get("evidence_candle_times") or []
+    allowed_times = {x.isoformat() for x in by_time}
+    if not evidence_times or any(str(item) not in allowed_times for item in evidence_times):
+        return None, "Evidence candle timestamps are missing or not in supplied data."
+    rationale = str(candidate.get("rationale", "")).strip()
+    invalidation = str(candidate.get("invalidation", "")).strip()
+    if not rationale or not invalidation:
+        return None, "Rationale or invalidation explanation is missing."
+    return {
+        "confidence": confidence,
+        "reversal_type": str(candidate.get("reversal_type", "Bullish reversal"))[:100],
+        "reversal_candle_time": reversal_time.isoformat(),
+        "evidence_candle_times": [str(x) for x in evidence_times[:6]],
+        "entry_price": entry,
+        "stop_loss": stop,
+        "target_1": target_1,
+        "target_2": target_2,
+        "rationale": rationale[:1200],
+        "invalidation": invalidation[:500],
+        "latest_close": latest_close,
+        "gain_pct": float(stock.get("gain_pct", 0) or 0),
+        "company": str(stock.get("company") or symbol),
+    }, None
+
+
+def monitor_oxion_reversals(trade_date=None):
+    now = datetime.now(IST)
+    trade_date = trade_date or now.date()
+    if isinstance(trade_date, datetime):
+        trade_date = trade_date.date()
+    if trade_date != now.date():
+        raise RuntimeError("OxionAI live reversal monitoring only runs for today's selected watchlist.")
+    if now.weekday() >= 5:
+        raise RuntimeError("NSE is closed on weekends.")
+    if not (time(9, 46) <= now.time() <= time(15, 31)):
+        raise RuntimeError("OxionAI reversal monitoring runs from 9:46 AM to 3:31 PM IST.")
+
+    watchlist = get_watchlist(trade_date.isoformat())
+    stats = {
+        "selected_stocks": len(watchlist), "checked": 0, "model_calls": 0,
+        "buy_alerts_sent": 0, "watch": 0, "no_trade": 0,
+        "rejected_buy_candidates": [], "errors": [], "missing_tokens": [],
+    }
+    if not watchlist:
+        stats["errors"].append("Today's 09:15-09:30 selected-stock watchlist is empty.")
+        return stats
+
+    selected = []
+    for stock in watchlist:
+        try:
+            gain = float(stock["gain_pct"])
+        except (TypeError, ValueError):
+            continue
+        if 3.0 <= gain <= 9.0:
+            selected.append(stock)
+    if not selected:
+        stats["errors"].append("No watchlist stocks satisfy the fixed 3%-9% opening gain rule.")
+        return stats
+
+    symbols = [str(stock["symbol"]).upper() for stock in selected]
+    token_map = get_nse_eq_token_map(symbols)
+    prepared = []
+    stock_by_symbol = {}
+    for stock in selected:
+        symbol = str(stock["symbol"]).upper()
+        token = token_map.get(symbol)
+        if not token:
+            stats["missing_tokens"].append(symbol)
+            continue
+        try:
+            raw = get_15m_candles(symbol, token, trade_date, now)
+            candles = _completed_candles(raw, trade_date, now)
+            eligibility = next(
+                (item for item in candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
+                None,
+            )
+            if not is_opening_gain_eligible(eligibility):
+                continue
+            if len(candles) < 4:
+                continue
+            prepared.append({
+                "symbol": symbol,
+                "company": str(stock["company"] or symbol),
+                "opening_gain_pct": float(stock["gain_pct"]),
+                "gain_mode": str(stock["gain_mode"] or "open_close"),
+                "candles": [{
+                    "timestamp": item["timestamp"].isoformat(),
+                    "open": float(item["open"]), "high": float(item["high"]),
+                    "low": float(item["low"]), "close": float(item["close"]),
+                    "volume": int(item.get("volume", 0) or 0),
+                } for item in candles[-24:]],
+            })
+            stock_by_symbol[symbol] = (stock, candles)
+            stats["checked"] += 1
+        except Exception as exc:
+            logger.exception("OxionAI candle preparation failed for %s", symbol)
+            stats["errors"].append(f"{symbol}: {exc}")
+
+    for offset in range(0, len(prepared), BATCH_SIZE):
+        batch = prepared[offset:offset + BATCH_SIZE]
+        try:
+            response = analyze_reversal_candidates(batch)
+            stats["model_calls"] += 1
+            candidates = response.get("candidates")
+            if not isinstance(candidates, list):
+                raise RuntimeError("OxionAI response has no candidates array.")
+            for candidate in candidates:
+                symbol = str(candidate.get("symbol", "")).strip().upper() if isinstance(candidate, dict) else ""
+                if symbol not in stock_by_symbol:
+                    stats["rejected_buy_candidates"].append(f"{symbol or 'UNKNOWN'}: symbol was not in selected batch.")
+                    continue
+                if str(candidate.get("decision", "")).upper() == "WATCH":
+                    stats["watch"] += 1
+                    continue
+                if str(candidate.get("decision", "")).upper() != "BUY":
+                    stats["no_trade"] += 1
+                    continue
+                stock, candles = stock_by_symbol[symbol]
+                valid, reason = _validate_candidate(candidate, stock, candles, now)
+                if reason:
+                    stats["rejected_buy_candidates"].append(f"{symbol}: {reason}")
+                    continue
+                signal_time = valid["reversal_candle_time"]
+                alert_key = f"oxion_reversal:{trade_date.isoformat()}:{symbol}:{signal_time}"
+                alert = {
+                    "alert_key": alert_key,
+                    "symbol": symbol,
+                    "alert_type": "OXIONAI_REVERSAL_BUY",
+                    "timeframe": "15m",
+                    "candle_time": signal_time,
+                    "payload": {
+                        **valid,
+                        "model": response.get("model", ""),
+                        "usage": response.get("usage", {}),
+                        "opening_candle_rule": "09:15-09:30 gain 3%-9%",
+                    },
+                }
+                if not claim_agent_alert(alert):
+                    continue
+                try:
+                    send_oxion_reversal_alert(alert)
+                    finish_agent_alert(alert_key, "sent", "")
+                    stats["buy_alerts_sent"] += 1
+                except Exception as exc:
+                    finish_agent_alert(alert_key, "failed", str(exc))
+                    stats["errors"].append(f"{symbol}: Telegram delivery failed: {exc}")
+        except Exception as exc:
+            logger.exception("OxionAI reversal analysis failed")
+            stats["errors"].append(f"OxionAI batch {offset // BATCH_SIZE + 1}: {exc}")
+
+    stats["unanswered_symbols"] = max(0, len(prepared) - stats["watch"] - stats["no_trade"] - stats["buy_alerts_sent"] - len(stats["rejected_buy_candidates"]))
+    return stats
