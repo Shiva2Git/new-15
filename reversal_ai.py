@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import time
 
 import requests
 
@@ -151,22 +152,37 @@ def _gemini_completion(messages, timeout=55):
     user_text = "\n\n".join(
         str(item.get("content", "")) for item in messages if item.get("role") != "system"
     )
-    response = requests.post(
-        f"{GEMINI_BASE_URL}/models/{model}:generateContent",
-        params={"key": api_key},
-        json={
-            "systemInstruction": {"parts": [{"text": system_text}]} if system_text else None,
-            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "responseMimeType": "application/json",
-                "maxOutputTokens": 8192,
-            },
+    request_payload = {
+        "systemInstruction": {"parts": [{"text": system_text}]} if system_text else None,
+        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 8192,
         },
-        timeout=timeout,
-    )
+    }
+    response = None
+    retryable_statuses = {429, 500, 502, 503, 504}
+    for attempt in range(3):
+        try:
+            response = requests.post(
+                f"{GEMINI_BASE_URL}/models/{model}:generateContent",
+                params={"key": api_key},
+                json=request_payload,
+                timeout=timeout,
+            )
+        except requests.RequestException:
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+            continue
+        if response.ok or response.status_code not in retryable_statuses or attempt == 2:
+            break
+        time.sleep(2 ** attempt)
+    if response is None:
+        raise RuntimeError("Gemini inference failed without receiving a response.")
     if not response.ok:
-        raise RuntimeError(f"Gemini inference failed (HTTP {response.status_code}): {response.text[:700]}")
+        raise RuntimeError(f"Gemini inference failed (HTTP {response.status_code}) after retries: {response.text[:700]}")
     body = response.json()
     candidates = body.get("candidates") or []
     if not candidates:
