@@ -339,11 +339,14 @@ def send_oxion_reversal_alert(alert):
     company = html.escape(str(payload.get("company", symbol)))
     evidence = ", ".join(html.escape(str(x)[11:16] if "T" in str(x) else str(x)) for x in payload.get("evidence_candle_times", [])[:6])
     message = (
-        "🧠 <b>OXIONAI · BULLISH REVERSAL BUY</b>\n\n"
+        "🧠 <b>AI · BULLISH BUY-THE-PULLBACK</b>\n\n"
         f"📌 <b>Selected stock:</b> <code>{symbol}</code> · {company}\n"
         f"🎯 <b>Opening gain:</b> <code>{float(payload.get('gain_pct', 0)):.2f}%</code> (09:15–09:30 · eligible 3%–9%)\n"
-        f"🔎 <b>Reversal:</b> {html.escape(str(payload.get('reversal_type', 'Bullish reversal')))}\n"
-        f"🧠 <b>OxionAI confidence:</b> <code>{int(payload.get('confidence', 0))}%</code>\n"
+        f"🔎 <b>Setup:</b> {html.escape(str(payload.get('reversal_type', 'Bullish pullback')))}\n"
+        f"🧠 <b>AI confidence:</b> <code>{int(payload.get('confidence', 0))}%</code>\n"
+        f"📈 <b>Bullish structure:</b> {html.escape(str(payload.get('trend_structure', 'Not specified'))[:250])}\n"
+        f"↘️ <b>Pullback zone:</b> {html.escape(str(payload.get('pullback_zone', 'Not specified'))[:250])}\n"
+        f"✅ <b>Trigger:</b> {html.escape(str(payload.get('trigger_evidence', 'Not specified'))[:250])}\n"
         f"🕯️ <b>Reversal candle:</b> <code>{html.escape(str(payload.get('reversal_candle_time', '')))}</code>\n"
         f"📚 <b>Evidence candles:</b> <code>{evidence}</code>\n\n"
         f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\n"
