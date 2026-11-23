@@ -80,13 +80,13 @@ def validate_replay_candidate(candidate, stock, current_timestamp):
         return None, "Evidence includes a candle that was not visible at this replay time."
     rationale = str(candidate.get("rationale", "")).strip()
     invalidation = str(candidate.get("invalidation", "")).strip()
-    if not rationale or not invalidation:
     trend_structure = str(candidate.get("trend_structure", "")).strip()
     pullback_zone = str(candidate.get("pullback_zone", "")).strip()
     trigger_evidence = str(candidate.get("trigger_evidence", "")).strip()
+    if not rationale or not invalidation:
+        return None, "Rationale or invalidation explanation is missing."
     if not trend_structure or not pullback_zone or not trigger_evidence:
         return None, "Bullish structure, pullback zone, and current trigger evidence are required for a BUY."
-        return None, "Rationale or invalidation explanation is missing."
     return {
         "symbol": symbol,
         "confidence": confidence,
