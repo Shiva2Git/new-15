@@ -286,13 +286,16 @@ def _send_replay_signal(state, symbol, strategy, signal_time, entry, stop, detai
         "target": float(target),
         "details": details,
     }
-    try:
-        send_market_replay_buy_alert(alert)
-        alert["telegram_status"] = "SENT"
-    except Exception as exc:
-        alert["telegram_status"] = "FAILED"
-        alert["telegram_error"] = str(exc)[:220]
-        state["errors"].append(f"{symbol} · {strategy}: {str(exc)[:220]}")
+    if strategy == "AI · Historical Reversal":
+        try:
+            send_market_replay_buy_alert(alert)
+            alert["telegram_status"] = "SENT"
+        except Exception as exc:
+            alert["telegram_status"] = "FAILED"
+            alert["telegram_error"] = str(exc)[:220]
+            state["errors"].append(f"{symbol} · {strategy}: {str(exc)[:220]}")
+    else:
+        alert["telegram_status"] = "DASHBOARD ONLY · AI NOT CONFIRMED"
     state["alerts"].append(alert)
 
 def _process_replay_step(state, step_index):
@@ -509,12 +512,18 @@ def _process_oxion_replay_step(state, stamp):
         if payload:
             payloads.append(payload)
             stock_lookup[symbol] = payload
+        else:
+            state["oxion_results"].append({
+                "time": replay_clock_key, "symbol": symbol,
+                "decision": "INSUFFICIENT DATA",
+                "reason": "Not enough completed 1H, 15M and 5M candles were available at this replay time.",
+            })
     if not payloads:
         return
     if state.get("oxion_pending"):
         state["oxion_results"].append({
-            "time": replay_clock_key, "symbol": "BATCH", "decision": "SKIPPED",
-            "reason": "Previous AI analysis is still running; skipped this replay timestamp to avoid a stale queued analysis.",
+            "time": replay_clock_key, "symbol": "BATCH", "decision": "ERROR",
+            "reason": "Replay attempted to submit another AI job before the previous job completed.",
         })
         return
     future = _replay_ai_executor().submit(
@@ -538,19 +547,22 @@ if state and state.get("date") == selected_day.isoformat():
         _collect_replay_ai_results(current)
 
         if current["status"] == "running":
-            now_tick = clock.monotonic()
-            elapsed = now_tick - current["last_tick"]
-            steps = int(elapsed // max(current["seconds_per_candle"], 1))
-            if steps > 0:
-                first = current["index"] + 1
-                last = min(current["index"] + steps, len(current["timestamps"]) - 1)
-                for idx in range(first, last + 1):
-                    _process_replay_step(current, idx)
-                current["index"] = last
-                current["last_tick"] += steps * current["seconds_per_candle"]
-                if current["index"] >= len(current["timestamps"]) - 1:
-                    current["status"] = "completed"
-                st.session_state["market_replay_state"] = current
+            ai_waiting = bool(current.get("oxion_enabled") and current.get("oxion_pending"))
+            if not ai_waiting:
+                now_tick = clock.monotonic()
+                elapsed = now_tick - current["last_tick"]
+                interval = max(current["seconds_per_candle"], 1)
+                if elapsed >= interval:
+                    next_index = current["index"] + 1
+                    if next_index < len(current["timestamps"]):
+                        _process_replay_step(current, next_index)
+                        current["index"] = next_index
+                        current["last_tick"] = clock.monotonic()
+                    if current["index"] >= len(current["timestamps"]) - 1 and not current.get("oxion_pending"):
+                        current["status"] = "completed"
+            elif current.get("oxion_pending"):
+                st.info("⏸️ Replay paused: waiting for AI to finish every eligible stock at this candle. No next candle will be revealed until this batch is complete.")
+            st.session_state["market_replay_state"] = current
 
         idx = current["index"]
         if idx < 0:
@@ -567,10 +579,10 @@ if state and state.get("date") == selected_day.isoformat():
         m1.metric("Replay date", current["date"])
         m2.metric("Simulated time", simulated_clock)
         m3.metric("Eligible stocks · 3%–9%", f"{len(current['eligible_symbols']):,}")
-        m4.metric("Telegram BUY alerts", f"{len(current['alerts']):,}")
+        m4.metric("AI-confirmed Telegram BUYs", f"{sum(1 for a in current['alerts'] if a['strategy'] == 'AI · Historical Reversal' and a.get('telegram_status') == 'SENT'):,}")
 
         st.markdown("#### Mandatory stock selection · 09:15–09:30 candle")
-        st.caption("Only stocks whose first completed 15-minute candle closes 3.00%–9.00% above its open are passed to Strategies 1, 2, 3 and 4. All other stocks are excluded before strategy evaluation.")
+        st.caption("Only stocks whose first completed 15-minute candle closes 3.00%–9.00% above its open are evaluated by the four independent strategies and the separate AI reversal analyst. Strategy outputs are not sent to AI and do not generate replay Telegram BUY alerts.")
         if current["eligible_symbols"]:
             eligible_frame = pd.DataFrame(current["eligible_symbols"])
             eligible_frame = eligible_frame.rename(columns={
@@ -683,7 +695,7 @@ if state and state.get("date") == selected_day.isoformat():
 
         oxion_rows = current.get("oxion_results", [])
         st.markdown("#### 🧠 Global AI historical reversal analysis")
-        st.caption("Independent top-down AI analysis: 1H trend → 15M reversal/pullback → 5M completed trigger. The four strategy engines are not model inputs; only eligible-stock details and genuine timeframe candles completed by the simulated clock are supplied.")
+        st.caption("Independent top-down AI analysis: 1H trend → 15M reversal/pullback → 5M completed trigger. The four strategy engines are not model inputs. Only a validated AI BUY can generate a replay Telegram BUY alert; strategy-only signals remain visible in the dashboard.")
         if oxion_rows:
             oxion_frame = pd.DataFrame([{
                 "Replay time": pd.to_datetime(item["time"]).tz_convert(IST).strftime("%H:%M") if pd.to_datetime(item["time"]).tzinfo else pd.to_datetime(item["time"]).strftime("%H:%M"),
@@ -704,9 +716,12 @@ if state and state.get("date") == selected_day.isoformat():
         elif current.get("oxion_enabled"):
             pending_count = len(current.get("oxion_pending", []))
             if pending_count:
-                st.info("AI reversal analysis is running in the background. The historical replay continues without waiting for the model.")
+                pending = current["oxion_pending"][0]
+                st.info(f"AI is analysing {len(pending.get('stock_lookup', {}))} eligible stocks in sequential batches. Replay is paused until every stock has a recorded result.")
+            elif current["status"] == "completed":
+                st.success("Replay completed. All submitted AI analyses have finished.")
             else:
-                st.info("The selected AI provider analyzes eligible stocks once sufficient completed 1H, 15M and 5M candles are available. AI analysis runs in the background so it does not pause replay.")
+                st.info("AI analyses each eligible stock using completed 1H, 15M and 5M candles. Replay waits for the complete AI batch before revealing the next candle.")
         else:
             st.info("AI reversal analysis is disabled for this replay session.")
 
