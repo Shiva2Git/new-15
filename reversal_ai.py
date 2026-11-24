@@ -59,15 +59,16 @@ def _nemotron_text_completion(messages, model_name=None, timeout=55):
     model_id = str(model_name or _nemotron_model()).strip()
     if not model_id:
         raise RuntimeError("NEMOTRON_MODEL is empty.")
+    os.environ["AI_GATEWAY_API_KEY"] = api_key
     try:
         import ai
     except ImportError as exc:
-        raise RuntimeError("The Vercel AI SDK for Python is not installed. Add ai>=0.5.1,<1.0 to requirements.txt and redeploy.") from exc
+        raise RuntimeError("The Vercel AI SDK for Python is not installed. Add ai>=0.10.1 to requirements.txt and redeploy.") from exc
 
-    system_text = "\\n\\n".join(
+    system_text = "\n\n".join(
         str(item.get("content", "")) for item in messages if item.get("role") == "system"
     )
-    user_text = "\\n\\n".join(
+    user_text = "\n\n".join(
         str(item.get("content", "")) for item in messages if item.get("role") != "system"
     )
 
@@ -292,7 +293,7 @@ def chat_with_selected_model(messages, model_name=None, timeout=90):
         model = str(model_name or resolve_gemini_model(api_key)).strip()
         if not model:
             raise RuntimeError("Enter a Gemini model name.")
-        system_text = "\\n\\n".join(
+        system_text = "\n\n".join(
             str(item.get("content", "")) for item in messages if item.get("role") == "system"
         )
         contents = [
