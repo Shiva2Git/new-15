@@ -271,12 +271,9 @@ def resolve_provider_model(provider=None):
     if provider == "Gemini":
         return resolve_gemini_model()
     if provider == "Nemotron":
-        answer, model, _ = _nemotron_text_completion([
-            {"role": "user", "content": "Reply with exactly CONNECTED."}
-        ])
-        if "CONNECTED" not in answer.upper():
-            raise RuntimeError("Nemotron responded, but the connection test did not return the expected confirmation.")
-        return [{"id": model, "name": "NVIDIA Nemotron 3.5 Lightning Free", "provider": "Vercel AI Gateway"}]
+        _nemotron_api_key()
+        return _nemotron_model()
+    from oxion_client import resolve_oxion_model
     return resolve_oxion_model()
 
 
