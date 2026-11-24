@@ -412,13 +412,14 @@ def _apply_replay_ai_results(state, pending, batch_results):
             })
             continue
         seen = set()
+        expected_symbols = set(batch_result.get("symbols", []))
         for candidate in candidates:
             symbol = str(candidate.get("symbol", "")).strip().upper() if isinstance(candidate, dict) else ""
-            if symbol not in stock_lookup or symbol in seen:
+            if symbol not in stock_lookup or symbol not in expected_symbols or symbol in seen:
                 state["oxion_results"].append({
                     "time": replay_clock_key, "symbol": symbol or "UNKNOWN",
                     "decision": "REJECTED",
-                    "reason": "Unknown or duplicate symbol in model response.",
+                    "reason": "Unknown, out-of-batch or duplicate symbol in model response.",
                 })
                 continue
             seen.add(symbol)
@@ -461,6 +462,12 @@ def _apply_replay_ai_results(state, pending, batch_results):
                     and a["signal_time"] == trigger_stamp.astimezone(IST).strftime("%H:%M")
                     for a in state["alerts"]
                 ) else "NOT SENT",
+            })
+        for missing_symbol in sorted(expected_symbols - seen):
+            state["oxion_results"].append({
+                "time": replay_clock_key, "symbol": missing_symbol,
+                "decision": "ERROR",
+                "reason": "AI response omitted this requested stock; it was not treated as NO_TRADE or silently skipped.",
             })
 
 
