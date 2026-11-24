@@ -377,14 +377,37 @@ def _run_replay_ai_batches(payloads, replay_timestamp):
     results = []
     for offset in range(0, len(payloads), 6):
         batch = payloads[offset:offset + 6]
+        requested = {item["symbol"]: item for item in batch}
         try:
             response = analyze_replay_reversal_candidates(batch, replay_timestamp)
-            results.append({"symbols": [item["symbol"] for item in batch], "response": response})
-        except Exception as exc:
+            candidates = response.get("candidates") if isinstance(response, dict) else None
+            returned = {
+                str(item.get("symbol", "")).strip().upper()
+                for item in candidates if isinstance(item, dict)
+            } if isinstance(candidates, list) else set()
             results.append({
-                "symbols": [item["symbol"] for item in batch],
-                "error": str(exc)[:300],
+                "symbols": sorted(returned.intersection(requested)),
+                "response": response,
             })
+            for symbol in sorted(set(requested) - returned):
+                try:
+                    retry_response = analyze_replay_reversal_candidates([requested[symbol]], replay_timestamp)
+                    results.append({"symbols": [symbol], "response": retry_response})
+                except Exception as retry_error:
+                    results.append({
+                        "symbols": [symbol],
+                        "error": f"Individual retry failed: {str(retry_error)[:240]}",
+                    })
+        except Exception as exc:
+            for symbol, stock in requested.items():
+                try:
+                    retry_response = analyze_replay_reversal_candidates([stock], replay_timestamp)
+                    results.append({"symbols": [symbol], "response": retry_response})
+                except Exception as retry_error:
+                    results.append({
+                        "symbols": [symbol],
+                        "error": f"Batch failed ({str(exc)[:120]}); individual retry failed ({str(retry_error)[:160]}).",
+                    })
     return results
 
 
