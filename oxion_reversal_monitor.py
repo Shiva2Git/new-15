@@ -228,19 +228,28 @@ def monitor_oxion_reversals(trade_date=None):
     if not prepared:
         return stats
 
+    analyzed_symbols = set()
     for offset in range(0, len(prepared), BATCH_SIZE):
         batch = prepared[offset:offset + BATCH_SIZE]
+        batch_symbols = {item["symbol"] for item in batch}
+        returned_symbols = set()
+        seen_symbols = set()
         try:
             response = analyze_reversal_candidates(batch)
             stats["model_calls"] += 1
             candidates = response.get("candidates")
             if not isinstance(candidates, list):
-                raise RuntimeError("OxionAI response has no candidates array.")
+                raise RuntimeError("AI response has no candidates array.")
             for candidate in candidates:
                 symbol = str(candidate.get("symbol", "")).strip().upper() if isinstance(candidate, dict) else ""
-                if symbol not in stock_by_symbol:
-                    stats["rejected_buy_candidates"].append(f"{symbol or 'UNKNOWN'}: symbol was not in selected batch.")
+                if symbol not in batch_symbols:
+                    stats["rejected_buy_candidates"].append(f"{symbol or 'UNKNOWN'}: symbol was not in the requested AI batch.")
                     continue
+                if symbol in seen_symbols:
+                    stats["rejected_buy_candidates"].append(f"{symbol}: duplicate candidate returned by the AI.")
+                    continue
+                seen_symbols.add(symbol)
+                returned_symbols.add(symbol)
                 if str(candidate.get("decision", "")).upper() == "WATCH":
                     stats["watch"] += 1
                     continue
@@ -277,13 +286,23 @@ def monitor_oxion_reversals(trade_date=None):
                 except Exception as exc:
                     finish_agent_alert(alert_key, "failed", str(exc))
                     stats["errors"].append(f"{symbol}: Telegram delivery failed: {exc}")
+            missing_symbols = sorted(batch_symbols - returned_symbols)
+            for symbol in missing_symbols:
+                stats["errors"].append(
+                    f"{symbol}: AI omitted this stock; it remains eligible for retry on the next monitor cycle."
+                )
             for item in batch:
-                setting_key = f"oxion_last_analyzed:{trade_date.isoformat()}:{item['symbol']}"
+                symbol = item["symbol"]
+                if symbol not in returned_symbols:
+                    continue
+                setting_key = f"oxion_last_analyzed:{trade_date.isoformat()}:{symbol}"
                 set_app_setting(setting_key, item["timeframes"]["5m"][-1]["timestamp"])
+                analyzed_symbols.add(symbol)
         except Exception as exc:
-            logger.exception("OxionAI reversal analysis failed")
-            stats["errors"].append(f"OxionAI batch {offset // BATCH_SIZE + 1}: {exc}")
+            logger.exception("AI reversal analysis failed")
+            stats["errors"].append(f"AI batch {offset // BATCH_SIZE + 1}: {exc}")
 
     stats["ready_for_ai"] = len(prepared)
-    stats["unanswered_symbols"] = max(0, len(prepared) - stats["watch"] - stats["no_trade"] - stats["buy_alerts_sent"] - len(stats["rejected_buy_candidates"]))
+    stats["analyzed_symbols"] = len(analyzed_symbols)
+    stats["unanswered_symbols"] = max(0, len(prepared) - len(analyzed_symbols))
     return stats
