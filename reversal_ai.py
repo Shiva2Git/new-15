@@ -19,7 +19,7 @@ GEMINI_FREE_MODEL_PREFERENCE = (
 )
 PROVIDER_SETTING_KEY = "reversal_ai_provider"
 BACKUP_SETTING_KEY = "reversal_ai_oxion_backup_enabled"
-SUPPORTED_PROVIDERS = ("Gemini", "OxionAI")
+SUPPORTED_PROVIDERS = ("Gemini", "OxionAI", "Nemotron")
 
 
 def _secret(name, default=""):
@@ -36,6 +36,64 @@ def _secret(name, default=""):
 def get_active_reversal_provider():
     value = str(get_app_setting(PROVIDER_SETTING_KEY, "Gemini") or "Gemini").strip()
     return value if value in SUPPORTED_PROVIDERS else "Gemini"
+
+
+NEMOTRON_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-free"
+
+
+def _nemotron_model():
+    return str(_secret("NEMOTRON_MODEL", NEMOTRON_DEFAULT_MODEL) or NEMOTRON_DEFAULT_MODEL).strip()
+
+
+def _nemotron_api_key():
+    key = _secret("AI_GATEWAY_API_KEY")
+    if not key:
+        raise RuntimeError("AI_GATEWAY_API_KEY is missing from Streamlit Secrets. Create a Vercel AI Gateway API key and add it as a root-level secret.")
+    return key
+
+
+def _nemotron_text_completion(messages, model_name=None, timeout=55):
+    import asyncio
+
+    api_key = _nemotron_api_key()
+    model_id = str(model_name or _nemotron_model()).strip()
+    if not model_id:
+        raise RuntimeError("NEMOTRON_MODEL is empty.")
+    try:
+        import ai
+    except ImportError as exc:
+        raise RuntimeError("The Vercel AI SDK for Python is not installed. Add ai>=0.5.1,<1.0 to requirements.txt and redeploy.") from exc
+
+    system_text = "\\n\\n".join(
+        str(item.get("content", "")) for item in messages if item.get("role") == "system"
+    )
+    user_text = "\\n\\n".join(
+        str(item.get("content", "")) for item in messages if item.get("role") != "system"
+    )
+
+    async def collect_stream():
+        model = ai.get_model(model_id)
+        sdk_messages = []
+        if system_text:
+            sdk_messages.append(ai.system_message(system_text))
+        sdk_messages.append(ai.user_message(user_text))
+        chunks = []
+        async with ai.stream(model, sdk_messages) as stream:
+            async for event in stream:
+                if isinstance(event, ai.events.TextDelta):
+                    chunks.append(event.chunk)
+        return "".join(chunks)
+
+    os.environ["AI_GATEWAY_API_KEY"] = api_key
+    answer = asyncio.run(collect_stream())
+    if not isinstance(answer, str) or not answer.strip():
+        raise RuntimeError("Nemotron returned an empty streamed response.")
+    return answer.strip(), model_id, {}
+
+
+def _nemotron_completion(messages, timeout=55):
+    content, model, usage = _nemotron_text_completion(messages, timeout=timeout)
+    return _extract_json(content), model, usage
 
 
 def get_oxion_backup_enabled():
@@ -197,6 +255,10 @@ def get_provider_models(provider=None):
     provider = provider or get_active_reversal_provider()
     if provider == "Gemini":
         return get_gemini_models()
+    if provider == "Nemotron":
+        _nemotron_api_key()
+        model = _nemotron_model()
+        return [{"id": model, "name": "NVIDIA Nemotron 3.5 Lightning Free", "provider": "Vercel AI Gateway"}]
     from oxion_client import get_oxion_models
     return get_oxion_models()
 
@@ -205,6 +267,9 @@ def resolve_provider_model(provider=None):
     provider = provider or get_active_reversal_provider()
     if provider == "Gemini":
         return resolve_gemini_model()
+    if provider == "Nemotron":
+        _nemotron_api_key()
+        return _nemotron_model()
     from oxion_client import resolve_oxion_model
     return resolve_oxion_model()
 
@@ -212,6 +277,8 @@ def resolve_provider_model(provider=None):
 def _complete(provider, messages, timeout=55):
     if provider == "Gemini":
         return _gemini_completion(messages, timeout=timeout)
+    if provider == "Nemotron":
+        return _nemotron_completion(messages, timeout=timeout)
     from oxion_client import _completion
     return _completion(messages, timeout=timeout)
 
@@ -258,6 +325,11 @@ def chat_with_selected_model(messages, model_name=None, timeout=90):
         if not answer:
             raise RuntimeError("Gemini chat returned an empty response.")
         return {"answer": answer, "provider": "Gemini", "model": model, "usage": body.get("usageMetadata", {})}
+
+    if provider == "Nemotron":
+        model = str(model_name or resolve_provider_model("Nemotron")).strip()
+        answer, model, usage = _nemotron_text_completion(messages, model_name=model, timeout=timeout)
+        return {"answer": answer, "provider": "Nemotron", "model": model, "usage": usage}
 
     from oxion_client import _headers, _secret as oxion_secret, resolve_oxion_model, BASE_URL
     api_key = oxion_secret("OXIONAI_API_KEY")
