@@ -6,11 +6,14 @@ from datetime import datetime, timezone
 import numpy as np
 import requests
 
+from database import get_app_setting, set_app_setting
+
 GIST_FILENAME = "new15_local_model_backup.json"
 FEATURE_VERSION = 1
 INPUT_SIZE = 80
 HIDDEN_1 = 48
 HIDDEN_2 = 24
+LOCAL_MODEL_SETTING_KEY = "local_model_inference_enabled"
 
 
 def _secret(name, default=""):
@@ -22,6 +25,15 @@ def _secret(name, default=""):
     except Exception:
         pass
     return os.getenv(name, default)
+
+
+def get_local_model_enabled():
+    value = get_app_setting(LOCAL_MODEL_SETTING_KEY, "1")
+    return str(value).strip().lower() not in {"0", "false", "no", "off", ""}
+
+
+def set_local_model_enabled(enabled):
+    set_app_setting(LOCAL_MODEL_SETTING_KEY, "1" if enabled else "0")
 
 
 def _empty_state():
@@ -286,7 +298,15 @@ def review_with_oxion(state, strategy, payload, local_prediction):
 
 
 def enrich_signal_with_models(alert, strategy, candles=None):
-    """Attach advisory local probability and optional OxionAI critique without changing signal validity."""
+    """Attach advisory local probability and optional OxionAI critique when local inference is enabled."""
+    if not get_local_model_enabled():
+        alert["local_model_prediction"] = {
+            "available": False,
+            "disabled": True,
+            "reason": "Local-model inference is disabled in the global app settings. Training remains available in Model Lab.",
+        }
+        alert.pop("oxionai_review", None)
+        return alert
     try:
         state = load_state()
         payload = alert.get("payload", alert) if isinstance(alert, dict) else {}
