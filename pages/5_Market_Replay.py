@@ -1,5 +1,6 @@
 import json
 import time as clock
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -21,6 +22,17 @@ from oxion_replay import build_replay_timeframe_payload, validate_replay_candida
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
 BATCH_SIZE = 20
+
+
+@st.cache_resource
+def _replay_ai_executor():
+    return ThreadPoolExecutor(max_workers=1)
+
+
+@st.cache_resource
+def _replay_ai_state_lock():
+    import threading
+    return threading.Lock()
 st.set_page_config(page_title="Market Replay", page_icon="⏪", layout="wide")
 st.title("⏪ Historical Market Replay")
 st.caption("Recreate a historical NSE session with your actual four NEW-15 strategies. Historical replay is sandbox-only and never places broker orders.")
@@ -251,6 +263,7 @@ if start_market:
             "errors": [],
             "oxion_enabled": bool(enable_oxion),
             "oxion_analyzed_timestamps": [],
+            "oxion_pending": [],
             "oxion_results": [],
         }
         st.rerun()
@@ -357,6 +370,119 @@ def _process_replay_step(state, step_index):
 
 
 
+def _run_replay_ai_batches(payloads, replay_timestamp):
+    results = []
+    for offset in range(0, len(payloads), 6):
+        batch = payloads[offset:offset + 6]
+        try:
+            response = analyze_replay_reversal_candidates(batch, replay_timestamp)
+            results.append({"symbols": [item["symbol"] for item in batch], "response": response})
+        except Exception as exc:
+            results.append({
+                "symbols": [item["symbol"] for item in batch],
+                "error": str(exc)[:300],
+            })
+    return results
+
+
+def _apply_replay_ai_results(state, pending, batch_results):
+    stock_lookup = pending["stock_lookup"]
+    replay_clock_key = pending["replay_clock_key"]
+    replay_cutoff = pending["replay_cutoff"]
+    for batch_result in batch_results:
+        if batch_result.get("error"):
+            error = batch_result["error"]
+            state["errors"].append(
+                f"AI replay at {replay_clock_key}: {error[:220]}"
+            )
+            state["oxion_results"].append({
+                "time": replay_clock_key, "symbol": ", ".join(batch_result["symbols"]),
+                "decision": "ERROR", "reason": error[:300],
+            })
+            continue
+        response = batch_result.get("response") or {}
+        candidates = response.get("candidates")
+        if not isinstance(candidates, list):
+            state["oxion_results"].append({
+                "time": replay_clock_key, "symbol": ", ".join(batch_result["symbols"]),
+                "decision": "ERROR", "reason": "AI response has no candidates array.",
+            })
+            continue
+        seen = set()
+        for candidate in candidates:
+            symbol = str(candidate.get("symbol", "")).strip().upper() if isinstance(candidate, dict) else ""
+            if symbol not in stock_lookup or symbol in seen:
+                state["oxion_results"].append({
+                    "time": replay_clock_key, "symbol": symbol or "UNKNOWN",
+                    "decision": "REJECTED",
+                    "reason": "Unknown or duplicate symbol in model response.",
+                })
+                continue
+            seen.add(symbol)
+            valid, reason = validate_replay_candidate(
+                candidate, stock_lookup[symbol], replay_cutoff
+            )
+            if reason:
+                decision = str(candidate.get("decision", "UNKNOWN")).upper() if isinstance(candidate, dict) else "UNKNOWN"
+                state["oxion_results"].append({
+                    "time": replay_clock_key, "symbol": symbol,
+                    "decision": decision if decision != "BUY" else "REJECTED",
+                    "confidence": candidate.get("confidence") if isinstance(candidate, dict) else None,
+                    "reason": reason,
+                })
+                continue
+            details = (
+                f"AI bullish pullback · {valid['reversal_type']} · confidence {valid['confidence']}% · "
+                f"Structure: {valid.get('trend_structure', '')} · Pullback: {valid.get('pullback_zone', '')} · "
+                f"Trigger: {valid.get('trigger_evidence', '')} · "
+                f"AI target 1 ₹{valid['target_1']:.2f} · AI target 2 ₹{valid['target_2']:.2f} · "
+                f"latest replay close ₹{valid['latest_close']:.2f} · "
+                f"evidence: {', '.join(valid['evidence_candle_times'])} · "
+                f"why: {valid['rationale']} · invalidation: {valid['invalidation']}"
+            )
+            trigger_stamp = datetime.fromisoformat(valid["reversal_candle_time"])
+            _send_replay_signal(
+                state, symbol, "AI · Historical Reversal", trigger_stamp,
+                valid["entry_price"], valid["stop_loss"], details
+            )
+            state["oxion_results"].append({
+                "time": replay_clock_key, "symbol": symbol, "decision": "BUY",
+                "confidence": valid["confidence"], "reason": valid["rationale"],
+                "trend_structure": valid.get("trend_structure", ""),
+                "pullback_zone": valid.get("pullback_zone", ""),
+                "trigger_evidence": valid.get("trigger_evidence", ""),
+                "entry": valid["entry_price"], "stop": valid["stop_loss"],
+                "target_1": valid["target_1"], "target_2": valid["target_2"],
+                "telegram": "SENT" if any(
+                    a["symbol"] == symbol and a["strategy"] == "AI · Historical Reversal"
+                    and a["signal_time"] == trigger_stamp.astimezone(IST).strftime("%H:%M")
+                    for a in state["alerts"]
+                ) else "NOT SENT",
+            })
+
+
+def _collect_replay_ai_results(state):
+    pending_items = state.setdefault("oxion_pending", [])
+    remaining = []
+    for pending in pending_items:
+        future = pending["future"]
+        if not future.done():
+            remaining.append(pending)
+            continue
+        try:
+            batch_results = future.result()
+            _apply_replay_ai_results(state, pending, batch_results)
+        except Exception as exc:
+            state["errors"].append(
+                f"AI replay at {pending['replay_clock_key']}: {str(exc)[:220]}"
+            )
+            state["oxion_results"].append({
+                "time": pending["replay_clock_key"], "symbol": "BATCH",
+                "decision": "ERROR", "reason": str(exc)[:300],
+            })
+    state["oxion_pending"] = remaining
+
+
 def _process_oxion_replay_step(state, stamp):
     if not state.get("oxion_enabled", False):
         return
@@ -369,7 +495,10 @@ def _process_oxion_replay_step(state, stamp):
     payloads = []
     stock_lookup = {}
     for symbol, gain_info in eligible.items():
-        rows = [row for row in state["candles_by_symbol"].get(symbol, []) if row["timestamp"] <= stamp]
+        rows = [
+            row for row in state["candles_by_symbol"].get(symbol, [])
+            if row["timestamp"] <= stamp
+        ]
         replay_cutoff = stamp + timedelta(minutes=15)
         rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
         rows_1h = state.get("candles_1h_by_symbol", {}).get(symbol, [])
@@ -380,58 +509,23 @@ def _process_oxion_replay_step(state, stamp):
         if payload:
             payloads.append(payload)
             stock_lookup[symbol] = payload
-    for offset in range(0, len(payloads), 6):
-        batch = payloads[offset:offset + 6]
-        try:
-            response = analyze_replay_reversal_candidates(batch, replay_cutoff.isoformat())
-            candidates = response.get("candidates")
-            if not isinstance(candidates, list):
-                raise RuntimeError("OxionAI replay response has no candidates array.")
-            seen = set()
-            for candidate in candidates:
-                symbol = str(candidate.get("symbol", "")).strip().upper() if isinstance(candidate, dict) else ""
-                if symbol not in stock_lookup or symbol in seen:
-                    state["oxion_results"].append({"time": replay_clock_key, "symbol": symbol or "UNKNOWN", "decision": "REJECTED", "reason": "Unknown or duplicate symbol in model response."})
-                    continue
-                seen.add(symbol)
-                valid, reason = validate_replay_candidate(candidate, stock_lookup[symbol], replay_cutoff)
-                if reason:
-                    decision = str(candidate.get("decision", "UNKNOWN")).upper() if isinstance(candidate, dict) else "UNKNOWN"
-                    state["oxion_results"].append({
-                        "time": replay_clock_key, "symbol": symbol,
-                        "decision": decision if decision != "BUY" else "REJECTED",
-                        "confidence": candidate.get("confidence") if isinstance(candidate, dict) else None,
-                        "reason": reason,
-                    })
-                    continue
-                details = (
-                    f"AI bullish pullback · {valid['reversal_type']} · confidence {valid['confidence']}% · "
-                    f"Structure: {valid.get('trend_structure', '')} · Pullback: {valid.get('pullback_zone', '')} · "
-                    f"Trigger: {valid.get('trigger_evidence', '')} · "
-                    f"AI target 1 ₹{valid['target_1']:.2f} · AI target 2 ₹{valid['target_2']:.2f} · "
-                    f"latest replay close ₹{valid['latest_close']:.2f} · "
-                    f"evidence: {', '.join(valid['evidence_candle_times'])} · "
-                    f"why: {valid['rationale']} · invalidation: {valid['invalidation']}"
-                )
-                trigger_stamp = datetime.fromisoformat(valid["reversal_candle_time"])
-                _send_replay_signal(state, symbol, "AI · Historical Reversal", trigger_stamp, valid["entry_price"], valid["stop_loss"], details)
-                state["oxion_results"].append({
-                    "time": replay_clock_key, "symbol": symbol, "decision": "BUY",
-                    "confidence": valid["confidence"], "reason": valid["rationale"],
-                    "trend_structure": valid.get("trend_structure", ""),
-                    "pullback_zone": valid.get("pullback_zone", ""),
-                    "trigger_evidence": valid.get("trigger_evidence", ""),
-                    "entry": valid["entry_price"], "stop": valid["stop_loss"],
-                    "target_1": valid["target_1"], "target_2": valid["target_2"],
-                    "telegram": "SENT" if any(
-                        a["symbol"] == symbol and a["strategy"] == "AI · Historical Reversal"
-                        and a["signal_time"] == trigger_stamp.astimezone(IST).strftime("%H:%M")
-                        for a in state["alerts"]
-                    ) else "NOT SENT",
-                })
-        except Exception as exc:
-            state["errors"].append(f"AI replay at {stamp.astimezone(IST).strftime('%H:%M')}: {str(exc)[:220]}")
-            state["oxion_results"].append({"time": replay_clock_key, "symbol": "BATCH", "decision": "ERROR", "reason": str(exc)[:220]})
+    if not payloads:
+        return
+    if state.get("oxion_pending"):
+        state["oxion_results"].append({
+            "time": replay_clock_key, "symbol": "BATCH", "decision": "SKIPPED",
+            "reason": "Previous AI analysis is still running; skipped this replay timestamp to avoid a stale queued analysis.",
+        })
+        return
+    future = _replay_ai_executor().submit(
+        _run_replay_ai_batches, payloads, replay_cutoff.isoformat()
+    )
+    state.setdefault("oxion_pending", []).append({
+        "future": future,
+        "stock_lookup": stock_lookup,
+        "replay_cutoff": replay_cutoff,
+        "replay_clock_key": replay_clock_key,
+    })
 
 
 state = st.session_state.get("market_replay_state")
@@ -441,6 +535,8 @@ if state and state.get("date") == selected_day.isoformat():
         current = st.session_state.get("market_replay_state")
         if not current or current.get("date") != selected_day.isoformat():
             return
+        _collect_replay_ai_results(current)
+
         if current["status"] == "running":
             now_tick = clock.monotonic()
             elapsed = now_tick - current["last_tick"]
@@ -606,7 +702,11 @@ if state and state.get("date") == selected_day.isoformat():
             } for item in oxion_rows[-200:]])
             st.dataframe(oxion_frame, use_container_width=True, hide_index=True, height=280)
         elif current.get("oxion_enabled"):
-            st.info("The selected AI provider will analyze eligible stocks when completed 1H, 15M and 5M candles are all available at the replay clock.")
+            pending_count = len(current.get("oxion_pending", []))
+            if pending_count:
+                st.info("AI reversal analysis is running in the background. The historical replay continues without waiting for the model.")
+            else:
+                st.info("The selected AI provider analyzes eligible stocks once sufficient completed 1H, 15M and 5M candles are available. AI analysis runs in the background so it does not pause replay.")
         else:
             st.info("AI reversal analysis is disabled for this replay session.")
 
