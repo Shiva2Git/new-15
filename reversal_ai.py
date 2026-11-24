@@ -103,7 +103,7 @@ def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_
 
 
 def get_oxion_backup_enabled():
-    value = get_app_setting(BACKUP_SETTING_KEY, "1")
+    value = get_app_setting(BACKUP_SETTING_KEY, "0")
     return str(value).strip().lower() not in {"0", "false", "no", "off", ""}
 
 
