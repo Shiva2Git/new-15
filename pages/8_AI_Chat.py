@@ -1,7 +1,6 @@
 import streamlit as st
 
 from reversal_ai import (
-    NEMOTRON_DEFAULT_MODEL,
     chat_with_selected_model,
     get_active_reversal_provider,
     get_provider_models,
@@ -13,9 +12,8 @@ st.caption("Chat with the model selected by the global provider setting. This co
 
 provider = get_active_reversal_provider()
 provider_defaults = {
-    "Gemini": "gemini-3.1-pro",
+    "NVIDIA": "moonshotai/kimi-k3.1-pro",
     "OxionAI": "enter-oxion-model-id",
-    "Nemotron": NEMOTRON_DEFAULT_MODEL,
 }
 previous_provider = st.session_state.get("standalone_ai_chat_provider")
 if previous_provider != provider:
@@ -28,14 +26,8 @@ model_name = st.text_input(
     help=f"Model ID for {provider}. Requests are routed through the selected provider, not inferred from this text field.",
 )
 model_name = model_name.strip() or default_model
-if provider == "Nemotron" and model_name == "nemotron-3.5-lightning-free":
-    model_name = NEMOTRON_DEFAULT_MODEL
-if provider == "Gemini" and model_name.startswith(("nvidia/", "models/nemotron")):
-    st.error("This is a Nemotron model ID, but Gemini is selected. Choose Nemotron in the global provider selector on the dashboard, then reopen AI Chat.")
-    st.stop()
-if provider == "Nemotron" and not model_name.startswith("nvidia/"):
-    st.error("Nemotron model IDs must use the Vercel AI Gateway format, for example nvidia/nemotron-3.5-lightning-free.")
-    st.stop()
+if provider == "NVIDIA" and model_name.startswith("nvidia/"):
+    st.warning("This is the old Vercel AI Gateway model format. NVIDIA API Catalog model IDs should match the catalog, for example moonshotai/kimi-k3.1-pro.")
 left, right = st.columns([2, 1])
 with left:
     st.markdown(f"**Active provider:** {provider}")
