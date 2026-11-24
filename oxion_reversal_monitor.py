@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
 from fib_strategy import normalize_candle_rows
 from reversal_ai import analyze_reversal_candidates
-from multi_timeframe import build_timeframe_payload
+from multi_timeframe import build_timeframe_payload, get_timeframe_readiness
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
@@ -122,6 +122,7 @@ def monitor_oxion_reversals(trade_date=None):
         "selected_stocks": len(watchlist), "checked": 0, "model_calls": 0,
         "buy_alerts_sent": 0, "watch": 0, "no_trade": 0,
         "rejected_buy_candidates": [], "errors": [], "missing_tokens": [],
+        "waiting_for_data": 0, "data_readiness": [],
     }
     if not watchlist:
         stats["errors"].append("Today's 09:15-09:30 selected-stock watchlist is empty.")
@@ -167,6 +168,12 @@ def monitor_oxion_reversals(trade_date=None):
                 None,
             )
             if not eligibility:
+                stats["waiting_for_data"] += 1
+                stats["data_readiness"].append({
+                    "symbol": symbol,
+                    "ready": False,
+                    "reason": "The completed 09:15–09:30 opening candle is not available yet.",
+                })
                 continue
             gain_mode = str(stock["gain_mode"] or "open_close").strip().lower()
             if gain_mode == "low_high":
@@ -177,14 +184,31 @@ def monitor_oxion_reversals(trade_date=None):
                 opening_gain = ((float(eligibility["close"]) - base) / base * 100) if base > 0 else -999
             if not 3.0 <= opening_gain <= 9.0:
                 continue
-            if len(candles) < 4:
+            cutoff = datetime.now(IST)
+            readiness = get_timeframe_readiness(
+                candles_1h, candles, candles_5m, cutoff
+            )
+            if not readiness["ready"]:
+                stats["waiting_for_data"] += 1
+                stats["data_readiness"].append({
+                    "symbol": symbol,
+                    "ready": False,
+                    "counts": readiness["counts"],
+                    "required": readiness["required"],
+                    "missing": readiness["missing"],
+                })
                 continue
-            cutoff = now
             payload = build_timeframe_payload(
                 symbol, str(stock["company"] or symbol), opening_gain,
                 candles_1h, candles, candles_5m, cutoff
             )
             if not payload:
+                stats["waiting_for_data"] += 1
+                stats["data_readiness"].append({
+                    "symbol": symbol,
+                    "ready": False,
+                    "reason": "Timeframe data changed during preparation; retry on the next monitor cycle.",
+                })
                 continue
             prepared.append(payload)
             stock_by_symbol[symbol] = (stock, candles, candles_5m)
@@ -260,5 +284,6 @@ def monitor_oxion_reversals(trade_date=None):
             logger.exception("OxionAI reversal analysis failed")
             stats["errors"].append(f"OxionAI batch {offset // BATCH_SIZE + 1}: {exc}")
 
+    stats["ready_for_ai"] = len(prepared)
     stats["unanswered_symbols"] = max(0, len(prepared) - stats["watch"] - stats["no_trade"] - stats["buy_alerts_sent"] - len(stats["rejected_buy_candidates"]))
     return stats
