@@ -724,9 +724,19 @@ if state and state.get("date") == selected_day.isoformat():
             st.info("No strategy signals or AI-confirmed BUY alerts have appeared yet. Strategy signals stay in this dashboard; only validated AI BUY decisions are sent to Telegram.")
 
         oxion_rows = current.get("oxion_results", [])
+        pending_rows = []
+        for pending in current.get("oxion_pending", []):
+            for symbol in pending.get("stock_lookup", {}):
+                pending_rows.append({
+                    "time": pending["replay_clock_key"],
+                    "symbol": symbol,
+                    "decision": "PENDING",
+                    "reason": "Waiting for this replay timestamp's AI batch to finish.",
+                })
+        display_oxion_rows = oxion_rows + pending_rows
         st.markdown("#### 🧠 Global AI historical reversal analysis")
         st.caption("Independent top-down AI analysis: 1H trend → 15M reversal/pullback → 5M completed trigger. The four strategy engines are not model inputs. Only a validated AI BUY can generate a replay Telegram BUY alert; strategy-only signals remain visible in the dashboard.")
-        if oxion_rows:
+        if display_oxion_rows:
             oxion_frame = pd.DataFrame([{
                 "Replay time": pd.to_datetime(item["time"]).tz_convert(IST).strftime("%H:%M") if pd.to_datetime(item["time"]).tzinfo else pd.to_datetime(item["time"]).strftime("%H:%M"),
                 "Symbol": item.get("symbol"),
@@ -741,7 +751,7 @@ if state and state.get("date") == selected_day.isoformat():
                 "Pullback zone": item.get("pullback_zone"),
                 "Trigger": item.get("trigger_evidence"),
                 "Reason": item.get("reason"),
-            } for item in oxion_rows[-200:]])
+            } for item in display_oxion_rows[-200:]])
             st.dataframe(oxion_frame, use_container_width=True, hide_index=True, height=280)
         elif current.get("oxion_enabled"):
             pending_count = len(current.get("oxion_pending", []))
