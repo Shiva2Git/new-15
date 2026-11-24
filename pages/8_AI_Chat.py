@@ -57,7 +57,17 @@ for message in st.session_state["standalone_ai_chat_messages"]:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-prompt = st.chat_input("Message your AI model...")
+if provider == "NVIDIA":
+    st.info(
+        "For privacy, free-form AI Chat is disabled while NVIDIA is selected. "
+        "Live Reversal Detection and Historical Market Replay send only the whitelisted "
+        "stock symbols, company labels, opening-gain values, and OHLCV candle data needed "
+        "for market analysis. Do not enter personal or confidential information into any "
+        "external AI provider."
+    )
+    prompt = None
+else:
+    prompt = st.chat_input("Message your AI model...")
 if prompt:
     history = st.session_state["standalone_ai_chat_messages"]
     history.append({"role": "user", "content": prompt})
