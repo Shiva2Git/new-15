@@ -275,6 +275,8 @@ if start_market:
             "oxion_analyzed_timestamps": [],
             "oxion_pending": [],
             "oxion_results": [],
+            "oxion_readiness": {},
+            "oxion_readiness_finalized": False,
         }
         st.rerun()
 
@@ -544,6 +546,12 @@ def _process_oxion_replay_step(state, stamp):
     replay_clock_key = (stamp + timedelta(minutes=15)).isoformat()
     if stamp_key in state.setdefault("oxion_analyzed_timestamps", []):
         return
+    if state.get("oxion_pending"):
+        state["oxion_results"].append({
+            "time": replay_clock_key, "symbol": "BATCH", "decision": "ERROR",
+            "reason": "Replay attempted to submit another AI job before the previous job completed.",
+        })
+        return
     state["oxion_analyzed_timestamps"].append(stamp_key)
     eligible = {item["symbol"]: item for item in state.get("eligible_symbols", [])}
     payloads = []
@@ -556,6 +564,15 @@ def _process_oxion_replay_step(state, stamp):
         replay_cutoff = stamp + timedelta(minutes=15)
         rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
         rows_1h = state.get("candles_1h_by_symbol", {}).get(symbol, [])
+        readiness = get_timeframe_readiness(rows_1h, rows, rows_5m, replay_cutoff)
+        if not readiness["ready"]:
+            state.setdefault("oxion_readiness", {})[symbol] = {
+                "time": replay_clock_key,
+                "counts": readiness["counts"],
+                "required": readiness["required"],
+                "missing": readiness["missing"],
+            }
+            continue
         payload = build_replay_timeframe_payload(
             symbol, company_by_symbol.get(symbol, symbol), gain_info["gain_pct"],
             rows_1h, rows, rows_5m, replay_cutoff
@@ -563,19 +580,13 @@ def _process_oxion_replay_step(state, stamp):
         if payload:
             payloads.append(payload)
             stock_lookup[symbol] = payload
+            state.setdefault("oxion_readiness", {}).pop(symbol, None)
         else:
-            state["oxion_results"].append({
-                "time": replay_clock_key, "symbol": symbol,
-                "decision": "INSUFFICIENT DATA",
-                "reason": "Not enough completed 1H, 15M and 5M candles were available at this replay time.",
-            })
+            state.setdefault("oxion_readiness", {})[symbol] = {
+                "time": replay_clock_key,
+                "reason": "Timeframe data changed during payload preparation.",
+            }
     if not payloads:
-        return
-    if state.get("oxion_pending"):
-        state["oxion_results"].append({
-            "time": replay_clock_key, "symbol": "BATCH", "decision": "ERROR",
-            "reason": "Replay attempted to submit another AI job before the previous job completed.",
-        })
         return
     future = _replay_ai_executor().submit(
         _run_replay_ai_batches, payloads, replay_cutoff.isoformat()
@@ -611,6 +622,20 @@ if state and state.get("date") == selected_day.isoformat():
                         current["last_tick"] = clock.monotonic()
                     if current["index"] >= len(current["timestamps"]) - 1 and not current.get("oxion_pending"):
                         current["status"] = "completed"
+                        if current.get("oxion_enabled") and not current.get("oxion_readiness_finalized"):
+                            for symbol, readiness in current.get("oxion_readiness", {}).items():
+                                missing = readiness.get("missing", {})
+                                reason = "; ".join(
+                                    f"{tf}: {detail.get('available', 0)}/{detail.get('required', 0)} completed candles"
+                                    for tf, detail in missing.items()
+                                ) or readiness.get("reason", "Timeframe data was unavailable.")
+                                current["oxion_results"].append({
+                                    "time": readiness.get("time", current["date"]),
+                                    "symbol": symbol,
+                                    "decision": "INSUFFICIENT DATA",
+                                    "reason": f"Replay ended before all required timeframe data became available. {reason}",
+                                })
+                            current["oxion_readiness_finalized"] = True
             elif current.get("oxion_pending"):
                 st.info("⏸️ Replay paused: waiting for AI to finish every eligible stock at this candle. No next candle will be revealed until this batch is complete.")
             st.session_state["market_replay_state"] = current
