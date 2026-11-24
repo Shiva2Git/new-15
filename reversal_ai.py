@@ -7,19 +7,11 @@ import requests
 
 from database import get_app_setting
 
-GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_DEFAULT_MODEL = "gemini-3.1-pro"
-GEMINI_FREE_MODEL_PREFERENCE = (
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.6-flash",
-    "gemini-3-flash",
-    "gemini-2.5-flash-lite",
-)
+NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_DEFAULT_MODEL = "moonshotai/kimi-k3.1-pro"
 PROVIDER_SETTING_KEY = "reversal_ai_provider"
 BACKUP_SETTING_KEY = "reversal_ai_oxion_backup_enabled"
-SUPPORTED_PROVIDERS = ("Gemini", "OxionAI", "Nemotron")
+SUPPORTED_PROVIDERS = ("NVIDIA", "OxionAI")
 
 
 def _secret(name, default=""):
@@ -34,69 +26,79 @@ def _secret(name, default=""):
 
 
 def get_active_reversal_provider():
-    value = str(get_app_setting(PROVIDER_SETTING_KEY, "Gemini") or "Gemini").strip()
-    return value if value in SUPPORTED_PROVIDERS else "Gemini"
+    value = str(get_app_setting(PROVIDER_SETTING_KEY, "NVIDIA") or "NVIDIA").strip()
+    return value if value in SUPPORTED_PROVIDERS else "NVIDIA"
 
 
-NEMOTRON_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-free"
-
-
-def _nemotron_model():
-    return str(_secret("NEMOTRON_MODEL", NEMOTRON_DEFAULT_MODEL) or NEMOTRON_DEFAULT_MODEL).strip()
-
-
-def _nemotron_api_key():
-    key = _secret("AI_GATEWAY_API_KEY")
+def _nvidia_api_key():
+    key = _secret("NVIDIA_API_KEY")
     if not key:
-        raise RuntimeError("AI_GATEWAY_API_KEY is missing from Streamlit Secrets. Create a Vercel AI Gateway API key and add it as a root-level secret.")
+        raise RuntimeError("NVIDIA_API_KEY is missing from Streamlit Secrets.")
     return key
 
 
-def _nemotron_text_completion(messages, model_name=None, timeout=55):
-    import asyncio
+def _nvidia_model():
+    return str(_secret("NVIDIA_MODEL", NVIDIA_DEFAULT_MODEL) or NVIDIA_DEFAULT_MODEL).strip()
 
-    api_key = _nemotron_api_key()
-    model_id = str(model_name or _nemotron_model()).strip()
-    if not model_id:
-        raise RuntimeError("NEMOTRON_MODEL is empty.")
-    os.environ["AI_GATEWAY_API_KEY"] = api_key
-    try:
-        import ai
-    except ImportError as exc:
-        raise RuntimeError("The Vercel AI SDK for Python is not installed. Add ai>=0.10.1 to requirements.txt and redeploy.") from exc
 
-    system_text = "\n\n".join(
-        str(item.get("content", "")) for item in messages if item.get("role") == "system"
+def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_tokens=16384, reasoning_effort="low"):
+    api_key = _nvidia_api_key()
+    model = str(model_name or _nvidia_model()).strip()
+    if not model:
+        raise RuntimeError("NVIDIA model ID is empty.")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream" if stream else "application/json",
+    }
+    payload = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "seed": 0,
+        "stream": stream,
+        "reasoning_effort": reasoning_effort,
+    }
+    response = requests.post(
+        f"{NVIDIA_BASE_URL}/chat/completions",
+        headers=headers,
+        json=payload,
+        timeout=timeout,
+        stream=stream,
     )
-    conversation = [
-        f"{str(item.get('role', 'user')).upper()}: {str(item.get('content', ''))}"
-        for item in messages
-        if item.get("role") != "system"
-    ]
-    user_text = "\n\n".join(conversation)
-
-    async def collect_stream():
-        model = ai.get_model(model_id)
-        sdk_messages = []
-        if system_text:
-            sdk_messages.append(ai.system_message(system_text))
-        sdk_messages.append(ai.user_message(user_text))
+    if not response.ok:
+        raise RuntimeError(f"NVIDIA inference failed (HTTP {response.status_code}): {response.text[:900]}")
+    if stream:
         chunks = []
-        async with ai.stream(model, sdk_messages) as stream:
-            async for event in stream:
-                if isinstance(event, ai.events.TextDelta):
-                    chunks.append(event.chunk)
-        return "".join(chunks)
-
-    answer = asyncio.run(collect_stream())
-    if not isinstance(answer, str) or not answer.strip():
-        raise RuntimeError("Nemotron returned an empty streamed response.")
-    return answer.strip(), model_id, {}
-
-
-def _nemotron_completion(messages, timeout=55):
-    content, model, usage = _nemotron_text_completion(messages, timeout=timeout)
-    return _extract_json(content), model, usage
+        usage = {}
+        for raw_line in response.iter_lines(decode_unicode=True):
+            if not raw_line:
+                continue
+            line = raw_line.strip()
+            if line.startswith("data:"):
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    event = json.loads(data)
+                except ValueError:
+                    continue
+                choices = event.get("choices") or []
+                if choices:
+                    delta = choices[0].get("delta") or {}
+                    if delta.get("content"):
+                        chunks.append(str(delta["content"]))
+                if event.get("usage"):
+                    usage = event["usage"]
+        content = "".join(chunks).strip()
+    else:
+        body = response.json()
+        choices = body.get("choices") or []
+        content = str((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+        usage = body.get("usage", {})
+    if not content:
+        raise RuntimeError("NVIDIA returned an empty completion.")
+    return content, model, usage
 
 
 def get_oxion_backup_enabled():
@@ -107,51 +109,6 @@ def get_oxion_backup_enabled():
 def set_oxion_backup_enabled(enabled):
     from database import set_app_setting
     set_app_setting(BACKUP_SETTING_KEY, "1" if enabled else "0")
-
-
-def get_gemini_models(api_key=None):
-    api_key = api_key or _secret("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is missing from Streamlit Secrets.")
-    response = requests.get(
-        f"{GEMINI_BASE_URL}/models",
-        headers={"x-goog-api-key": api_key},
-        timeout=20,
-    )
-    if not response.ok:
-        raise RuntimeError(f"Gemini model-list request failed (HTTP {response.status_code}): {response.text[:500]}")
-    data = response.json()
-    models = data.get("models", []) if isinstance(data, dict) else []
-    available = []
-    for item in models:
-        if not isinstance(item, dict):
-            continue
-        methods = item.get("supportedGenerationMethods") or []
-        if "generateContent" not in methods:
-            continue
-        model_id = str(item.get("name", "")).replace("models/", "", 1)
-        if model_id:
-            available.append({
-                "id": model_id,
-                "name": item.get("displayName", model_id),
-                "supportedGenerationMethods": methods,
-            })
-    if not available:
-        raise RuntimeError("Gemini returned no models supporting generateContent for this API key.")
-    return available
-
-
-def resolve_gemini_model(api_key=None):
-    configured = str(_secret("GEMINI_MODEL", GEMINI_DEFAULT_MODEL) or GEMINI_DEFAULT_MODEL).strip()
-    models = get_gemini_models(api_key)
-    ids = {str(item.get("id")) for item in models}
-    if configured not in ids:
-        raise RuntimeError(
-            f"Configured Gemini model '{configured}' is not available to this API key. "
-            "No automatic model substitution was made. Check the exact model ID and API access. "
-            f"Available generateContent models: {', '.join(sorted(ids))}"
-        )
-    return configured
 
 
 def _price_action_payload(stocks):
@@ -201,141 +158,43 @@ def _extract_json(content):
     return parsed
 
 
-def _gemini_completion(messages, timeout=55):
-    api_key = _secret("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is missing from Streamlit Secrets.")
-    model = resolve_gemini_model(api_key)
-    system_text = "\n\n".join(
-        str(item.get("content", "")) for item in messages if item.get("role") == "system"
-    )
-    user_text = "\n\n".join(
-        str(item.get("content", "")) for item in messages if item.get("role") != "system"
-    )
-    request_payload = {
-        "systemInstruction": {"parts": [{"text": system_text}]} if system_text else None,
-        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-        "generationConfig": {
-            "temperature": 0.1,
-            "responseMimeType": "application/json",
-            "maxOutputTokens": 8192,
-        },
-    }
-    response = None
-    retryable_statuses = {429, 500, 502, 503, 504}
-    for attempt in range(3):
-        try:
-            response = requests.post(
-                f"{GEMINI_BASE_URL}/models/{model}:generateContent",
-                params={"key": api_key},
-                json=request_payload,
-                timeout=timeout,
-            )
-        except requests.RequestException:
-            if attempt == 2:
-                raise
-            time.sleep(2 ** attempt)
-            continue
-        if response.ok or response.status_code not in retryable_statuses or attempt == 2:
-            break
-        time.sleep(2 ** attempt)
-    if response is None:
-        raise RuntimeError("Gemini inference failed without receiving a response.")
-    if not response.ok:
-        raise RuntimeError(f"Gemini inference failed (HTTP {response.status_code}) after retries: {response.text[:700]}")
-    body = response.json()
-    candidates = body.get("candidates") or []
-    if not candidates:
-        prompt_feedback = body.get("promptFeedback") or {}
-        raise RuntimeError(f"Gemini returned no completion candidates: {json.dumps(prompt_feedback)[:500]}")
-    parts = ((candidates[0].get("content") or {}).get("parts") or [])
-    content = "".join(str(part.get("text", "")) for part in parts if isinstance(part, dict))
-    usage = body.get("usageMetadata", {})
-    return _extract_json(content), model, usage
-
-
 def get_provider_models(provider=None):
     provider = provider or get_active_reversal_provider()
-    if provider == "Gemini":
-        return get_gemini_models()
-    if provider == "Nemotron":
-        answer, model, _ = _nemotron_text_completion([
-            {"role": "user", "content": "Reply with exactly CONNECTED."}
-        ])
-        if "CONNECTED" not in answer.upper():
-            raise RuntimeError("Nemotron responded, but the connection test did not return the expected confirmation.")
-        return [{"id": model, "name": "NVIDIA Nemotron 3.5 Lightning Free", "provider": "Vercel AI Gateway"}]
+    if provider == "NVIDIA":
+        _nvidia_api_key()
+        return [{"id": _nvidia_model(), "name": "Kimi K3.1 Pro", "provider": "NVIDIA API Catalog"}]
     from oxion_client import get_oxion_models
     return get_oxion_models()
 
 
 def resolve_provider_model(provider=None):
     provider = provider or get_active_reversal_provider()
-    if provider == "Gemini":
-        return resolve_gemini_model()
-    if provider == "Nemotron":
-        _nemotron_api_key()
-        return _nemotron_model()
+    if provider == "NVIDIA":
+        _nvidia_api_key()
+        return _nvidia_model()
     from oxion_client import resolve_oxion_model
     return resolve_oxion_model()
 
 
 def _complete(provider, messages, timeout=55):
-    if provider == "Gemini":
-        return _gemini_completion(messages, timeout=timeout)
-    if provider == "Nemotron":
-        return _nemotron_completion(messages, timeout=timeout)
+    if provider == "NVIDIA":
+        content, model, usage = _nvidia_completion(
+            messages, timeout=timeout, max_tokens=8192, stream=False
+        )
+        return _extract_json(content), model, usage
     from oxion_client import _completion
     return _completion(messages, timeout=timeout)
 
 
 def chat_with_selected_model(messages, model_name=None, timeout=90):
     provider = get_active_reversal_provider()
-    if provider == "Gemini":
-        api_key = _secret("GEMINI_API_KEY")
-        if not api_key:
-            raise RuntimeError("GEMINI_API_KEY is missing from Streamlit Secrets.")
-        model = str(model_name or resolve_gemini_model(api_key)).strip()
-        if not model:
-            raise RuntimeError("Enter a Gemini model name.")
-        system_text = "\n\n".join(
-            str(item.get("content", "")) for item in messages if item.get("role") == "system"
+    if provider == "NVIDIA":
+        model = str(model_name or resolve_provider_model("NVIDIA")).strip()
+        answer, model, usage = _nvidia_completion(
+            messages, model_name=model, timeout=timeout, stream=True,
+            max_tokens=16384, reasoning_effort="low"
         )
-        contents = [
-            {
-                "role": "user" if item.get("role") == "user" else "model",
-                "parts": [{"text": str(item.get("content", ""))}],
-            }
-            for item in messages if item.get("role") != "system"
-        ]
-        payload = {
-            "contents": contents,
-            "generationConfig": {"temperature": 0.5, "maxOutputTokens": 8192},
-        }
-        if system_text:
-            payload["systemInstruction"] = {"parts": [{"text": system_text}]}
-        response = requests.post(
-            f"{GEMINI_BASE_URL}/models/{model}:generateContent",
-            params={"key": api_key},
-            json=payload,
-            timeout=timeout,
-        )
-        if not response.ok:
-            raise RuntimeError(f"Gemini chat failed (HTTP {response.status_code}): {response.text[:700]}")
-        body = response.json()
-        candidates = body.get("candidates") or []
-        if not candidates:
-            raise RuntimeError("Gemini chat returned no response candidates.")
-        parts = ((candidates[0].get("content") or {}).get("parts") or [])
-        answer = "".join(str(part.get("text", "")) for part in parts if isinstance(part, dict)).strip()
-        if not answer:
-            raise RuntimeError("Gemini chat returned an empty response.")
-        return {"answer": answer, "provider": "Gemini", "model": model, "usage": body.get("usageMetadata", {})}
-
-    if provider == "Nemotron":
-        model = str(model_name or resolve_provider_model("Nemotron")).strip()
-        answer, model, usage = _nemotron_text_completion(messages, model_name=model, timeout=timeout)
-        return {"answer": answer, "provider": "Nemotron", "model": model, "usage": usage}
+        return {"answer": answer, "provider": "NVIDIA", "model": model, "usage": usage}
 
     from oxion_client import _headers, _secret as oxion_secret, resolve_oxion_model, BASE_URL
     api_key = oxion_secret("OXIONAI_API_KEY")
@@ -417,10 +276,10 @@ def analyze_reversal_candidates(stocks):
             }, ensure_ascii=False, default=str)}
         ])
     except Exception as primary_error:
-        if provider != "Gemini" or not get_oxion_backup_enabled():
+        if provider != "NVIDIA" or not get_oxion_backup_enabled():
             raise
         result = oxion_analysis(stocks)
-        result["fallback_from"] = "Gemini"
+        result["fallback_from"] = "NVIDIA"
         result["fallback_reason"] = str(primary_error)[:300]
         result["provider"] = "OxionAI (backup)"
         return result
