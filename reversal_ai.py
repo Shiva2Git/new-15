@@ -85,7 +85,6 @@ def _nemotron_text_completion(messages, model_name=None, timeout=55):
                     chunks.append(event.chunk)
         return "".join(chunks)
 
-    os.environ["AI_GATEWAY_API_KEY"] = api_key
     answer = asyncio.run(collect_stream())
     if not isinstance(answer, str) or not answer.strip():
         raise RuntimeError("Nemotron returned an empty streamed response.")
@@ -257,8 +256,11 @@ def get_provider_models(provider=None):
     if provider == "Gemini":
         return get_gemini_models()
     if provider == "Nemotron":
-        _nemotron_api_key()
-        model = _nemotron_model()
+        answer, model, _ = _nemotron_text_completion([
+            {"role": "user", "content": "Reply with exactly CONNECTED."}
+        ])
+        if "CONNECTED" not in answer.upper():
+            raise RuntimeError("Nemotron responded, but the connection test did not return the expected confirmation.")
         return [{"id": model, "name": "NVIDIA Nemotron 3.5 Lightning Free", "provider": "Vercel AI Gateway"}]
     from oxion_client import get_oxion_models
     return get_oxion_models()
@@ -269,9 +271,12 @@ def resolve_provider_model(provider=None):
     if provider == "Gemini":
         return resolve_gemini_model()
     if provider == "Nemotron":
-        _nemotron_api_key()
-        return _nemotron_model()
-    from oxion_client import resolve_oxion_model
+        answer, model, _ = _nemotron_text_completion([
+            {"role": "user", "content": "Reply with exactly CONNECTED."}
+        ])
+        if "CONNECTED" not in answer.upper():
+            raise RuntimeError("Nemotron responded, but the connection test did not return the expected confirmation.")
+        return [{"id": model, "name": "NVIDIA Nemotron 3.5 Lightning Free", "provider": "Vercel AI Gateway"}]
     return resolve_oxion_model()
 
 
