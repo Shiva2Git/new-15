@@ -8,7 +8,7 @@ import yfinance as yf
 
 IST = ZoneInfo("Asia/Kolkata")
 UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty500.csv"
-MIN_PRICE = 150.0
+MIN_PRICE = 100.0
 MAX_PRICE = 3000.0
 MIN_GAIN_PCT = 3.0
 MAX_GAIN_PCT = 9.0
