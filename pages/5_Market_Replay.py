@@ -702,7 +702,7 @@ if state and state.get("date") == selected_day.isoformat():
         else:
             st.info("Waiting for the first completed candle from the selected stocks.")
 
-        st.markdown("#### Telegram BUY alerts")
+        st.markdown("#### Replay signal log · strategy signals are dashboard-only")
         if current["alerts"]:
             alert_frame = pd.DataFrame([{
                 "Symbol": item["symbol"],
@@ -721,7 +721,7 @@ if state and state.get("date") == selected_day.isoformat():
                     if alert.get("telegram_error"):
                         st.error(alert["telegram_error"])
         else:
-            st.info("No BUY signals have appeared yet. The strategies are checked only against candles already revealed.")
+            st.info("No strategy signals or AI-confirmed BUY alerts have appeared yet. Strategy signals stay in this dashboard; only validated AI BUY decisions are sent to Telegram.")
 
         oxion_rows = current.get("oxion_results", [])
         st.markdown("#### 🧠 Global AI historical reversal analysis")
@@ -769,5 +769,5 @@ else:
 st.warning(
     "Data availability: Yahoo Finance intraday candles are generally limited to approximately 60 days and may omit individual symbols. "
     "The replay advances one completed 15-minute candle per selected wall-clock interval. The 09:15–09:30 open-to-close gain must be 3%–9% "
-    "before any of the three strategies can alert. Future candles are not passed to the strategy detectors."
+    "before the four independent strategy engines or AI analyst evaluate a stock. Strategy signals are dashboard-only in Historical Replay; only validated AI BUY decisions send Telegram alerts. Future candles are never passed to the detectors or AI."
 )
