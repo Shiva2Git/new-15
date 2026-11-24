@@ -5,7 +5,7 @@ import reversal_ai
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from multi_timeframe import build_timeframe_payload, build_replay_timeframe_payload
+from multi_timeframe import build_timeframe_payload, build_replay_timeframe_payload, get_timeframe_readiness
 from oxion_replay import validate_replay_candidate
 from reversal_ai import _price_action_payload
 
@@ -64,6 +64,27 @@ class MultiTimeframeTests(unittest.TestCase):
             "2026-11-23T10:10:00+05:30",
         )
         self.assertNotIn("candles", payload)
+
+    def test_timeframe_readiness_reports_warmup_counts_without_building_ai_payload(self):
+        readiness = get_timeframe_readiness(
+            self.h1[:3], self.m15[:2], self.m5[:4], self.cutoff
+        )
+        self.assertFalse(readiness["ready"])
+        self.assertEqual(readiness["counts"], {"1h": 3, "15m": 2, "5m": 4})
+        self.assertEqual(readiness["missing"]["1h"], {"available": 3, "required": 6})
+        self.assertEqual(readiness["missing"]["15m"], {"available": 2, "required": 4})
+        self.assertEqual(readiness["missing"]["5m"], {"available": 4, "required": 6})
+        payload = build_timeframe_payload(
+            "TEST", "Test Co", 4.5, self.h1[:3], self.m15[:2], self.m5[:4], self.cutoff
+        )
+        self.assertIsNone(payload)
+
+    def test_ready_timeframes_have_no_missing_requirements(self):
+        readiness = get_timeframe_readiness(
+            self.h1, self.m15, self.m5, self.cutoff
+        )
+        self.assertTrue(readiness["ready"])
+        self.assertEqual(readiness["missing"], {})
 
     def test_missing_genuine_one_hour_feed_does_not_get_synthesized(self):
         payload = build_replay_timeframe_payload(
