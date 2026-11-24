@@ -15,7 +15,7 @@ from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
-from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, get_oxion_backup_enabled, set_oxion_backup_enabled, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
+from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -62,7 +62,7 @@ with st.sidebar:
         options=list(SUPPORTED_PROVIDERS),
         index=list(SUPPORTED_PROVIDERS).index(get_active_reversal_provider()),
         key="global_reversal_ai_provider",
-        help="Changing this setting immediately switches both live reversal detection and Historical Market Replay. OXIONAI remains available as a separate choice.",
+        help="Changing this setting immediately switches both live reversal detection and Historical Market Replay. OxionAI remains available as a separate choice.",
     )
     if selected_provider != get_active_reversal_provider():
         set_app_setting(PROVIDER_SETTING_KEY, selected_provider)
@@ -74,15 +74,6 @@ with st.sidebar:
             st.success(f"{selected_provider} connected · {active_model} · {len(available_models)} available models")
         except Exception as exc:
             st.error(f"{selected_provider} connection failed: {exc}")
-    if selected_provider == "Gemini":
-        backup_enabled = st.checkbox(
-            "Use OxionAI automatically if Gemini fails",
-            value=get_oxion_backup_enabled(),
-            key="global_reversal_ai_oxion_backup",
-            help="If Gemini is unavailable, the same request is retried through OxionAI. Disable this to avoid backup-provider API usage.",
-        )
-        if backup_enabled != get_oxion_backup_enabled():
-            set_oxion_backup_enabled(backup_enabled)
     st.caption("The selected provider receives only eligible stock details and raw OHLCV candles. It independently finds bullish buy-the-pullback setups; outputs from Strategies 1–4 are excluded. The same AI is used in Live Detection and Historical Replay.")
 
     if telegram_error:
