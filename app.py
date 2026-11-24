@@ -16,6 +16,7 @@ from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
 from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
+from ml_learning import get_local_model_enabled, set_local_model_enabled
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -74,7 +75,20 @@ with st.sidebar:
             st.success(f"{selected_provider} connected · {active_model} · {len(available_models)} available models")
         except Exception as exc:
             st.error(f"{selected_provider} connection failed: {exc}")
-    st.caption("The selected provider receives only eligible stock details and raw OHLCV candles. It independently finds bullish buy-the-pullback setups; outputs from Strategies 1–4 are excluded. The same AI is used in Live Detection and Historical Replay.")
+    st.caption("NVIDIA Nemotron is the default external model. The selected provider independently analyses eligible stocks using raw OHLCV candles; outputs from Strategies 1–4 are excluded. The same external AI is used in Live Detection and Historical Replay.")
+
+    local_model_enabled = st.toggle(
+        "Enable local ML model for signal analysis",
+        value=get_local_model_enabled(),
+        key="local_model_inference_enabled",
+        help="ON: attach the trained local model's advisory prediction alongside the external AI. OFF: skip local-model inference completely. Model training, importing, exporting and verified-outcome collection remain available either way.",
+    )
+    if local_model_enabled != get_local_model_enabled():
+        set_local_model_enabled(local_model_enabled)
+    st.caption(
+        "Local ML inference: " + ("ON · external AI + local model" if local_model_enabled else "OFF · external AI only")
+        + ". Turning this OFF never disables Model Lab training."
+    )
 
     if telegram_error:
         with st.expander("Telegram configuration help"):
