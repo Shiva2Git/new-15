@@ -136,11 +136,11 @@ Add these GitHub Actions repository secrets: `MODEL_GIST_ID`, `MODEL_GIST_TOKEN`
 
 ### Independent AI bullish pullback analysis
 
-The global AI monitor reads only the existing daily selected-stock watchlist (09:15–09:30 gain 3%–9%) and raw completed 15-minute OHLCV candles. It asks the selected provider (Gemini or OxionAI) to independently find bullish buy-the-pullback setups, not to execute or reproduce any of the four existing strategy engines. The four strategy names, signals, scores, conditions and outcomes are not included in the model prompt and are not used as AI training labels.
+The global AI monitor reads only the existing daily selected-stock watchlist (09:15–09:30 gain 3%–9%) and raw completed multi-timeframe OHLCV candles. NVIDIA Nemotron (`nvidia/nemotron-3.5-lightning-30b-a3b`) is the default external provider; OxionAI is an optional alternative. It asks the selected provider to independently find bullish buy-the-pullback setups, not to execute or reproduce any of the four existing strategy engines. The four strategy names, signals, scores, conditions and outcomes are not included in the model prompt and are not used as AI training labels.
 
 The model looks for bullish market structure, a controlled pullback to a visible breakout/swing/support area, evidence that the area is holding, weakening selling pressure, and a bullish trigger on the latest completed candle. It returns the structure, pullback zone, trigger evidence, evidence timestamps, entry, stop below invalidation, and targets. Missing trend, pullback, support hold or current trigger means WATCH or NO_TRADE. Live monitoring uses up to 24 recent completed candles per stock and sends stocks in batches of six. A BUY must pass local validation for selected symbol, exact candle timestamps, freshness, confidence (at least 75), valid entry/stop/targets, and distance from the latest close before Telegram delivery.
 
-Historical Market Replay uses the same global provider and independent pullback brief, with only candles visible at the simulated time. Replay validation rejects future/delayed timestamps, evidence candles not yet visible, low confidence, invalid risk ordering, and entries too far from the replay close. The model does not receive outputs from Strategies 1–4. Gemini failures can use OxionAI as the configured backup. All AI messages are research-only; no orders are placed.
+Historical Market Replay uses the same global provider and independent pullback brief, with only candles visible at the simulated time. Replay validation rejects future/delayed timestamps, evidence candles not yet visible, low confidence, invalid risk ordering, and entries too far from the replay close. The model does not receive outputs from Strategies 1–4. NVIDIA failures can use OxionAI only when the optional backup setting is enabled. All AI messages are research-only; no orders are placed.
 
 ### Learning safeguards and current scope
 
@@ -150,3 +150,8 @@ Historical Market Replay uses the same global provider and independent pullback 
 - OxionAI feedback is retained separately and never silently promoted to a verified label.
 - The current Model Lab allows manual recording of verified outcomes and manual training. Automatic ingestion of every live signal and automatic outcome resolution are not wired into the existing strategy alert pipeline yet.
 - No strategy rule, 09:15–09:30 filter, backtest result, or order-execution behavior is modified by this feature.
+
+
+### Global local-model inference switch
+
+The sidebar toggle **Enable local ML model for signal analysis** controls only local neural-network inference attached to strategy alerts. When ON, the trained local model can add its advisory prediction alongside the external AI workflow. When OFF, signal enrichment skips local-model loading/prediction and its OxionAI local-prediction critique; the external provider remains active. The setting is persisted in SQLite. Model Lab training, historical outcome import, manual verified-outcome recording, backup download and restore remain available even while inference is OFF. NVIDIA Nemotron is the default external reversal-analysis provider; selecting another provider remains optional.
