@@ -187,6 +187,15 @@ if download_state.get("date") == selected_day.isoformat():
 st.markdown("### 2. Start the historical market")
 speed_col, start_col = st.columns([1, 2])
 with speed_col:
+    min_opening_volume = st.number_input(
+        "Minimum 15-minute candle volume (shares)",
+        min_value=0,
+        max_value=100000000,
+        value=10000,
+        step=1000,
+        key="market_replay_min_opening_volume",
+        help="Stocks below this first 09:15–09:30 candle volume are excluded before strategy and AI analysis.",
+    )
     seconds_per_candle = st.selectbox(
         "Replay speed",
         options=[30, 10, 5, 1],
@@ -254,6 +263,7 @@ if start_market:
             "candles_1h_by_symbol": candles_1h_by_symbol,
             "symbols": sorted(candles_by_symbol),
             "seconds_per_candle": int(seconds_per_candle),
+            "min_opening_volume": int(min_opening_volume),
             "last_tick": clock.monotonic(),
             "alerts": [],
             "sent_keys": [],
@@ -314,19 +324,30 @@ def _process_replay_step(state, step_index):
         if symbol not in state["eligibility_checked"]:
             state["eligibility_checked"].append(symbol)
             gain_value = opening_candle_gain_pct(opening)
-            if is_opening_gain_eligible(opening):
+            opening_volume = int(opening.get("volume") or 0)
+            minimum_volume = int(state.get("min_opening_volume", 10000))
+            if not is_opening_gain_eligible(opening):
+                state["excluded_symbols"].append({
+                    "symbol": symbol,
+                    "gain_pct": None if gain_value is None else float(gain_value),
+                    "volume": opening_volume,
+                    "reason": "Opening 15-minute candle gain is outside 3.00%–9.00%.",
+                })
+            elif opening_volume < minimum_volume:
+                state["excluded_symbols"].append({
+                    "symbol": symbol,
+                    "gain_pct": float(gain_value),
+                    "volume": opening_volume,
+                    "reason": f"Opening 15-minute candle volume {opening_volume:,} is below the {minimum_volume:,}-share minimum.",
+                })
+            else:
                 state["eligible_symbols"].append({
                     "symbol": symbol,
                     "gain_pct": float(gain_value),
                     "open": float(opening["open"]),
                     "close": float(opening["close"]),
+                    "volume": opening_volume,
                     "candle_time": opening["timestamp"].astimezone(IST).strftime("%H:%M"),
-                })
-            else:
-                state["excluded_symbols"].append({
-                    "symbol": symbol,
-                    "gain_pct": None if gain_value is None else float(gain_value),
-                    "reason": "Opening 15-minute candle gain is outside 3.00%–9.00%.",
                 })
         if symbol not in {item["symbol"] for item in state["eligible_symbols"]}:
             continue
@@ -612,7 +633,7 @@ if state and state.get("date") == selected_day.isoformat():
         m4.metric("AI-confirmed Telegram BUYs", f"{sum(1 for a in current['alerts'] if a['strategy'] == 'AI · Historical Reversal' and a.get('telegram_status') == 'SENT'):,}")
 
         st.markdown("#### Mandatory stock selection · 09:15–09:30 candle")
-        st.caption("Only stocks whose first completed 15-minute candle closes 3.00%–9.00% above its open are evaluated by the four independent strategies and the separate AI reversal analyst. Strategy outputs are not sent to AI and do not generate replay Telegram BUY alerts.")
+        st.caption(f"Stocks must pass BOTH filters before reaching the four independent strategies or AI: opening candle gain 3.00%–9.00% AND opening candle volume ≥ {current.get('min_opening_volume', 10000):,} shares. Strategy outputs are not sent to AI and do not generate replay Telegram BUY alerts.")
         if current["eligible_symbols"]:
             eligible_frame = pd.DataFrame(current["eligible_symbols"])
             eligible_frame = eligible_frame.rename(columns={
@@ -620,13 +641,24 @@ if state and state.get("date") == selected_day.isoformat():
                 "gain_pct": "09:15 candle gain %",
                 "open": "09:15 open",
                 "close": "09:30 close",
+                "volume": "09:15 candle volume (shares)",
                 "candle_time": "Candle start",
             })
             eligible_frame["09:15 candle gain %"] = eligible_frame["09:15 candle gain %"].map(lambda value: f"{value:.2f}%")
             st.dataframe(eligible_frame, use_container_width=True, hide_index=True, height=220)
         elif current["index"] >= 0:
             st.info("No stocks have passed the mandatory 3%–9% opening-candle filter yet.")
-        st.caption(f"Eligibility checked: {len(current['eligibility_checked'])}/{len(current['symbols'])} · Excluded: {len(current['excluded_symbols'])}")
+        st.caption(f"Eligibility checked: {len(current['eligibility_checked'])}/{len(current['symbols'])} · Passed both filters: {len(current['eligible_symbols'])} · Excluded: {len(current['excluded_symbols'])}")
+        if current["excluded_symbols"]:
+            with st.expander(f"Excluded stocks and filter reasons ({len(current['excluded_symbols'])})"):
+                excluded_frame = pd.DataFrame(current["excluded_symbols"])
+                excluded_frame = excluded_frame.rename(columns={
+                    "symbol": "Symbol",
+                    "gain_pct": "09:15 candle gain %",
+                    "volume": "09:15 candle volume",
+                    "reason": "Exclusion reason",
+                })
+                st.dataframe(excluded_frame, use_container_width=True, hide_index=True, height=240)
 
         controls = st.columns(3)
         if current["status"] == "running":
