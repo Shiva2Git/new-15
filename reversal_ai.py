@@ -344,10 +344,10 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
             }, ensure_ascii=False, default=str)}
         ], timeout=55)
     except Exception as primary_error:
-        if provider != "Gemini" or not get_oxion_backup_enabled():
+        if provider != "NVIDIA" or not get_oxion_backup_enabled():
             raise
         result = oxion_replay(stocks, replay_timestamp)
-        result["fallback_from"] = "Gemini"
+        result["fallback_from"] = "NVIDIA"
         result["fallback_reason"] = str(primary_error)[:300]
         result["provider"] = "OxionAI (backup)"
         return result
