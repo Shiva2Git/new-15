@@ -12,7 +12,7 @@ Python + Streamlit dashboard for Nifty 500 EQ stocks, daily opening momentum, in
 
 ## Global independent bullish pullback AI
 
-The sidebar has one global **Active provider for Live + Historical Replay** selector. Gemini is the default provider and OxionAI remains independently selectable. The same provider router is used by live reversal detection and Historical Market Replay. Gemini failures can optionally fall back to OxionAI; this is enabled by default and can be disabled in the sidebar. Fallback calls use the OxionAI API and may incur its own usage or charges. Provider errors are shown if both providers fail.
+The sidebar has one global **Active provider for Live + Historical Replay** selector. Gemini is the default provider; OxionAI and NVIDIA Nemotron 3.5 Lightning Free are also independently selectable. The same provider router is used by live reversal detection and Historical Market Replay. Gemini failures can optionally fall back to OxionAI; this is enabled by default and can be disabled in the sidebar. Fallback calls use the OxionAI API and may incur its own usage or charges. Nemotron streams through the Vercel AI SDK for Python and Vercel AI Gateway; it does not silently fall back to another provider.
 
 Add these root-level Streamlit Secrets:
 
@@ -23,7 +23,7 @@ OXIONAI_API_KEY = "your-oxionai-api-key"
 OXIONAI_MODEL = "optional-exact-model-id"
 ```
 
-The dashboard **Test Gemini connection** button verifies model discovery and confirms that the configured model supports `generateContent`. The default model is `gemini-2.5-flash`; it must appear in the models available to the API key. Get a key from Google AI Studio. Free-tier limits and model availability vary by account, region and time; check Google AI Studio before relying on free quota. Never commit API keys.
+The dashboard **Test Gemini connection** button verifies model discovery and confirms that the configured model supports `generateContent`. The default model is `gemini-2.5-flash`; it must appear in the models available to the API key. Get a key from Google AI Studio. Free-tier limits and model availability vary by account, region and time; check Google AI Studio before relying on free quota. Never commit API keys. For Nemotron, create an AI Gateway key in Vercel and add `AI_GATEWAY_API_KEY` to Streamlit Secrets. `NEMOTRON_MODEL` is optional; the default is `nvidia/nemotron-3.5-lightning-free`. The Python AI SDK requires Python 3.12+, pinned by `runtime.txt`, and is installed from `requirements.txt`.
 
 Both providers use the same independent price-action brief: find a bullish buy-the-pullback setup from raw OHLCV only. The model assesses bullish structure, a controlled retracement to visible support/breakout structure, whether the area holds, weakening selling pressure, and a current completed-candle bullish trigger. It returns the observed structure, pullback zone, trigger evidence, entry, invalidation stop, and targets. The four existing strategy engines, their signals, scores, rules, and outcomes are not inputs to this AI analysis and are not used to train it. The fixed 09:15–09:30 3%–9% stock filter remains only an eligibility gate. Existing local confidence, freshness, entry/stop/target and point-in-time replay validation remain in force. Replay sends only candles visible at the simulated time. No automatic trading is performed.
 
