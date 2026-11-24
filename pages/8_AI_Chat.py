@@ -12,7 +12,7 @@ st.caption("Chat with the model selected by the global provider setting. This co
 
 provider = get_active_reversal_provider()
 provider_defaults = {
-    "NVIDIA": "moonshotai/kimi-k3.1-pro",
+    "NVIDIA": "nvidia/nemotron-3.5-lightning-30b-a3b",
     "OxionAI": "enter-oxion-model-id",
 }
 previous_provider = st.session_state.get("standalone_ai_chat_provider")
@@ -27,7 +27,7 @@ model_name = st.text_input(
 )
 model_name = model_name.strip() or default_model
 if provider == "NVIDIA" and model_name.startswith("nvidia/"):
-    st.warning("This is the old Vercel AI Gateway model format. NVIDIA API Catalog model IDs should match the catalog, for example moonshotai/kimi-k3.1-pro.")
+    st.warning("Use the NVIDIA API Catalog model ID, for example nvidia/nemotron-3.5-lightning-30b-a3b.")
 left, right = st.columns([2, 1])
 with left:
     st.markdown(f"**Active provider:** {provider}")
