@@ -68,9 +68,12 @@ def _nemotron_text_completion(messages, model_name=None, timeout=55):
     system_text = "\n\n".join(
         str(item.get("content", "")) for item in messages if item.get("role") == "system"
     )
-    user_text = "\n\n".join(
-        str(item.get("content", "")) for item in messages if item.get("role") != "system"
-    )
+    conversation = [
+        f"{str(item.get('role', 'user')).upper()}: {str(item.get('content', ''))}"
+        for item in messages
+        if item.get("role") != "system"
+    ]
+    user_text = "\n\n".join(conversation)
 
     async def collect_stream():
         model = ai.get_model(model_id)
@@ -423,7 +426,7 @@ def analyze_reversal_candidates(stocks):
         return result
     result["model"] = model
     result["usage"] = usage
-    result["provider"] = "Gemini"
+    result["provider"] = provider
     return result
 
 
@@ -491,5 +494,5 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
         return result
     result["model"] = model
     result["usage"] = usage
-    result["provider"] = "Gemini"
+    result["provider"] = provider
     return result
