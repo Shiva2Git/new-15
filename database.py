@@ -617,6 +617,15 @@ def update_historical_download_job(next_symbol_index, total_saved, completed_chu
               str(status), now))
 
 
+def get_local_model_enabled():
+    value = get_app_setting("local_model_inference_enabled", "1")
+    return str(value).strip().lower() not in {"0", "false", "no", "off", ""}
+
+
+def set_local_model_enabled(enabled):
+    set_app_setting("local_model_inference_enabled", "1" if enabled else "0")
+
+
 def get_app_setting(key, default=None):
     init_db()
     with connection() as conn:
