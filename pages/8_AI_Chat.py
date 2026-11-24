@@ -61,7 +61,7 @@ if provider == "NVIDIA":
     st.info(
         "For privacy, free-form AI Chat is disabled while NVIDIA is selected. "
         "Live Reversal Detection and Historical Market Replay send only the whitelisted "
-        "stock symbols, company labels, opening-gain values, and OHLCV candle data needed "
+        "stock symbols, opening-gain values, and OHLCV candle data needed "
         "for market analysis. Do not enter personal or confidential information into any "
         "external AI provider."
     )
