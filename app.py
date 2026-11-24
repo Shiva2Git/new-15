@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
-from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, get_app_setting, set_app_setting, init_db, save_scan
+from database import get_available_dates, get_scan_history, get_watchlist, get_fib_alerts, get_app_setting, set_app_setting, init_db, save_scan, get_local_model_enabled, set_local_model_enabled
 from constant import angelone_configured, telegram_configured, get_telegram_configuration_error
 from telegram_alerts import send_telegram_test_message, send_fib_alert_photo
 from fib_chart import create_telegram_test_chart
@@ -16,7 +16,6 @@ from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
 from scheduler import start_scheduler
 from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
-from ml_learning import get_local_model_enabled, set_local_model_enabled
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
