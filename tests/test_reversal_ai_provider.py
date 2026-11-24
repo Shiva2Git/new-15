@@ -17,6 +17,29 @@ class ReversalAIProviderTests(unittest.TestCase):
         with patch.object(reversal_ai, "get_app_setting", return_value="NaraRouter"):
             self.assertEqual(reversal_ai.get_active_reversal_provider(), "Gemini")
 
+
+    def test_saved_nemotron_provider_is_used(self):
+        with patch.object(reversal_ai, "get_app_setting", return_value="Nemotron"):
+            self.assertEqual(reversal_ai.get_active_reversal_provider(), "Nemotron")
+
+    def test_chat_routes_nemotron_to_gateway_handler(self):
+        with patch.object(reversal_ai, "get_active_reversal_provider", return_value="Nemotron"), \
+             patch.object(reversal_ai, "_nemotron_text_completion", return_value=("Hello from Nemotron", "nvidia/nemotron-3.5-lightning-free", {})) as completion:
+            result = reversal_ai.chat_with_selected_model(
+                [{"role": "user", "content": "Hello"}],
+                model_name="nvidia/nemotron-3.5-lightning-free",
+            )
+        completion.assert_called_once()
+        self.assertEqual(result["provider"], "Nemotron")
+        self.assertEqual(result["model"], "nvidia/nemotron-3.5-lightning-free")
+        self.assertEqual(result["answer"], "Hello from Nemotron")
+
+    def test_generic_completion_dispatches_to_nemotron(self):
+        expected = ({"candidates": []}, "nvidia/nemotron-3.5-lightning-free", {})
+        with patch.object(reversal_ai, "_nemotron_completion", return_value=expected) as completion:
+            self.assertEqual(reversal_ai._complete("Nemotron", [{"role": "user", "content": "test"}]), expected)
+        completion.assert_called_once()
+
     def test_json_parser_accepts_json(self):
         self.assertEqual(reversal_ai._extract_json('{"candidates": []}'), {"candidates": []})
 
