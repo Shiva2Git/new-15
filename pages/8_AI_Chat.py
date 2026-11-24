@@ -1,3 +1,5 @@
+import re
+
 import streamlit as st
 
 from reversal_ai import (
@@ -5,6 +7,21 @@ from reversal_ai import (
     get_active_reversal_provider,
     get_provider_models,
 )
+
+def find_sensitive_content(value):
+    checks = [
+        ("email address", r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"),
+        ("Indian phone number", r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)"),
+        ("Aadhaar number", r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)"),
+        ("PAN number", r"\b[A-Z]{5}\d{4}[A-Z]\b"),
+        ("credential or secret", r"(?i)\b(?:password|passwd|api[_ -]?key|access[_ -]?token|secret|private[_ -]?key)\s*[:=]\s*\S+"),
+        ("API token", r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{30,})\b"),
+    ]
+    for label, pattern in checks:
+        if re.search(pattern, value):
+            return label
+    return None
+
 
 st.set_page_config(page_title="AI Chat", page_icon="💬", layout="wide")
 st.title("💬 AI Chat")
@@ -59,18 +76,27 @@ for message in st.session_state["standalone_ai_chat_messages"]:
 
 if provider == "NVIDIA":
     st.info(
-        "For privacy, free-form AI Chat is disabled while NVIDIA is selected. "
-        "Live Reversal Detection and Historical Market Replay send only the whitelisted "
-        "stock symbols, opening-gain values, and OHLCV candle data needed "
-        "for market analysis. Do not enter personal or confidential information into any "
-        "external AI provider."
+        "AI Chat is enabled. NVIDIA may log prompts under its API trial terms. "
+        "Do not enter personal or confidential information. A basic filter blocks "
+        "some common sensitive patterns, but it cannot detect everything."
     )
-    prompt = None
+    nvidia_chat_confirmed = st.checkbox(
+        "I confirm this message contains no personal, confidential, or account information.",
+        key="nvidia_ai_chat_privacy_confirmation",
+    )
 else:
-    prompt = st.chat_input("Message your AI model...")
+    nvidia_chat_confirmed = True
+
+prompt = st.chat_input("Message your AI model...")
 if prompt:
-    history = st.session_state["standalone_ai_chat_messages"]
-    history.append({"role": "user", "content": prompt})
+    sensitive_type = find_sensitive_content(prompt) if provider == "NVIDIA" else None
+    if provider == "NVIDIA" and not nvidia_chat_confirmed:
+        st.error("Please confirm that your message contains no personal or confidential information before sending it to NVIDIA.")
+    elif sensitive_type:
+        st.error(f"Message not sent: it appears to contain a {sensitive_type}. Remove that information and try again.")
+    else:
+        history = st.session_state["standalone_ai_chat_messages"]
+        history.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
     with st.chat_message("assistant"):
@@ -87,7 +113,11 @@ if prompt:
                         "and distinguish educational analysis from actionable signals."
                     ),
                 },
-                *history[-20:],
+                *(
+                    [{"role": "user", "content": prompt}]
+                    if provider == "NVIDIA"
+                    else history[-20:]
+                ),
             ]
             result = chat_with_selected_model(messages, model_name=model_name.strip())
             answer = result["answer"]
