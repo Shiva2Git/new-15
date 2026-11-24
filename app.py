@@ -45,7 +45,7 @@ with st.sidebar:
     st.write("• Candle: 9:15–9:30 AM")
     st.write(f"• Selected 15m gain method: {'Low-to-High' if st.session_state.get('opening_gain_mode') == 'Low-to-High' else 'Open-to-Close'}")
     st.write(f"• Gain filter: {MIN_GAIN_PCT:.1f}%–{MAX_GAIN_PCT:.1f}%")
-    st.write("• Price: ₹50–₹3,000")
+    st.write("• Opening-candle close price: ₹100–₹3,000")
     st.write("• Auto scan: 9:31 AM IST")
     st.divider()
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
