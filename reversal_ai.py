@@ -38,7 +38,7 @@ def _nvidia_api_key():
 
 
 def _nvidia_model():
-    return str(_secret("NVIDIA_MODEL", NVIDIA_DEFAULT_MODEL) or NVIDIA_DEFAULT_MODEL).strip()
+    return NVIDIA_DEFAULT_MODEL
 
 
 def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_tokens=16384):
