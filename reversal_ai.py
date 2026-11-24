@@ -8,7 +8,7 @@ import requests
 from database import get_app_setting
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_DEFAULT_MODEL = "moonshotai/kimi-k3.1-pro"
+NVIDIA_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 PROVIDER_SETTING_KEY = "reversal_ai_provider"
 BACKUP_SETTING_KEY = "reversal_ai_oxion_backup_enabled"
 SUPPORTED_PROVIDERS = ("NVIDIA", "OxionAI")
@@ -41,7 +41,7 @@ def _nvidia_model():
     return str(_secret("NVIDIA_MODEL", NVIDIA_DEFAULT_MODEL) or NVIDIA_DEFAULT_MODEL).strip()
 
 
-def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_tokens=16384, reasoning_effort="low"):
+def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_tokens=16384):
     api_key = _nvidia_api_key()
     model = str(model_name or _nvidia_model()).strip()
     if not model:
@@ -57,8 +57,9 @@ def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_
         "max_tokens": max_tokens,
         "seed": 0,
         "stream": stream,
-        "reasoning_effort": reasoning_effort,
     }
+    if "nemotron-3.5-lightning" in model.lower():
+        payload["reasoning_budget"] = 16384
     response = requests.post(
         f"{NVIDIA_BASE_URL}/chat/completions",
         headers=headers,
@@ -162,7 +163,7 @@ def get_provider_models(provider=None):
     provider = provider or get_active_reversal_provider()
     if provider == "NVIDIA":
         _nvidia_api_key()
-        return [{"id": _nvidia_model(), "name": "Kimi K3.1 Pro", "provider": "NVIDIA API Catalog"}]
+        return [{"id": _nvidia_model(), "name": "Nemotron 3.5 Lightning", "provider": "NVIDIA API Catalog"}]
     from oxion_client import get_oxion_models
     return get_oxion_models()
 
@@ -192,7 +193,7 @@ def chat_with_selected_model(messages, model_name=None, timeout=90):
         model = str(model_name or resolve_provider_model("NVIDIA")).strip()
         answer, model, usage = _nvidia_completion(
             messages, model_name=model, timeout=timeout, stream=True,
-            max_tokens=16384, reasoning_effort="low"
+            max_tokens=16384
         )
         return {"answer": answer, "provider": "NVIDIA", "model": model, "usage": usage}
 
