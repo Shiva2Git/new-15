@@ -126,6 +126,20 @@ def monitor_oxion_reversals(trade_date=None):
     }
     if not watchlist:
         stats["errors"].append("Today's 09:15-09:30 selected-stock watchlist is empty.")
+        provider = get_active_reversal_provider()
+        try:
+            model_name = resolve_provider_model(provider)
+        except Exception:
+            model_name = ""
+        save_ai_reversal_review({
+            "trade_date": trade_date.isoformat(),
+            "symbol": "MONITOR",
+            "review_time": now.isoformat(timespec="seconds"),
+            "provider": provider,
+            "model": model_name,
+            "status": "NO_WATCHLIST",
+            "validation_reason": "No saved opening-momentum watchlist exists for this trading date; no stocks were submitted to AI.",
+        })
         return stats
 
     provider = get_active_reversal_provider()
