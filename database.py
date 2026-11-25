@@ -139,6 +139,29 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_alerts_symbol_time ON agent_alerts(symbol, created_at)")
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS ai_reversal_reviews (
+                review_key TEXT PRIMARY KEY,
+                trade_date TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                review_time TEXT NOT NULL,
+                candle_time TEXT NOT NULL DEFAULT '',
+                provider TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL,
+                decision TEXT NOT NULL DEFAULT '',
+                confidence REAL,
+                rationale TEXT NOT NULL DEFAULT '',
+                validation_reason TEXT NOT NULL DEFAULT '',
+                telegram_status TEXT NOT NULL DEFAULT '',
+                telegram_error TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_reversal_reviews_date_time ON ai_reversal_reviews(trade_date, review_time)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_reversal_reviews_symbol ON ai_reversal_reviews(symbol, candle_time)")
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS historical_15m_candles (
                 symbol TEXT NOT NULL,
                 candle_time TEXT NOT NULL,
@@ -474,6 +497,61 @@ def get_agent_alerts(limit=100):
             item["payload"] = {}
         result.append(item)
     return result
+
+
+def save_ai_reversal_review(review):
+    import json
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    trade_date = str(review.get("trade_date") or now[:10])
+    symbol = str(review.get("symbol") or "UNKNOWN").strip().upper()
+    candle_time = str(review.get("candle_time") or "")
+    provider = str(review.get("provider") or "")
+    review_key = str(review.get("review_key") or f"{trade_date}|{symbol}|{candle_time or 'pending'}|{provider}")
+    payload = review.get("payload", {})
+    with connection() as conn:
+        conn.execute("""
+            INSERT INTO ai_reversal_reviews
+            (review_key,trade_date,symbol,review_time,candle_time,provider,model,status,decision,
+             confidence,rationale,validation_reason,telegram_status,telegram_error,payload_json,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(review_key) DO UPDATE SET
+                review_time=excluded.review_time, provider=excluded.provider, model=excluded.model,
+                status=excluded.status, decision=excluded.decision, confidence=excluded.confidence,
+                rationale=excluded.rationale, validation_reason=excluded.validation_reason,
+                telegram_status=excluded.telegram_status, telegram_error=excluded.telegram_error,
+                payload_json=excluded.payload_json, updated_at=excluded.updated_at
+        """, (
+            review_key, trade_date, symbol, str(review.get("review_time") or now), candle_time,
+            provider, str(review.get("model") or ""), str(review.get("status") or "UNKNOWN"),
+            str(review.get("decision") or ""), review.get("confidence"),
+            str(review.get("rationale") or "")[:2000],
+            str(review.get("validation_reason") or "")[:1500],
+            str(review.get("telegram_status") or ""), str(review.get("telegram_error") or "")[:1500],
+            json.dumps(payload, ensure_ascii=False, default=str), now, now
+        ))
+    return review_key
+
+
+def get_ai_reversal_reviews(trade_date=None, limit=500):
+    import json
+    query = "SELECT * FROM ai_reversal_reviews"
+    params = []
+    if trade_date:
+        query += " WHERE trade_date=?"
+        params.append(str(trade_date))
+    query += " ORDER BY review_time DESC, symbol LIMIT ?"
+    params.append(max(1, min(int(limit), 5000)))
+    with connection() as conn:
+        rows = conn.execute(query, params).fetchall()
+    output = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["payload"] = json.loads(item.pop("payload_json") or "{}")
+        except (TypeError, ValueError):
+            item["payload"] = {}
+        output.append(item)
+    return output
 
 
 def save_historical_15m_candles(symbol, rows, source="Angel One SmartAPI"):
