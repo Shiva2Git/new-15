@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from database import get_ai_reversal_reviews, init_db
+from database import get_ai_reversal_reviews, get_agent_alerts, init_db
 
 st.set_page_config(page_title="AI Alert Review", page_icon="🧠", layout="wide")
 init_db()
@@ -101,5 +101,24 @@ if symbols:
             payload = row.get("payload") or {}
             if payload:
                 st.json(payload)
+
+st.markdown("### Existing AI BUY alert delivery records")
+delivery_rows = [
+    item for item in get_agent_alerts(limit=1000)
+    if str(item.get("alert_type", "")).upper() == "AI_PULLBACK_BUY"
+    and str(item.get("created_at", "")).startswith(selected_date)
+]
+if delivery_rows:
+    delivery_frame = pd.DataFrame([{
+        "Created (IST)": item.get("created_at"),
+        "Stock": item.get("symbol"),
+        "Alert status": item.get("status"),
+        "Error": item.get("error"),
+        "5M candle": item.get("candle_time"),
+        "Payload": item.get("payload", {}),
+    } for item in delivery_rows])
+    st.dataframe(delivery_frame, use_container_width=True, hide_index=True)
+else:
+    st.caption("No existing AI BUY delivery attempts are recorded for this date. This table only reflects previously claimed BUY alerts, not WATCH / NO_TRADE reviews.")
 
 st.caption("Statuses distinguish AI review, BUY validation rejection, Telegram delivery failure, AI omission and AI request errors. A BUY decision is not a sent alert unless Telegram status is SENT.")
