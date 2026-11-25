@@ -3,9 +3,9 @@ import logging
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting
+from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting, save_ai_reversal_review
 from fib_strategy import normalize_candle_rows
-from reversal_ai import analyze_reversal_candidates
+from reversal_ai import analyze_reversal_candidates, get_active_reversal_provider, resolve_provider_model
 from multi_timeframe import build_timeframe_payload, get_timeframe_readiness
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -228,6 +228,31 @@ def monitor_oxion_reversals(trade_date=None):
     if not prepared:
         return stats
 
+    provider = get_active_reversal_provider()
+    try:
+        model_name = resolve_provider_model(provider)
+    except Exception as exc:
+        model_name = ""
+        stats["errors"].append(f"{provider} model configuration: {exc}")
+
+    def record_review(symbol, status, decision="", confidence=None, rationale="", validation_reason="", candle_time="", telegram_status="", telegram_error="", payload=None, review_provider=None, review_model=None):
+        save_ai_reversal_review({
+            "trade_date": trade_date.isoformat(),
+            "symbol": symbol,
+            "review_time": now.isoformat(timespec="seconds"),
+            "candle_time": candle_time,
+            "provider": review_provider or provider,
+            "model": review_model or model_name,
+            "status": status,
+            "decision": decision,
+            "confidence": confidence,
+            "rationale": rationale,
+            "validation_reason": validation_reason,
+            "telegram_status": telegram_status,
+            "telegram_error": telegram_error,
+            "payload": payload or {},
+        })
+
     analyzed_symbols = set()
     for offset in range(0, len(prepared), BATCH_SIZE):
         batch = prepared[offset:offset + BATCH_SIZE]
@@ -237,6 +262,8 @@ def monitor_oxion_reversals(trade_date=None):
         try:
             response = analyze_reversal_candidates(batch)
             stats["model_calls"] += 1
+            response_provider = str(response.get("provider") or provider)
+            response_model = str(response.get("model") or model_name)
             candidates = response.get("candidates")
             if not isinstance(candidates, list):
                 raise RuntimeError("AI response has no candidates array.")
@@ -250,16 +277,23 @@ def monitor_oxion_reversals(trade_date=None):
                     continue
                 seen_symbols.add(symbol)
                 returned_symbols.add(symbol)
-                if str(candidate.get("decision", "")).upper() == "WATCH":
+                decision = str(candidate.get("decision", "UNKNOWN")).upper()
+                confidence = candidate.get("confidence")
+                rationale = str(candidate.get("rationale") or "")
+                candidate_time = str(candidate.get("reversal_candle_time") or next((item["timeframes"]["5m"][-1]["timestamp"] for item in batch if item["symbol"] == symbol), ""))
+                if decision == "WATCH":
                     stats["watch"] += 1
+                    record_review(symbol, "REVIEWED", decision, confidence, rationale, candle_time=candidate_time, payload=candidate, review_provider=response_provider, review_model=response_model)
                     continue
-                if str(candidate.get("decision", "")).upper() != "BUY":
+                if decision != "BUY":
                     stats["no_trade"] += 1
+                    record_review(symbol, "REVIEWED", decision, confidence, rationale, candle_time=candidate_time, payload=candidate, review_provider=response_provider, review_model=response_model)
                     continue
                 stock, candles, candles_5m = stock_by_symbol[symbol]
                 valid, reason = _validate_candidate(candidate, stock, candles, candles_5m, now)
                 if reason:
                     stats["rejected_buy_candidates"].append(f"{symbol}: {reason}")
+                    record_review(symbol, "BUY_REJECTED", decision, confidence, rationale, reason, candidate_time, payload=candidate, review_provider=response_provider, review_model=response_model)
                     continue
                 signal_time = valid["reversal_candle_time"]
                 alert_key = f"oxion_reversal:{trade_date.isoformat()}:{symbol}:{signal_time}"
@@ -278,19 +312,24 @@ def monitor_oxion_reversals(trade_date=None):
                     },
                 }
                 if not claim_agent_alert(alert):
+                    record_review(symbol, "BUY_CONFIRMED", "BUY", valid["confidence"], valid["rationale"], telegram_status="ALREADY_SENT_OR_IN_PROGRESS", candle_time=signal_time, payload=valid, review_provider=response_provider, review_model=response_model)
                     continue
                 try:
                     send_oxion_reversal_alert(alert)
                     finish_agent_alert(alert_key, "sent", "")
+                    record_review(symbol, "BUY_ALERT_SENT", "BUY", valid["confidence"], valid["rationale"], telegram_status="SENT", candle_time=signal_time, payload=valid, review_provider=response_provider, review_model=response_model)
                     stats["buy_alerts_sent"] += 1
                 except Exception as exc:
                     finish_agent_alert(alert_key, "failed", str(exc))
+                    record_review(symbol, "BUY_ALERT_FAILED", "BUY", valid["confidence"], valid["rationale"], telegram_status="FAILED", telegram_error=str(exc), candle_time=signal_time, payload=valid, review_provider=response_provider, review_model=response_model)
                     stats["errors"].append(f"{symbol}: Telegram delivery failed: {exc}")
             missing_symbols = sorted(batch_symbols - returned_symbols)
             for symbol in missing_symbols:
                 stats["errors"].append(
                     f"{symbol}: AI omitted this stock; it remains eligible for retry on the next monitor cycle."
                 )
+                latest_time = next((item["timeframes"]["5m"][-1]["timestamp"] for item in batch if item["symbol"] == symbol), "")
+                record_review(symbol, "AI_OMITTED", "ERROR", validation_reason="AI response omitted this requested stock.", candle_time=latest_time, review_provider=response_provider, review_model=response_model)
             for item in batch:
                 symbol = item["symbol"]
                 if symbol not in returned_symbols:
@@ -301,6 +340,10 @@ def monitor_oxion_reversals(trade_date=None):
         except Exception as exc:
             logger.exception("AI reversal analysis failed")
             stats["errors"].append(f"AI batch {offset // BATCH_SIZE + 1}: {exc}")
+            for item in batch:
+                symbol = item["symbol"]
+                latest_time = item["timeframes"]["5m"][-1]["timestamp"]
+                record_review(symbol, "AI_ERROR", "ERROR", validation_reason=str(exc), candle_time=latest_time)
 
     stats["ready_for_ai"] = len(prepared)
     stats["analyzed_symbols"] = len(analyzed_symbols)
