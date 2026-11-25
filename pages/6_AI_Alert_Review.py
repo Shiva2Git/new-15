@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import pandas as pd
 import streamlit as st
 
@@ -18,11 +21,17 @@ with info_col:
 
 rows = get_ai_reversal_reviews(limit=5000)
 if not rows:
-    st.warning("No AI review records have been saved yet. The live AI monitor must run after this page is deployed.")
-    st.stop()
-
-frame = pd.DataFrame(rows)
+    st.warning("No new AI review records have been saved yet. New per-stock reviews will appear after the live AI monitor runs following deployment.")
+    frame = pd.DataFrame(columns=[
+        "trade_date", "review_time", "symbol", "provider", "model", "status",
+        "decision", "confidence", "candle_time", "telegram_status",
+        "validation_reason", "telegram_error", "rationale", "payload"
+    ])
+else:
+    frame = pd.DataFrame(rows)
 dates = sorted(frame["trade_date"].dropna().astype(str).unique().tolist(), reverse=True)
+if not dates:
+    dates = [datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()]
 selected_date = st.selectbox("Trading date", dates, index=0)
 view = frame.loc[frame["trade_date"].astype(str) == selected_date].copy()
 
