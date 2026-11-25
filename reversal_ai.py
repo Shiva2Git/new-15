@@ -6,6 +6,7 @@ import time
 import requests
 
 from database import get_app_setting
+from ai_request_manager import run_ai_request
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 NVIDIA_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
@@ -193,18 +194,31 @@ def resolve_provider_model(provider=None):
     return resolve_oxion_model()
 
 
-def _complete(provider, messages, timeout=55):
-    if provider == "NVIDIA":
-        content, model, usage = _nvidia_completion(
-            messages, timeout=timeout, max_tokens=8192, stream=False,
-            enable_thinking=False
-        )
-        return _extract_json(content), model, usage
-    from oxion_client import _completion
-    return _completion(messages, timeout=timeout)
+def _complete(provider, messages, timeout=55, priority=10):
+    def operation():
+        if provider == "NVIDIA":
+            content, model, usage = _nvidia_completion(
+                messages, timeout=timeout, max_tokens=8192, stream=False,
+                enable_thinking=False
+            )
+            return _extract_json(content), model, usage
+        from oxion_client import _completion
+        return _completion(messages, timeout=timeout)
+    return run_ai_request(provider, operation, priority=priority)
 
 
 def chat_with_selected_model(messages, model_name=None, timeout=90):
+    provider = get_active_reversal_provider()
+    return run_ai_request(
+        provider,
+        lambda: _chat_with_selected_model_unqueued(
+            messages, model_name=model_name, timeout=timeout
+        ),
+        priority=10,
+    )
+
+
+def _chat_with_selected_model_unqueued(messages, model_name=None, timeout=90):
     provider = get_active_reversal_provider()
     if provider == "NVIDIA":
         model = str(model_name or resolve_provider_model("NVIDIA")).strip()
@@ -242,7 +256,7 @@ def analyze_reversal_candidates(stocks):
     from oxion_client import analyze_reversal_candidates as oxion_analysis
     provider = get_active_reversal_provider()
     if provider == "OxionAI":
-        return oxion_analysis(stocks)
+        return run_ai_request(provider, lambda: oxion_analysis(stocks), priority=0)
     try:
         result, model, usage = _complete(provider, [
             {"role": "system", "content": (
@@ -292,11 +306,11 @@ def analyze_reversal_candidates(stocks):
                 ],
                 "stocks": stocks,
             }, ensure_ascii=False, default=str)}
-        ])
+        ], priority=0)
     except Exception as primary_error:
         if provider != "NVIDIA" or not get_oxion_backup_enabled():
             raise
-        result = oxion_analysis(stocks)
+        result = run_ai_request("OxionAI", lambda: oxion_analysis(stocks), priority=0)
         result["fallback_from"] = "NVIDIA"
         result["fallback_reason"] = str(primary_error)[:300]
         result["provider"] = "OxionAI (backup)"
@@ -312,7 +326,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
     from oxion_client import analyze_replay_reversal_candidates as oxion_replay
     provider = get_active_reversal_provider()
     if provider == "OxionAI":
-        return oxion_replay(stocks, replay_timestamp)
+        return run_ai_request(provider, lambda: oxion_replay(stocks, replay_timestamp), priority=20)
     try:
         result, model, usage = _complete(provider, [
             {"role": "system", "content": (
@@ -365,7 +379,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                 ],
                 "stocks": stocks,
             }, ensure_ascii=False, default=str)}
-        ], timeout=55)
+        ], timeout=55, priority=20)
     except Exception as primary_error:
         if provider != "NVIDIA" or not get_oxion_backup_enabled():
             raise
