@@ -564,7 +564,6 @@ def _process_oxion_replay_step(state, stamp):
             row for row in state["candles_by_symbol"].get(symbol, [])
             if row["timestamp"] <= stamp
         ]
-        from multi_timeframe import get_timeframe_readiness as _get_timeframe_readiness
 
         replay_cutoff = stamp + timedelta(minutes=15)
         rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
