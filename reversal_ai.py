@@ -59,7 +59,7 @@ def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_
         "stream": stream,
     }
     if "nemotron-3.5-lightning" in model.lower():
-        payload["reasoning_budget"] = 16384
+        payload["reasoning_budget"] = min(4096, max(1024, int(max_tokens) // 2))
     response = requests.post(
         f"{NVIDIA_BASE_URL}/chat/completions",
         headers=headers,
@@ -69,6 +69,7 @@ def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_
     )
     if not response.ok:
         raise RuntimeError(f"NVIDIA inference failed (HTTP {response.status_code}): {response.text[:900]}")
+    finish_reason = None
     if stream:
         chunks = []
         usage = {}
@@ -86,19 +87,32 @@ def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_
                     continue
                 choices = event.get("choices") or []
                 if choices:
-                    delta = choices[0].get("delta") or {}
+                    choice = choices[0]
+                    delta = choice.get("delta") or {}
                     if delta.get("content"):
                         chunks.append(str(delta["content"]))
+                    if choice.get("finish_reason"):
+                        finish_reason = choice["finish_reason"]
                 if event.get("usage"):
                     usage = event["usage"]
         content = "".join(chunks).strip()
     else:
         body = response.json()
         choices = body.get("choices") or []
-        content = str((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+        choice = choices[0] if choices else {}
+        message = choice.get("message") or {}
+        content = str(message.get("content") or "").strip()
+        finish_reason = choice.get("finish_reason")
         usage = body.get("usage", {})
     if not content:
-        raise RuntimeError("NVIDIA returned an empty completion.")
+        completion_details = usage.get("completion_tokens_details", {}) if isinstance(usage, dict) else {}
+        reasoning_tokens = completion_details.get("reasoning_tokens")
+        diagnostic = f"finish_reason={finish_reason or 'unknown'}, completion_tokens={usage.get('completion_tokens', 'unknown') if isinstance(usage, dict) else 'unknown'}"
+        if reasoning_tokens is not None:
+            diagnostic += f", reasoning_tokens={reasoning_tokens}"
+        if finish_reason == "length":
+            diagnostic += "; Nemotron used its output-token budget before producing final text"
+        raise RuntimeError(f"NVIDIA returned an empty completion ({diagnostic}).")
     return content, model, usage
 
 
