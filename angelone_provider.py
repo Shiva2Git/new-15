@@ -28,7 +28,9 @@ _master_map = None
 _master_date = None
 _client_lock = threading.Lock()
 _rate_lock = threading.Lock()
+_historical_request_lock = threading.Lock()
 _last_historical_call = 0.0
+_rate_limit_until = 0.0
 
 
 def get_angelone_client():
@@ -55,11 +57,31 @@ def get_angelone_client():
         return _client
 
 
-def get_nse_eq_token_map(symbols):
+def _download_instrument_master():
+    response = requests.get(MASTER_URL, timeout=45, headers={"User-Agent": "Mozilla/5.0"})
+    response.raise_for_status()
+    raw = response.json()
+    if not isinstance(raw, list):
+        raise RuntimeError("Angel One instrument master returned an unexpected response.")
+    instruments = {}
+    for item in raw:
+        segment = str(item.get("exch_seg", "")).strip().upper().replace("-", "_")
+        symbol = str(item.get("symbol", "")).strip().upper()
+        token = str(item.get("token", "")).strip()
+        if segment in {"NSE", "NSE_CM", "NSECM"} and symbol.endswith("-EQ") and token:
+            instruments[symbol[:-3]] = token
+    MASTER_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    MASTER_CACHE.write_text(json.dumps(instruments), encoding="utf-8")
+    return instruments
+
+
+def get_nse_eq_token_map(symbols, force_refresh=False):
     global _master_map, _master_date
     today = datetime.now(IST).date()
-    if _master_map is None or _master_date != today:
-        MASTER_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    if force_refresh:
+        _master_map = _download_instrument_master()
+        _master_date = today
+    elif _master_map is None or _master_date != today:
         instruments = None
         if MASTER_CACHE.exists():
             modified = datetime.fromtimestamp(MASTER_CACHE.stat().st_mtime, IST).date()
@@ -68,22 +90,10 @@ def get_nse_eq_token_map(symbols):
                     instruments = json.loads(MASTER_CACHE.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     instruments = None
-        if instruments is None:
-            response = requests.get(MASTER_URL, timeout=45, headers={"User-Agent": "Mozilla/5.0"})
-            response.raise_for_status()
-            raw = response.json()
-            if not isinstance(raw, list):
-                raise RuntimeError("Angel One instrument master returned an unexpected response.")
-            instruments = {}
-            for item in raw:
-                segment = str(item.get("exch_seg", "")).strip().upper().replace("-", "_")
-                symbol = str(item.get("symbol", "")).strip().upper()
-                if segment in {"NSE", "NSE_CM", "NSECM"} and symbol.endswith("-EQ"):
-                    instruments[symbol[:-3]] = str(item.get("token", "")).strip()
-            MASTER_CACHE.write_text(json.dumps(instruments), encoding="utf-8")
-        _master_map = instruments
+        _master_map = instruments if isinstance(instruments, dict) else _download_instrument_master()
         _master_date = today
-    return {str(symbol).strip().upper(): _master_map[str(symbol).strip().upper()] for symbol in symbols if str(symbol).strip().upper() in _master_map}
+    requested = [str(symbol).strip().upper() for symbol in symbols if str(symbol).strip()]
+    return {symbol: _master_map[symbol] for symbol in requested if _master_map.get(symbol)}
 
 
 def _wait_for_historical_slot():
@@ -104,29 +114,31 @@ def _is_rate_limit_error(exc):
 
 
 def _get_candle_data_with_retry(client, params, symbol, interval):
+    global _rate_limit_until
     last_error = None
     for attempt in range(HISTORICAL_RETRIES + 1):
         try:
-            _wait_for_historical_slot()
-            response = client.getCandleData(params)
-            if not response or response.get("status") is not True:
-                message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
-                error = RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {message}")
-                if _is_rate_limit_error(error) and attempt < HISTORICAL_RETRIES:
-                    time.sleep(2 ** (attempt + 1))
-                    last_error = error
-                    continue
-                raise error
-            return response.get("data") or []
+            with _historical_request_lock:
+                cooldown = max(0.0, _rate_limit_until - time.monotonic())
+                if cooldown:
+                    time.sleep(cooldown)
+                _wait_for_historical_slot()
+                response = client.getCandleData(params)
+                if not response or response.get("status") is not True:
+                    message = (response or {}).get("message") or (response or {}).get("errorcode") or "empty response"
+                    raise RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {message}")
+                return response.get("data") or []
         except Exception as exc:
             last_error = exc
             if not _is_rate_limit_error(exc) or attempt >= HISTORICAL_RETRIES:
                 break
-            time.sleep(2 ** (attempt + 1))
+            with _rate_lock:
+                _rate_limit_until = max(_rate_limit_until, time.monotonic() + (10 * (attempt + 1)))
+            time.sleep(2 ** (attempt + 2))
     if _is_rate_limit_error(last_error or RuntimeError("rate limit")):
         raise RuntimeError(
             f"Angel One temporarily rate-limited the {interval} chart request for {symbol}. "
-            "The app will reuse cached candles where available. Wait briefly and try again."
+            "A shared cooldown was applied; cached candles will be used where available."
         ) from last_error
     raise RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {last_error}") from last_error
 
@@ -187,7 +199,7 @@ def get_5m_candles(symbol, symbol_token, now=None):
     now_ts = time.monotonic()
     with _historical_cache_lock:
         cached = _five_minute_cache.get(cache_key)
-        if cached:
+        if cached and now_ts - cached["at"] < 300:
             return cached["data"]
     rows = get_historical_candles(
         symbol, symbol_token, "FIVE_MINUTE",
