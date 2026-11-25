@@ -16,7 +16,8 @@ from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
 from box_range_strategy import detect_box_range_breakout
 from telegram_alerts import send_market_replay_buy_alert
 from stock_chart import build_stock_chart
-from reversal_ai import analyze_replay_reversal_candidates
+from reversal_ai import analyze_replay_reversal_candidates, get_active_reversal_provider
+from ai_request_manager import get_ai_queue_status
 from oxion_replay import build_replay_timeframe_payload, validate_replay_candidate
 from multi_timeframe import get_timeframe_readiness
 
@@ -836,7 +837,10 @@ if state and state.get("date") == selected_day.isoformat():
             pending_count = len(current.get("oxion_pending", []))
             if pending_count:
                 pending = current["oxion_pending"][0]
+                queue_provider = get_active_reversal_provider()
+                queue_status = get_ai_queue_status().get(queue_provider, {})
                 st.info(f"AI is analysing {len(pending.get('stock_lookup', {}))} eligible stocks in sequential batches. Replay is paused until every stock has a recorded result.")
+                st.caption(f"Shared {queue_provider} queue · request active: {'Yes' if queue_status.get('active') else 'No'} · waiting requests: {queue_status.get('waiting', 0)}. Live reversal analysis and AI Chat are prioritised ahead of replay.")
             elif current["status"] == "completed":
                 st.success("Replay completed. All submitted AI analyses have finished.")
             else:
