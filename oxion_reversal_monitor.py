@@ -183,6 +183,13 @@ def monitor_oxion_reversals(trade_date=None):
 
     symbols = [str(stock["symbol"]).upper() for stock in selected]
     token_map = get_nse_eq_token_map(symbols)
+    missing_symbols = [symbol for symbol in symbols if symbol not in token_map]
+    if missing_symbols:
+        try:
+            refreshed_tokens = get_nse_eq_token_map(missing_symbols, force_refresh=True)
+            token_map.update(refreshed_tokens)
+        except Exception:
+            logger.exception("Angel One instrument master refresh failed for missing symbols: %s", missing_symbols)
     prepared = []
     stock_by_symbol = {}
     for stock in selected:
