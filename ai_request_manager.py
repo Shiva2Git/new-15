@@ -1,5 +1,6 @@
 import heapq
 import itertools
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -37,9 +38,19 @@ def ai_request_slot(provider, priority=10, timeout=None):
             _CONDITION.notify_all()
 
 
-def run_ai_request(provider, operation, priority=10, timeout=None):
-    with ai_request_slot(provider, priority=priority, timeout=timeout):
-        return operation()
+def run_ai_request(provider, operation, priority=10, timeout=None, max_retries=3):
+    for attempt in range(max_retries + 1):
+        try:
+            with ai_request_slot(provider, priority=priority, timeout=timeout):
+                return operation()
+        except Exception as exc:
+            message = str(exc)
+            if re.search(r"HTTP\\s*402", message, re.IGNORECASE):
+                raise RuntimeError(f"AI provider quota/billing limit reached; no retry attempted. {message}") from exc
+            retryable = re.search(r"HTTP\\s*(429|502|503|504)", message, re.IGNORECASE)
+            if not retryable or attempt >= max_retries:
+                raise
+            time.sleep(min(2 ** attempt, 8))
 
 
 def get_ai_queue_status():
