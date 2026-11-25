@@ -41,7 +41,7 @@ def _nvidia_model():
     return NVIDIA_DEFAULT_MODEL
 
 
-def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_tokens=16384):
+def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_tokens=16384, enable_thinking=True):
     api_key = _nvidia_api_key()
     model = str(model_name or _nvidia_model()).strip()
     if not model:
@@ -59,7 +59,9 @@ def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_
         "stream": stream,
     }
     if "nemotron-3.5-lightning" in model.lower():
-        payload["reasoning_budget"] = min(4096, max(1024, int(max_tokens) // 2))
+        payload["chat_template_kwargs"] = {"enable_thinking": bool(enable_thinking)}
+        if enable_thinking:
+            payload["reasoning_budget"] = min(4096, max(1024, int(max_tokens) // 2))
     response = requests.post(
         f"{NVIDIA_BASE_URL}/chat/completions",
         headers=headers,
@@ -194,7 +196,8 @@ def resolve_provider_model(provider=None):
 def _complete(provider, messages, timeout=55):
     if provider == "NVIDIA":
         content, model, usage = _nvidia_completion(
-            messages, timeout=timeout, max_tokens=8192, stream=False
+            messages, timeout=timeout, max_tokens=8192, stream=False,
+            enable_thinking=False
         )
         return _extract_json(content), model, usage
     from oxion_client import _completion
