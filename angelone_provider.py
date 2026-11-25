@@ -155,13 +155,18 @@ def get_15m_candles(symbol, symbol_token, trade_date, now=None):
         if cached and now_ts - cached["at"] < 300:
             return cached["data"]
     client = get_angelone_client()
-    data = _get_candle_data_with_retry(client, {
-        "exchange": "NSE",
-        "symboltoken": str(symbol_token),
-        "interval": "FIFTEEN_MINUTE",
-        "fromdate": f"{trade_date.isoformat()} 09:15",
-        "todate": now.astimezone(IST).strftime("%Y-%m-%d %H:%M"),
-    }, symbol, "FIFTEEN_MINUTE")
+    try:
+        data = _get_candle_data_with_retry(client, {
+            "exchange": "NSE",
+            "symboltoken": str(symbol_token),
+            "interval": "FIFTEEN_MINUTE",
+            "fromdate": f"{trade_date.isoformat()} 09:15",
+            "todate": now.astimezone(IST).strftime("%Y-%m-%d %H:%M"),
+        }, symbol, "FIFTEEN_MINUTE")
+    except Exception:
+        if cached:
+            return cached["data"]
+        raise
     with _historical_cache_lock:
         _fifteen_minute_cache[cache_key] = {"at": time.monotonic(), "data": data}
     return data
@@ -201,11 +206,16 @@ def get_5m_candles(symbol, symbol_token, now=None):
         cached = _five_minute_cache.get(cache_key)
         if cached and now_ts - cached["at"] < 300:
             return cached["data"]
-    rows = get_historical_candles(
-        symbol, symbol_token, "FIVE_MINUTE",
-        f"{day.isoformat()} 09:15",
-        local_now.strftime("%Y-%m-%d %H:%M")
-    )
+    try:
+        rows = get_historical_candles(
+            symbol, symbol_token, "FIVE_MINUTE",
+            f"{day.isoformat()} 09:15",
+            local_now.strftime("%Y-%m-%d %H:%M")
+        )
+    except Exception:
+        if cached:
+            return cached["data"]
+        raise
     with _historical_cache_lock:
         _five_minute_cache[cache_key] = {"at": now_ts, "data": rows}
         if len(_five_minute_cache) > 3000:
@@ -227,11 +237,16 @@ def get_1h_candles(symbol, symbol_token, now=None, lookback_days=14):
         if cached and now_ts - cached["at"] < 300:
             return cached["data"]
     start = day - timedelta(days=int(lookback_days))
-    rows = get_historical_candles(
-        symbol, symbol_token, "ONE_HOUR",
-        f"{start.isoformat()} 09:15",
-        local_now.strftime("%Y-%m-%d %H:%M")
-    )
+    try:
+        rows = get_historical_candles(
+            symbol, symbol_token, "ONE_HOUR",
+            f"{start.isoformat()} 09:15",
+            local_now.strftime("%Y-%m-%d %H:%M")
+        )
+    except Exception:
+        if cached:
+            return cached["data"]
+        raise
     with _historical_cache_lock:
         _one_hour_cache[cache_key] = {"at": time.monotonic(), "data": rows}
         if len(_one_hour_cache) > 3000:
