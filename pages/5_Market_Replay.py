@@ -541,6 +541,8 @@ def _collect_replay_ai_results(state):
 
 
 def _process_oxion_replay_step(state, stamp):
+    from multi_timeframe import get_timeframe_readiness as _get_timeframe_readiness
+
     if not state.get("oxion_enabled", False):
         return
     stamp_key = stamp.isoformat()
@@ -564,7 +566,7 @@ def _process_oxion_replay_step(state, stamp):
         ]
         from multi_timeframe import get_timeframe_readiness as _get_timeframe_readiness
 
-    replay_cutoff = stamp + timedelta(minutes=15)
+        replay_cutoff = stamp + timedelta(minutes=15)
         rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
         rows_1h = state.get("candles_1h_by_symbol", {}).get(symbol, [])
         readiness = _get_timeframe_readiness(rows_1h, rows, rows_5m, replay_cutoff)
