@@ -449,6 +449,14 @@ def _run_replay_ai_batches(payloads, replay_timestamp):
                         "error": f"Individual retry failed: {str(retry_error)[:240]}",
                     })
         except Exception as exc:
+            provider_error = str(exc)
+            if any(code in provider_error for code in ("HTTP 402", "HTTP 429")):
+                for symbol in requested:
+                    results.append({
+                        "symbols": [symbol],
+                        "error": f"Provider-level failure; individual retry skipped: {provider_error[:240]}",
+                    })
+                break
             for symbol, stock in requested.items():
                 try:
                     retry_response = analyze_replay_reversal_candidates([stock], replay_timestamp)
