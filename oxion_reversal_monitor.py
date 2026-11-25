@@ -128,106 +128,6 @@ def monitor_oxion_reversals(trade_date=None):
         stats["errors"].append("Today's 09:15-09:30 selected-stock watchlist is empty.")
         return stats
 
-    selected = []
-    for stock in watchlist:
-        try:
-            gain = float(stock["gain_pct"])
-        except (TypeError, ValueError):
-            continue
-        if 3.0 <= gain <= 9.0:
-            selected.append(stock)
-    if not selected:
-        stats["errors"].append("No watchlist stocks satisfy the fixed 3%-9% opening gain rule.")
-        return stats
-
-    symbols = [str(stock["symbol"]).upper() for stock in selected]
-    token_map = get_nse_eq_token_map(symbols)
-    prepared = []
-    stock_by_symbol = {}
-    for stock in selected:
-        symbol = str(stock["symbol"]).upper()
-        token = token_map.get(symbol)
-        if not token:
-            stats["missing_tokens"].append(symbol)
-            continue
-        try:
-            raw = get_15m_candles(symbol, token, trade_date, now)
-            candles = _completed_candles(raw, trade_date, now)
-            from angelone_provider import get_5m_candles
-            raw_1h = get_1h_candles(symbol, token, now)
-            candles_1h = _completed_one_hour_candles(raw_1h, now)
-            raw_5m = get_5m_candles(symbol, token, now)
-            candles_5m = [
-                item for item in normalize_candle_rows(raw_5m, IST)
-                if item["timestamp"].date() == trade_date
-                and time(9, 15) <= item["timestamp"].time().replace(tzinfo=None) < time(15, 30)
-                and item["timestamp"] + timedelta(minutes=5) <= now
-            ]
-            eligibility = next(
-                (item for item in candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
-                None,
-            )
-            if not eligibility:
-                stats["waiting_for_data"] += 1
-                stats["data_readiness"].append({
-                    "symbol": symbol,
-                    "ready": False,
-                    "reason": "The completed 09:15–09:30 opening candle is not available yet.",
-                })
-                continue
-            gain_mode = str(stock["gain_mode"] or "open_close").strip().lower()
-            if gain_mode == "low_high":
-                base = float(eligibility["low"])
-                opening_gain = ((float(eligibility["high"]) - base) / base * 100) if base > 0 else -999
-            else:
-                base = float(eligibility["open"])
-                opening_gain = ((float(eligibility["close"]) - base) / base * 100) if base > 0 else -999
-            if not 3.0 <= opening_gain <= 9.0:
-                continue
-            cutoff = datetime.now(IST)
-            readiness = get_timeframe_readiness(
-                candles_1h, candles, candles_5m, cutoff
-            )
-            if not readiness["ready"]:
-                stats["waiting_for_data"] += 1
-                stats["data_readiness"].append({
-                    "symbol": symbol,
-                    "ready": False,
-                    "counts": readiness["counts"],
-                    "required": readiness["required"],
-                    "missing": readiness["missing"],
-                })
-                continue
-            payload = build_timeframe_payload(
-                symbol, str(stock["company"] or symbol), opening_gain,
-                candles_1h, candles, candles_5m, cutoff
-            )
-            if not payload:
-                stats["waiting_for_data"] += 1
-                stats["data_readiness"].append({
-                    "symbol": symbol,
-                    "ready": False,
-                    "reason": "Timeframe data changed during preparation; retry on the next monitor cycle.",
-                })
-                continue
-            prepared.append(payload)
-            stock_by_symbol[symbol] = (stock, candles, candles_5m)
-            stats["checked"] += 1
-        except Exception as exc:
-            logger.exception("OxionAI candle preparation failed for %s", symbol)
-            stats["errors"].append(f"{symbol}: {exc}")
-
-    fresh_prepared = []
-    for item in prepared:
-        latest_time = item['timeframes']['5m'][-1]['timestamp']
-        setting_key = f"oxion_last_analyzed:{trade_date.isoformat()}:{item['symbol']}"
-        if get_app_setting(setting_key, '') != latest_time:
-            fresh_prepared.append(item)
-    prepared = fresh_prepared
-    stats['awaiting_new_candle'] = len(prepared)
-    if not prepared:
-        return stats
-
     provider = get_active_reversal_provider()
     try:
         model_name = resolve_provider_model(provider)
@@ -252,6 +152,114 @@ def monitor_oxion_reversals(trade_date=None):
             "telegram_error": telegram_error,
             "payload": payload or {},
         })
+
+    selected = []
+    for stock in watchlist:
+        try:
+            gain = float(stock["gain_pct"])
+        except (TypeError, ValueError):
+            continue
+        if 3.0 <= gain <= 9.0:
+            selected.append(stock)
+    if not selected:
+        stats["errors"].append("No watchlist stocks satisfy the fixed 3%-9% opening gain rule.")
+        for stock in watchlist:
+            record_review(stock["symbol"], "SKIPPED_GAIN", validation_reason="Opening gain recalculation was outside 3.00%–9.00%.")
+        return stats
+
+    symbols = [str(stock["symbol"]).upper() for stock in selected]
+    token_map = get_nse_eq_token_map(symbols)
+    prepared = []
+    stock_by_symbol = {}
+    for stock in selected:
+        symbol = str(stock["symbol"]).upper()
+        token = token_map.get(symbol)
+        if not token:
+            stats["missing_tokens"].append(symbol)
+            record_review(symbol, "WAITING_FOR_DATA", validation_reason="Angel One EQ instrument token was not found.")
+            continue
+        try:
+            raw = get_15m_candles(symbol, token, trade_date, now)
+            candles = _completed_candles(raw, trade_date, now)
+            from angelone_provider import get_5m_candles
+            raw_1h = get_1h_candles(symbol, token, now)
+            candles_1h = _completed_one_hour_candles(raw_1h, now)
+            raw_5m = get_5m_candles(symbol, token, now)
+            candles_5m = [
+                item for item in normalize_candle_rows(raw_5m, IST)
+                if item["timestamp"].date() == trade_date
+                and time(9, 15) <= item["timestamp"].time().replace(tzinfo=None) < time(15, 30)
+                and item["timestamp"] + timedelta(minutes=5) <= now
+            ]
+            eligibility = next(
+                (item for item in candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
+                None,
+            )
+            if not eligibility:
+                stats["waiting_for_data"] += 1
+                record_review(symbol, "WAITING_FOR_DATA", validation_reason="Completed 09:15–09:30 opening candle is unavailable.")
+                stats["data_readiness"].append({
+                    "symbol": symbol,
+                    "ready": False,
+                    "reason": "The completed 09:15–09:30 opening candle is not available yet.",
+                })
+                continue
+            gain_mode = str(stock["gain_mode"] or "open_close").strip().lower()
+            if gain_mode == "low_high":
+                base = float(eligibility["low"])
+                opening_gain = ((float(eligibility["high"]) - base) / base * 100) if base > 0 else -999
+            else:
+                base = float(eligibility["open"])
+                opening_gain = ((float(eligibility["close"]) - base) / base * 100) if base > 0 else -999
+            if not 3.0 <= opening_gain <= 9.0:
+                record_review(symbol, "SKIPPED_GAIN", validation_reason=f"Recalculated opening gain {opening_gain:.2f}% is outside 3.00%–9.00%.", candle_time=eligibility["timestamp"].isoformat())
+                continue
+            cutoff = datetime.now(IST)
+            readiness = get_timeframe_readiness(
+                candles_1h, candles, candles_5m, cutoff
+            )
+            if not readiness["ready"]:
+                stats["waiting_for_data"] += 1
+                record_review(symbol, "WAITING_FOR_DATA", validation_reason="Required completed timeframe candles are not ready: " + str(readiness.get("missing", {})), candle_time=candles_5m[-1]["timestamp"].isoformat() if candles_5m else "")
+                stats["data_readiness"].append({
+                    "symbol": symbol,
+                    "ready": False,
+                    "counts": readiness["counts"],
+                    "required": readiness["required"],
+                    "missing": readiness["missing"],
+                })
+                continue
+            payload = build_timeframe_payload(
+                symbol, str(stock["company"] or symbol), opening_gain,
+                candles_1h, candles, candles_5m, cutoff
+            )
+            if not payload:
+                stats["waiting_for_data"] += 1
+                record_review(symbol, "WAITING_FOR_DATA", validation_reason="Timeframe payload could not be prepared from completed candles.", candle_time=candles_5m[-1]["timestamp"].isoformat() if candles_5m else "")
+                stats["data_readiness"].append({
+                    "symbol": symbol,
+                    "ready": False,
+                    "reason": "Timeframe data changed during preparation; retry on the next monitor cycle.",
+                })
+                continue
+            prepared.append(payload)
+            stock_by_symbol[symbol] = (stock, candles, candles_5m)
+            stats["checked"] += 1
+        except Exception as exc:
+            logger.exception("OxionAI candle preparation failed for %s", symbol)
+            stats["errors"].append(f"{symbol}: {exc}")
+            record_review(symbol, "DATA_ERROR", validation_reason=str(exc))
+
+    fresh_prepared = []
+    for item in prepared:
+        latest_time = item['timeframes']['5m'][-1]['timestamp']
+        setting_key = f"oxion_last_analyzed:{trade_date.isoformat()}:{item['symbol']}"
+        if get_app_setting(setting_key, '') != latest_time:
+            fresh_prepared.append(item)
+    prepared = fresh_prepared
+    stats['awaiting_new_candle'] = len(prepared)
+    if not prepared:
+        return stats
 
     analyzed_symbols = set()
     for offset in range(0, len(prepared), BATCH_SIZE):
