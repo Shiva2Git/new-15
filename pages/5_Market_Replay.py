@@ -23,6 +23,8 @@ from multi_timeframe import get_timeframe_readiness
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
 BATCH_SIZE = 20
+MIN_REPLAY_PRICE = 100.0
+MAX_REPLAY_PRICE = 3000.0
 
 
 @st.cache_resource
@@ -186,6 +188,15 @@ if download_state.get("date") == selected_day.isoformat():
         st.info(f"Historical download progress: {download_state.get('next_index', 0)}/{len(download_state.get('symbols', []))} symbols.")
 
 st.markdown("### 2. Start the historical market")
+replay_available_symbols = sorted(get_historical_15m_symbols(selected_day, SOURCE))
+selected_replay_symbols = st.multiselect(
+    "Optional manual stock selection",
+    options=replay_available_symbols,
+    default=[],
+    key=f"market_replay_selected_symbols_{selected_day.isoformat()}",
+    help="Select one or more stocks to replay only those symbols. Leave this empty to test every archived EQ stock that passes the price, 3%–9% opening-gain, and minimum-volume filters.",
+)
+st.caption("No stocks selected = automatically test all archived stocks that pass the mandatory filters.")
 speed_col, start_col = st.columns([1, 2])
 with speed_col:
     min_opening_volume = st.number_input(
@@ -229,7 +240,8 @@ with start_col:
     )
 
 if start_market:
-    symbols = get_historical_15m_symbols(selected_day, SOURCE)
+    available_symbols = get_historical_15m_symbols(selected_day, SOURCE)
+    symbols = [symbol for symbol in available_symbols if not selected_replay_symbols or symbol in selected_replay_symbols]
     candles_by_symbol = {}
     timeline = set()
     candles_5m_by_symbol = {}
@@ -265,6 +277,9 @@ if start_market:
             "symbols": sorted(candles_by_symbol),
             "seconds_per_candle": int(seconds_per_candle),
             "min_opening_volume": int(min_opening_volume),
+            "min_price": MIN_REPLAY_PRICE,
+            "max_price": MAX_REPLAY_PRICE,
+            "manually_selected_symbols": list(selected_replay_symbols),
             "last_tick": clock.monotonic(),
             "alerts": [],
             "sent_keys": [],
@@ -327,9 +342,19 @@ def _process_replay_step(state, step_index):
         if symbol not in state["eligibility_checked"]:
             state["eligibility_checked"].append(symbol)
             gain_value = opening_candle_gain_pct(opening)
+            opening_close = float(opening.get("close") or 0)
             opening_volume = int(opening.get("volume") or 0)
             minimum_volume = int(state.get("min_opening_volume", 10000))
-            if not is_opening_gain_eligible(opening):
+            minimum_price = float(state.get("min_price", MIN_REPLAY_PRICE))
+            maximum_price = float(state.get("max_price", MAX_REPLAY_PRICE))
+            if not minimum_price <= opening_close <= maximum_price:
+                state["excluded_symbols"].append({
+                    "symbol": symbol,
+                    "gain_pct": None if gain_value is None else float(gain_value),
+                    "volume": opening_volume,
+                    "reason": f"Opening 15-minute candle close ₹{opening_close:,.2f} is outside the ₹{minimum_price:,.0f}–₹{maximum_price:,.0f} price range.",
+                })
+            elif not is_opening_gain_eligible(opening):
                 state["excluded_symbols"].append({
                     "symbol": symbol,
                     "gain_pct": None if gain_value is None else float(gain_value),
@@ -662,7 +687,9 @@ if state and state.get("date") == selected_day.isoformat():
         m4.metric("AI-confirmed Telegram BUYs", f"{sum(1 for a in current['alerts'] if a['strategy'] == 'AI · Historical Reversal' and a.get('telegram_status') == 'SENT'):,}")
 
         st.markdown("#### Mandatory stock selection · 09:15–09:30 candle")
-        st.caption(f"Stocks must pass BOTH filters before reaching the four independent strategies or AI: opening candle gain 3.00%–9.00% AND opening candle volume ≥ {current.get('min_opening_volume', 10000):,} shares. Strategy outputs are not sent to AI and do not generate replay Telegram BUY alerts.")
+        selected_count = len(current.get("manually_selected_symbols", []))
+        selection_text = f"Manual selection: {selected_count} stock(s)." if selected_count else "Manual selection: none — all archived stocks are tested."
+        st.caption(f"{selection_text} Before any of the four strategies or AI receive a stock, it must pass ALL filters: opening 15-minute candle close ₹{current.get('min_price', MIN_REPLAY_PRICE):,.0f}–₹{current.get('max_price', MAX_REPLAY_PRICE):,.0f}, gain 3.00%–9.00%, and opening candle volume ≥ {current.get('min_opening_volume', 10000):,} shares. Strategy outputs are not sent to AI and do not generate replay Telegram BUY alerts.")
         if current["eligible_symbols"]:
             eligible_frame = pd.DataFrame(current["eligible_symbols"])
             eligible_frame = eligible_frame.rename(columns={
@@ -676,7 +703,7 @@ if state and state.get("date") == selected_day.isoformat():
             eligible_frame["09:15 candle gain %"] = eligible_frame["09:15 candle gain %"].map(lambda value: f"{value:.2f}%")
             st.dataframe(eligible_frame, use_container_width=True, hide_index=True, height=220)
         elif current["index"] >= 0:
-            st.info("No stocks have passed the mandatory 3%–9% opening-candle filter yet.")
+            st.info("No stocks have passed the mandatory ₹100–₹3,000 price, 3%–9% opening-gain, and minimum-volume filters yet.")
         st.caption(f"Eligibility checked: {len(current['eligibility_checked'])}/{len(current['symbols'])} · Passed both filters: {len(current['eligible_symbols'])} · Excluded: {len(current['excluded_symbols'])}")
         if current["excluded_symbols"]:
             with st.expander(f"Excluded stocks and filter reasons ({len(current['excluded_symbols'])})"):
@@ -759,7 +786,7 @@ if state and state.get("date") == selected_day.isoformat():
                     },
                 )
         elif not eligible_symbols:
-            st.info("No stocks have passed the mandatory 3%–9% opening-candle filter yet.")
+            st.info("No stocks have passed the mandatory ₹100–₹3,000 price, 3%–9% opening-gain, and minimum-volume filters yet.")
         else:
             st.info("Waiting for the first completed candle from the selected stocks.")
 
