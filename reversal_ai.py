@@ -212,14 +212,14 @@ def chat_with_selected_model(messages, model_name=None, timeout=90):
     return run_ai_request(
         provider,
         lambda: _chat_with_selected_model_unqueued(
-            messages, model_name=model_name, timeout=timeout
+            messages, model_name=model_name, timeout=timeout, provider=provider
         ),
         priority=10,
     )
 
 
-def _chat_with_selected_model_unqueued(messages, model_name=None, timeout=90):
-    provider = get_active_reversal_provider()
+def _chat_with_selected_model_unqueued(messages, model_name=None, timeout=90, provider=None):
+    provider = provider or get_active_reversal_provider()
     if provider == "NVIDIA":
         model = str(model_name or resolve_provider_model("NVIDIA")).strip()
         answer, model, usage = _nvidia_completion(
