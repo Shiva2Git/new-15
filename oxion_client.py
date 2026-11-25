@@ -2,6 +2,8 @@ import json
 import os
 import requests
 
+from ai_request_manager import run_ai_request
+
 BASE_URL = "https://www.oxionai.com/v1"
 
 
@@ -184,10 +186,10 @@ def review_local_prediction(state, strategy, signal_payload, local_prediction):
                        "feedback_label must be positive, non_positive or uncertain. Advisory only; "
                        "do not modify strategy rules and do not treat feedback as ground truth.",
     }
-    result, model, usage = _completion([
+    result, model, usage = run_ai_request("OxionAI", lambda: _completion([
         {"role": "system", "content": "You are a careful price-action model reviewer. Return strict JSON."},
         {"role": "user", "content": json.dumps(task, ensure_ascii=False, default=str)},
-    ])
+    ]), priority=10)
     return {"enabled": True, "feedback": result, "model": model, "usage": usage}
 
 
