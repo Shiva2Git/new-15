@@ -19,7 +19,7 @@ def _secret(name, default=""):
 
 
 def _price_action_payload(stocks):
-    allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode")
+    allowed_stock_fields = ("symbol", "company", "opening_gain_pct", "gain_mode", "analysis_timeframe")
     allowed_candle_fields = ("timestamp", "open", "high", "low", "close", "volume")
     cleaned = []
     for stock in stocks or []:
