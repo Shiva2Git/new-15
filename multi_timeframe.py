@@ -79,7 +79,7 @@ def build_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, 
     }
 
 
-def build_replay_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe="15m"):
+def build_replay_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe="15m", gain_mode="open_close"):
     return build_timeframe_payload(
         symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe, gain_mode
     )
