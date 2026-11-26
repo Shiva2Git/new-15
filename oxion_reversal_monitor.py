@@ -36,6 +36,15 @@ def _completed_one_hour_candles(raw, now):
     ]
 
 
+def _is_rate_limit_error(message):
+    lowered = str(message or "").lower()
+    return any(term in lowered for term in (
+        "rate-limit", "rate-limited", "temporarily rate", "rate limit",
+        "cooldown active", "shared cooldown", "exceeding access rate",
+        "too many requests", "http 429", "http 403", "access denied",
+    ))
+
+
 def _validate_candidate(candidate, stock, candles, candles_5m, now):
     if not isinstance(candidate, dict):
         return None, "AI candidate is not an object."
@@ -115,7 +124,7 @@ def monitor_oxion_reversals(trade_date=None):
     if not (time(9, 46) <= now.time() <= time(15, 31)):
         raise RuntimeError("OxionAI reversal monitoring runs from 9:46 AM to 3:31 PM IST.")
 
-    from angelone_provider import get_15m_candles, get_1h_candles, get_5m_candles, get_nse_eq_token_map
+    from angelone_provider import get_1h_candles, get_5m_candles, get_nse_eq_token_map
     settings = get_global_settings()
     analysis_timeframe = settings["timeframe"]
     analysis_minutes = settings["timeframe_minutes"]
@@ -320,12 +329,7 @@ def monitor_oxion_reversals(trade_date=None):
         except Exception as exc:
             message = str(exc)
             logger.exception("OxionAI candle preparation failed for %s", symbol)
-            lowered_message = message.lower()
-            is_rate_limited = any(term in lowered_message for term in (
-                "rate-limit", "rate-limited", "temporarily rate", "rate limit",
-                "cooldown active", "shared cooldown", "exceeding access rate",
-                "too many requests", "http 429", "http 403", "access denied"
-            ))
+            is_rate_limited = _is_rate_limit_error(message)
             if is_rate_limited:
                 rate_limited = True
                 next_cursor = (start_index + cycle_index) % len(selected)
