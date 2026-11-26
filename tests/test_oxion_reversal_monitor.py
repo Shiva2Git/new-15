@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from oxion_reversal_monitor import _completed_one_hour_candles, _validate_candidate
+from oxion_reversal_monitor import _completed_one_hour_candles, _download_yfinance_candles, _get_candles_with_yfinance_fallback, _validate_candidate
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -48,6 +48,40 @@ class OxionReversalValidationTests(unittest.TestCase):
         self.assertEqual(len(completed), 2)
         self.assertEqual(completed[0]["timestamp"], previous_day)
         self.assertEqual(completed[-1]["timestamp"], self.now - timedelta(hours=1))
+
+    def test_yfinance_fallback_converts_intraday_rows_to_smartapi_shape(self):
+        import pandas as pd
+        from unittest.mock import patch
+        frame = pd.DataFrame(
+            {"Open": [100.0], "High": [102.0], "Low": [99.0], "Close": [101.0], "Volume": [1234]},
+            index=pd.DatetimeIndex(["2026-11-23 09:15:00"], tz="Asia/Kolkata"),
+        )
+        with patch("oxion_reversal_monitor.yf.download", return_value=frame):
+            rows = _download_yfinance_candles("PGIL", "5m", self.now)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], "2026-11-23T09:15:00+05:30")
+        self.assertEqual(rows[0][1:], [100.0, 102.0, 99.0, 101.0, 1234])
+
+    def test_rate_limited_angelone_fetch_uses_yfinance_fallback(self):
+        from unittest.mock import patch
+        fallback_rows = [["2026-11-23T09:15:00+05:30", 100, 102, 99, 101, 1000]]
+        with patch("oxion_reversal_monitor._download_yfinance_candles", return_value=fallback_rows):
+            rows, source = _get_candles_with_yfinance_fallback(
+                lambda: (_ for _ in ()).throw(RuntimeError("Angel One temporarily rate-limited")),
+                "PGIL", "5m", self.now
+            )
+        self.assertEqual(rows, fallback_rows)
+        self.assertIn("Yahoo Finance fallback", source)
+
+    def test_non_rate_limit_angelone_error_does_not_silently_switch_provider(self):
+        from unittest.mock import patch
+        with patch("oxion_reversal_monitor._download_yfinance_candles") as fallback:
+            with self.assertRaisesRegex(RuntimeError, "invalid token"):
+                _get_candles_with_yfinance_fallback(
+                    lambda: (_ for _ in ()).throw(RuntimeError("invalid token")),
+                    "PGIL", "5m", self.now
+                )
+        fallback.assert_not_called()
 
     def test_rate_limit_error_is_classified_as_deferred_data(self):
         from oxion_reversal_monitor import _is_rate_limit_error
