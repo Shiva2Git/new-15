@@ -257,17 +257,13 @@ if selected_rows:
             st.warning("No chart candles are available for this stock and date from the configured data source.")
         else:
             st.caption(f"Chart data: {chart_source} · {len(chart_frame)} candles · {selected_timeframe} timeframe")
-            visible_count = min(len(chart_frame), 40)
-            if visible_count > 8:
-                visible_count = st.slider(
-                    "Candles visible",
-                    min_value=8,
-                    max_value=visible_count,
-                    value=visible_count,
-                    step=1,
-                    help="Reduce the count for larger candles, then pan and zoom to inspect.",
-                )
-            chart_view = chart_frame.tail(visible_count).copy()
+            chart_view = chart_frame.copy()
+            first_candle_time = pd.Timestamp(chart_view["timestamp"].iloc[0]).strftime("%H:%M")
+            last_candle_time = pd.Timestamp(chart_view["timestamp"].iloc[-1]).strftime("%H:%M")
+            st.caption(
+                f"Full session displayed · first candle: {first_candle_time} IST · "
+                f"last candle: {last_candle_time} IST · {len(chart_view)} candles"
+            )
             chart_figure = build_stock_chart(
                 chart_view,
                 selected_symbol,
