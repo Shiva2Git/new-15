@@ -7,6 +7,7 @@ from database import claim_agent_alert, finish_agent_alert, get_app_setting, get
 from fib_strategy import normalize_candle_rows
 from reversal_ai import analyze_reversal_candidates, get_active_reversal_provider, resolve_provider_model
 from multi_timeframe import build_timeframe_payload, get_timeframe_readiness
+from global_settings import get_global_settings
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
@@ -16,13 +17,13 @@ MAX_SIGNAL_AGE = timedelta(minutes=30)
 MAX_ENTRY_DISTANCE_PCT = 1.5
 
 
-def _completed_candles(raw, trade_date, now):
+def _completed_candles(raw, trade_date, now, interval_minutes=15):
     candles = normalize_candle_rows(raw, IST)
     return [
         candle for candle in candles
         if candle["timestamp"].date() == trade_date
         and time(9, 15) <= candle["timestamp"].time().replace(tzinfo=None) < time(15, 30)
-        and candle["timestamp"] + timedelta(minutes=15) <= now
+        and candle["timestamp"] + timedelta(minutes=interval_minutes) <= now
     ]
 
 
@@ -114,7 +115,11 @@ def monitor_oxion_reversals(trade_date=None):
     if not (time(9, 46) <= now.time() <= time(15, 31)):
         raise RuntimeError("OxionAI reversal monitoring runs from 9:46 AM to 3:31 PM IST.")
 
-    from angelone_provider import get_15m_candles, get_1h_candles, get_nse_eq_token_map
+    from angelone_provider import get_15m_candles, get_1h_candles, get_nse_eq_token_map, get_historical_candles
+    settings = get_global_settings()
+    analysis_timeframe = settings["timeframe"]
+    analysis_minutes = settings["timeframe_minutes"]
+    interval_names = {"5m": "FIVE_MINUTE", "15m": "FIFTEEN_MINUTE", "1h": "ONE_HOUR"}
     from telegram_alerts import send_oxion_reversal_alert
 
     watchlist = get_watchlist(trade_date.isoformat())
@@ -173,12 +178,12 @@ def monitor_oxion_reversals(trade_date=None):
             gain = float(stock["gain_pct"])
         except (TypeError, ValueError):
             continue
-        if 3.0 <= gain <= 9.0:
+        if settings["min_gain_pct"] <= gain <= settings["max_gain_pct"]:
             selected.append(stock)
     if not selected:
-        stats["errors"].append("No watchlist stocks satisfy the fixed 3%-9% opening gain rule.")
+        stats["errors"].append(f"No watchlist stocks satisfy the global {analysis_timeframe} {settings['min_gain_pct']:.2f}%-{settings['max_gain_pct']:.2f}% opening gain rule.")
         for stock in watchlist:
-            record_review(stock["symbol"], "SKIPPED_GAIN", validation_reason="Opening gain recalculation was outside 3.00%–9.00%.")
+            record_review(stock["symbol"], "SKIPPED_GAIN", validation_reason=f"Opening gain recalculation was outside {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}%.")
         return stats
 
     symbols = [str(stock["symbol"]).upper() for stock in selected]
@@ -200,8 +205,11 @@ def monitor_oxion_reversals(trade_date=None):
             record_review(symbol, "WAITING_FOR_DATA", validation_reason="Angel One EQ instrument token was not found.")
             continue
         try:
-            raw = get_15m_candles(symbol, token, trade_date, now)
-            candles = _completed_candles(raw, trade_date, now)
+            raw = get_historical_candles(
+                symbol, token, interval_names[analysis_timeframe],
+                f"{trade_date.isoformat()} 09:15", now.astimezone(IST).strftime("%Y-%m-%d %H:%M")
+            )
+            candles = _completed_candles(raw, trade_date, now, analysis_minutes)
             from angelone_provider import get_5m_candles
             raw_1h = get_1h_candles(symbol, token, now)
             candles_1h = _completed_one_hour_candles(raw_1h, now)
@@ -218,11 +226,11 @@ def monitor_oxion_reversals(trade_date=None):
             )
             if not eligibility:
                 stats["waiting_for_data"] += 1
-                record_review(symbol, "WAITING_FOR_DATA", validation_reason="Completed 09:15–09:30 opening candle is unavailable.")
+                record_review(symbol, "WAITING_FOR_DATA", validation_reason=f"Completed 09:15 opening {analysis_timeframe} candle is unavailable.")
                 stats["data_readiness"].append({
                     "symbol": symbol,
                     "ready": False,
-                    "reason": "The completed 09:15–09:30 opening candle is not available yet.",
+                    "reason": f"The completed 09:15 {analysis_timeframe} opening candle is not available yet.",
                 })
                 continue
             gain_mode = str(stock["gain_mode"] or "open_close").strip().lower()
@@ -232,8 +240,8 @@ def monitor_oxion_reversals(trade_date=None):
             else:
                 base = float(eligibility["open"])
                 opening_gain = ((float(eligibility["close"]) - base) / base * 100) if base > 0 else -999
-            if not 3.0 <= opening_gain <= 9.0:
-                record_review(symbol, "SKIPPED_GAIN", validation_reason=f"Recalculated opening gain {opening_gain:.2f}% is outside 3.00%–9.00%.", candle_time=eligibility["timestamp"].isoformat())
+            if not settings["min_gain_pct"] <= opening_gain <= settings["max_gain_pct"]:
+                record_review(symbol, "SKIPPED_GAIN", validation_reason=f"Recalculated {analysis_timeframe} opening gain {opening_gain:.2f}% is outside {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}%.", candle_time=eligibility["timestamp"].isoformat())
                 continue
             cutoff = datetime.now(IST)
             readiness = get_timeframe_readiness(
@@ -337,7 +345,8 @@ def monitor_oxion_reversals(trade_date=None):
                         "model": response.get("model", ""),
                         "provider": response.get("provider", ""),
                         "usage": response.get("usage", {}),
-                        "opening_candle_rule": "09:15-09:30 gain 3%-9%",
+                        "opening_candle_rule": f"09:15 {analysis_timeframe} gain {settings['min_gain_pct']:.2f}%-{settings['max_gain_pct']:.2f}%",
+                        "analysis_timeframe": analysis_timeframe,
                     },
                 }
                 if not claim_agent_alert(alert):
