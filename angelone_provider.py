@@ -110,8 +110,9 @@ def _is_rate_limit_error(exc):
     message = str(exc).lower()
     return any(term in message for term in (
         "access denied", "exceeding access rate", "rate limit",
-        "too many requests", "http 429", "http 403", "access rate",
-        "cooldown active"
+        "rate-limit", "rate-limited", "temporarily rate",
+        "shared cooldown", "too many requests", "http 429",
+        "http 403", "access rate", "cooldown active"
     ))
 
 
