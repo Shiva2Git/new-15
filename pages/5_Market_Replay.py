@@ -636,12 +636,11 @@ def _process_oxion_replay_step(state, stamp):
     payloads = []
     stock_lookup = {}
     for symbol, gain_info in eligible.items():
+        replay_cutoff = stamp + timedelta(minutes=interval_minutes)
         rows = [
             row for row in state.get("candles_15m_by_symbol", {}).get(symbol, [])
-            if row["timestamp"] <= stamp
+            if row["timestamp"] + timedelta(minutes=15) <= replay_cutoff
         ]
-
-        replay_cutoff = stamp + timedelta(minutes=interval_minutes)
         rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
         rows_1h = state.get("candles_1h_by_symbol", {}).get(symbol, [])
         readiness = _get_timeframe_readiness(rows_1h, rows, rows_5m, replay_cutoff)
