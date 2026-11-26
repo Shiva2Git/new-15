@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting, save_ai_reversal_review
 from fib_strategy import normalize_candle_rows
 from reversal_ai import analyze_reversal_candidates, get_active_reversal_provider, resolve_provider_model
-from multi_timeframe import build_timeframe_payload, get_timeframe_readiness
+from multi_timeframe import aggregate_5m_to_15m, build_timeframe_payload, get_timeframe_readiness
 from global_settings import get_global_settings
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -174,6 +174,13 @@ def monitor_oxion_reversals(trade_date=None):
         stats["errors"].append(f"{provider} model configuration: {exc}")
 
     def record_review(symbol, status, decision="", confidence=None, rationale="", validation_reason="", candle_time="", telegram_status="", telegram_error="", payload=None, review_provider=None, review_model=None):
+        review_payload = dict(payload) if isinstance(payload, dict) else {}
+        review_payload.setdefault("_review_settings", {
+            "analysis_timeframe": analysis_timeframe,
+            "min_gain_pct": settings["min_gain_pct"],
+            "max_gain_pct": settings["max_gain_pct"],
+            "gain_mode": settings["gain_mode"],
+        })
         save_ai_reversal_review({
             "trade_date": trade_date.isoformat(),
             "symbol": symbol,
@@ -188,7 +195,7 @@ def monitor_oxion_reversals(trade_date=None):
             "validation_reason": validation_reason,
             "telegram_status": telegram_status,
             "telegram_error": telegram_error,
-            "payload": payload or {},
+            "payload": review_payload,
         })
 
     selected = []
@@ -236,25 +243,25 @@ def monitor_oxion_reversals(trade_date=None):
             record_review(symbol, "WAITING_FOR_DATA", validation_reason="Angel One EQ instrument token was not found.")
             continue
         try:
+            # Fetch only the two source intervals required for MTF analysis.
+            # The 15m series is aggregated from completed 5m candles to avoid
+            # a third Angel One historical API request for every stock.
             raw_1h = get_1h_candles(symbol, token, now)
             candles_1h = _completed_one_hour_candles(raw_1h, now)
             raw_5m = get_5m_candles(symbol, token, now)
-            if analysis_timeframe == "5m":
-                opening_candles = _completed_candles(raw_5m, trade_date, now, 5)
-            elif analysis_timeframe == "1h":
-                opening_candles = _completed_candles(raw_1h, trade_date, now, 60)
-            else:
-                raw_15m = get_15m_candles(symbol, token, trade_date, now)
-                opening_candles = _completed_candles(raw_15m, trade_date, now, 15)
-            candles_15m = opening_candles if analysis_timeframe == "15m" else _completed_candles(
-                get_15m_candles(symbol, token, trade_date, now), trade_date, now, 15
-            )
             candles_5m = [
                 item for item in normalize_candle_rows(raw_5m, IST)
                 if item["timestamp"].date() == trade_date
                 and time(9, 15) <= item["timestamp"].time().replace(tzinfo=None) < time(15, 30)
                 and item["timestamp"] + timedelta(minutes=5) <= now
             ]
+            candles_15m = aggregate_5m_to_15m(candles_5m, now)
+            if analysis_timeframe == "5m":
+                opening_candles = candles_5m
+            elif analysis_timeframe == "1h":
+                opening_candles = _completed_candles(raw_1h, trade_date, now, 60)
+            else:
+                opening_candles = _completed_candles(candles_15m, trade_date, now, 15)
             eligibility = next(
                 (item for item in opening_candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
                 None,
@@ -313,8 +320,10 @@ def monitor_oxion_reversals(trade_date=None):
         except Exception as exc:
             message = str(exc)
             logger.exception("OxionAI candle preparation failed for %s", symbol)
-            is_rate_limited = any(term in message.lower() for term in (
-                "rate-limit", "rate limit", "cooldown active", "exceeding access rate",
+            lowered_message = message.lower()
+            is_rate_limited = any(term in lowered_message for term in (
+                "rate-limit", "rate-limited", "temporarily rate", "rate limit",
+                "cooldown active", "shared cooldown", "exceeding access rate",
                 "too many requests", "http 429", "http 403", "access denied"
             ))
             if is_rate_limited:
