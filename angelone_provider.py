@@ -7,8 +7,6 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from constant import angelone_configured, get_angelone_credentials
-
 IST = ZoneInfo("Asia/Kolkata")
 MASTER_URL = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
 MASTER_CACHE = Path("data/angelone_instruments.json")
@@ -36,6 +34,7 @@ def get_angelone_client():
     global _client, _client_date, _session_data
     import pyotp
     from SmartApi import SmartConnect
+    from constant import get_angelone_credentials
 
     today = datetime.now(IST).date()
     with _client_lock:
@@ -186,6 +185,7 @@ def get_15m_candles(symbol, symbol_token, trade_date, now=None):
 
 
 def get_angelone_websocket_credentials():
+    from constant import get_angelone_credentials
     get_angelone_client()
     data = _session_data or {}
     jwt_token = data.get("jwtToken")
