@@ -199,9 +199,9 @@ selected_replay_symbols = st.multiselect(
     options=replay_available_symbols,
     default=[],
     key=f"market_replay_selected_symbols_{selected_day.isoformat()}",
-    help="Select one or more stocks to replay only those symbols. Leave this empty to test every archived EQ stock that passes the price, 3%–9% opening-gain, and minimum-volume filters.",
+    help="Select one or more stocks to replay only those symbols. Leave this empty to test every archived EQ stock that passes the global timeframe, gain, price and minimum-volume filters.",
 )
-st.caption("No stocks selected = automatically test all archived stocks that pass the mandatory filters.")
+st.caption(f"No stocks selected = automatically test all archived stocks that pass the global {ANALYSIS_TIMEFRAME} and gain settings.")
 speed_col, start_col = st.columns([1, 2])
 with speed_col:
     min_opening_volume = st.number_input(
@@ -211,7 +211,7 @@ with speed_col:
         value=10000,
         step=1000,
         key="market_replay_min_opening_volume",
-        help="Stocks below this first 09:15–09:30 candle volume are excluded before strategy and AI analysis.",
+        help="Stocks below this first selected-timeframe candle volume are excluded before strategy and AI analysis.",
     )
     seconds_per_candle = st.selectbox(
         "Replay speed",
@@ -680,6 +680,15 @@ def _process_oxion_replay_step(state, stamp):
 
 
 state = st.session_state.get("market_replay_state")
+if state and state.get("date") == selected_day.isoformat() and (
+    state.get("analysis_timeframe") != ANALYSIS_TIMEFRAME
+    or round(float(state.get("min_gain_pct", 3.0)), 4) != round(GLOBAL_SETTINGS["min_gain_pct"], 4)
+    or round(float(state.get("max_gain_pct", 9.0)), 4) != round(GLOBAL_SETTINGS["max_gain_pct"], 4)
+    or state.get("gain_mode", "open_close") != GLOBAL_SETTINGS["gain_mode"]
+):
+    st.warning("Global settings changed after this replay was created. Reset the old session and press START MARKET to apply the new settings.")
+    state = None
+
 if state and state.get("date") == selected_day.isoformat():
     @st.fragment(run_every="1s")
     def replay_panel():
