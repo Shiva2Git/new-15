@@ -124,7 +124,9 @@ def scheduled_box_range_monitor():
 
 def scheduled_oxion_reversal_monitor():
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 46) <= now.time() <= time(15, 31)):
+    settings = get_global_settings()
+    opening_end = (datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"])).time()
+    if now.weekday() >= 5 or not (opening_end <= now.time() <= time(15, 31)):
         return
     try:
         result = monitor_oxion_reversals(now.date())
@@ -165,10 +167,6 @@ def start_scheduler():
         "interval", seconds=60,
         id="oxion_reversal_monitor_global_timeframe", **common_options
     )
-    _scheduler.add_job(
-        scheduled_oxion_reversal_monitor,
-    )
-
     _scheduler.add_job(
         scheduled_fibonacci_monitor, "interval", seconds=60,
         id="fib_monitor_every_60s", replace_existing=True,
