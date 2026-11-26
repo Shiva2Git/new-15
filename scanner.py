@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
+from global_settings import get_global_settings
+
 IST = ZoneInfo("Asia/Kolkata")
 UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty500.csv"
 MIN_PRICE = 100.0
@@ -34,7 +36,7 @@ def load_nifty500():
     frame["company"] = frame[name_col].fillna("").astype(str) if name_col else ""
     return frame[["symbol", "ticker", "company"]].drop_duplicates("symbol").to_dict("records")
 
-def first_candle(data, ticker, target_date):
+def first_candle(data, ticker, target_date, timeframe_minutes=15):
     if data is None or data.empty:
         return None
     if isinstance(data.columns, pd.MultiIndex):
@@ -57,7 +59,9 @@ def first_candle(data, ticker, target_date):
     data = data.copy()
     data.index = index
     data = data[data.index.date == target_date]
-    data = data[(data.index.time >= time(9, 15)) & (data.index.time < time(9, 30))]
+    end_minutes = 9 * 60 + 15 + int(timeframe_minutes)
+    end_time = time(end_minutes // 60, end_minutes % 60)
+    data = data[(data.index.time >= time(9, 15)) & (data.index.time < end_time)]
     return (data.iloc[0], data.index[0]) if not data.empty else None
 
 def calculate_candle_gain(candle, gain_mode="open_close"):
@@ -73,7 +77,16 @@ def calculate_candle_gain(candle, gain_mode="open_close"):
     return (numerator / base) * 100 if base > 0 else -999
 
 
-def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAIN_PCT, max_gain_pct=MAX_GAIN_PCT, gain_mode="open_close"):
+def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, max_gain_pct=None, gain_mode=None, timeframe=None):
+    settings = get_global_settings()
+    min_gain_pct = settings["min_gain_pct"] if min_gain_pct is None else float(min_gain_pct)
+    max_gain_pct = settings["max_gain_pct"] if max_gain_pct is None else float(max_gain_pct)
+    gain_mode = settings["gain_mode"] if gain_mode is None else gain_mode
+    timeframe = str(timeframe or settings["timeframe"]).strip().lower()
+    if timeframe not in {"5m", "15m", "1h"}:
+        raise ValueError("timeframe must be 5m, 15m or 1h")
+    timeframe_minutes = {"5m": 5, "15m": 15, "1h": 60}[timeframe]
+    interval = {"5m": "5m", "15m": "15m", "1h": "60m"}[timeframe]
     gain_mode = str(gain_mode).strip().lower().replace("-", "_").replace(" ", "_")
     if gain_mode not in ("open_close", "open_to_close", "low_high", "low_to_high"):
         raise ValueError("gain_mode must be 'open_close' or 'low_high'.")
@@ -88,12 +101,14 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAI
         raise TypeError("target_date must be a datetime.date value")
     if target_date > now.date():
         raise RuntimeError("Future dates cannot be scanned.")
-    if target_date == now.date() and now.time() < time(9, 31):
-        raise RuntimeError("The first 15-minute candle is not complete. Scan after 9:31 AM IST.")
+    opening_end_minutes = 9 * 60 + 15 + timeframe_minutes
+    opening_end = time(opening_end_minutes // 60, opening_end_minutes % 60)
+    if target_date == now.date() and now.time() < opening_end:
+        raise RuntimeError(f"The first {timeframe} candle is not complete. Scan after {opening_end.strftime('%H:%M')} AM/PM IST.")
     oldest_allowed = now.date() - timedelta(days=MAX_INTRADAY_LOOKBACK_DAYS - 1)
     if target_date < oldest_allowed:
         raise RuntimeError(
-            f"Yahoo Finance 15-minute history is limited to about {MAX_INTRADAY_LOOKBACK_DAYS} days. "
+            f"Yahoo Finance {timeframe} history is limited to about {MAX_INTRADAY_LOOKBACK_DAYS} days. "
             f"Choose {oldest_allowed.isoformat()} or a later date, or view an older date already stored in SQLite."
         )
 
@@ -112,7 +127,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAI
                 tickers=batch,
                 start=start_date,
                 end=end_date,
-                interval="15m",
+                interval=interval,
                 group_by="ticker",
                 auto_adjust=False,
                 prepost=False,
@@ -128,7 +143,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAI
             continue
 
         for ticker in batch:
-            found = first_candle(prices, ticker, target_date)
+            found = first_candle(prices, ticker, target_date, timeframe_minutes)
             scanned += 1
             if found:
                 candle, candle_time = found
@@ -148,7 +163,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=MIN_GAI
                             "close": close,
                             "volume": int(candle.get("Volume", 0) or 0),
                             "gain_pct": round(gain, 3),
-                            "gain_mode": gain_mode
+                            "gain_mode": gain_mode,
+                            "analysis_timeframe": timeframe
                         })
                 except (TypeError, ValueError, KeyError):
                     logger.exception("Invalid candle: %s", ticker)
