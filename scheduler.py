@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -22,10 +22,20 @@ _scheduler = None
 logger = logging.getLogger(__name__)
 
 def scheduled_scan():
-    if datetime.now(IST).weekday() >= 5:
+    now = datetime.now(IST)
+    if now.weekday() >= 5:
         return
     try:
         settings = get_global_settings()
+        opening_end = datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"])
+        if now < opening_end:
+            return
+        scan_key = (
+            f"global_scan_done:{now.date().isoformat()}:{settings['timeframe']}:"
+            f"{settings['min_gain_pct']:.4f}:{settings['max_gain_pct']:.4f}:{settings['gain_mode']}"
+        )
+        if get_app_setting(scan_key, "0") == "1":
+            return
         rows, scanned = scan_nifty500(
             min_gain_pct=settings["min_gain_pct"],
             max_gain_pct=settings["max_gain_pct"],
@@ -40,6 +50,7 @@ def scheduled_scan():
                 f"method: {settings['gain_mode']}."
             ),
         )
+        set_app_setting(scan_key, "1")
         logger.info("Scheduled %s opening scan: %s scanned, %s selected", settings["timeframe"], scanned, len(rows))
     except Exception as exc:
         logger.exception("Scheduled opening scan failed")
@@ -131,7 +142,7 @@ def start_scheduler():
 
     _scheduler.add_job(
         scheduled_scan,
-        CronTrigger(day_of_week="mon-fri", hour=9, minute=31, timezone=IST),
+        "interval", seconds=60,
         id="nifty500_opening_momentum_scan", replace_existing=True,
         max_instances=1, coalesce=True, misfire_grace_time=300
     )
@@ -151,13 +162,11 @@ def start_scheduler():
 
     _scheduler.add_job(
         scheduled_oxion_reversal_monitor,
-        CronTrigger(day_of_week="mon-fri", hour="9-14", minute="46,1,16,31", timezone=IST),
-        id="oxion_reversal_monitor_15m", **common_options
+        "interval", seconds=60,
+        id="oxion_reversal_monitor_global_timeframe", **common_options
     )
     _scheduler.add_job(
         scheduled_oxion_reversal_monitor,
-        CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16,31", timezone=IST),
-        id="oxion_reversal_monitor_close", **common_options
     )
 
     _scheduler.add_job(
