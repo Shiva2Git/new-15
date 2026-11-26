@@ -2,6 +2,7 @@ import unittest
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from angelone_provider import _is_rate_limit_error as _angelone_is_rate_limit_error
 from oxion_reversal_monitor import _completed_one_hour_candles, _download_yfinance_candles, _get_candles_with_yfinance_fallback, _validate_candidate
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -82,6 +83,10 @@ class OxionReversalValidationTests(unittest.TestCase):
                     "PGIL", "5m", self.now
                 )
         fallback.assert_not_called()
+
+    def test_angelone_provider_recognizes_hyphenated_rate_limit_message(self):
+        self.assertTrue(_angelone_is_rate_limit_error("Angel One temporarily rate-limited the ONE_HOUR chart request."))
+        self.assertTrue(_angelone_is_rate_limit_error("Angel One shared cooldown is active."))
 
     def test_rate_limit_error_is_classified_as_deferred_data(self):
         from oxion_reversal_monitor import _is_rate_limit_error
