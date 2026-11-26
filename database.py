@@ -42,15 +42,25 @@ def init_db():
         """)
 
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_watchlist)").fetchall()}
-        if "gain_mode" not in columns:
-            conn.execute("ALTER TABLE daily_watchlist ADD COLUMN gain_mode TEXT NOT NULL DEFAULT 'open_close'")
-        for column, definition in {
+        migrations = {
+            "gain_mode": "TEXT NOT NULL DEFAULT 'open_close'",
             "analysis_timeframe": "TEXT NOT NULL DEFAULT '15m'",
             "min_gain_pct": "REAL NOT NULL DEFAULT 3.0",
             "max_gain_pct": "REAL NOT NULL DEFAULT 9.0",
-        }.items():
+        }
+        for column, definition in migrations.items():
             if column not in columns:
                 conn.execute(f"ALTER TABLE daily_watchlist ADD COLUMN {column} {definition}")
+                columns.add(column)
+
+        verified_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(daily_watchlist)").fetchall()
+        }
+        missing_columns = set(migrations) - verified_columns
+        if missing_columns:
+            raise RuntimeError(
+                "Could not migrate daily_watchlist schema: " + ", ".join(sorted(missing_columns))
+            )
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS app_settings (
@@ -278,11 +288,24 @@ def get_watchlist(trade_date=None):
     init_db()
     trade_date = trade_date or datetime.now(IST).date().isoformat()
     with connection() as conn:
-        return conn.execute("""
+        rows = conn.execute("""
             SELECT * FROM daily_watchlist
             WHERE trade_date = ?
             ORDER BY gain_pct DESC
         """, (trade_date,)).fetchall()
+    defaults = {
+        "gain_mode": "open_close",
+        "analysis_timeframe": "15m",
+        "min_gain_pct": 3.0,
+        "max_gain_pct": 9.0,
+    }
+    compatible_rows = []
+    for row in rows:
+        item = dict(row)
+        for key, value in defaults.items():
+            item.setdefault(key, value)
+        compatible_rows.append(item)
+    return compatible_rows
 
 def get_scan_history(limit=20):
     with connection() as conn:
