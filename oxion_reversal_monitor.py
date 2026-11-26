@@ -250,7 +250,7 @@ def monitor_oxion_reversals(trade_date=None):
                 continue
             cutoff = datetime.now(IST)
             readiness = get_timeframe_readiness(
-                candles_1h, candles_15m, candles_5m, cutoff
+                candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe
             )
             if not readiness["ready"]:
                 stats["waiting_for_data"] += 1
