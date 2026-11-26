@@ -184,9 +184,13 @@ if fetch:
 
 st.markdown(f"### Watchlist for {selected_date:%A, %d %B %Y}")
 selected_rows = get_watchlist(selected_date.isoformat())
-saved_modes = {str(row["gain_mode"] or "open_close") for row in selected_rows}
-saved_timeframes = {str(row["analysis_timeframe"] or "15m") for row in selected_rows}
-saved_gain_ranges = {(round(float(row["min_gain_pct"]), 4), round(float(row["max_gain_pct"]), 4)) for row in selected_rows}
+saved_watchlist = [dict(row) for row in selected_rows]
+saved_modes = {str(row.get("gain_mode") or "open_close") for row in saved_watchlist}
+saved_timeframes = {str(row.get("analysis_timeframe") or "15m") for row in saved_watchlist}
+saved_gain_ranges = {
+    (round(float(row.get("min_gain_pct", 3.0)), 4), round(float(row.get("max_gain_pct", 9.0)), 4))
+    for row in saved_watchlist
+}
 if saved_timeframes and (saved_timeframes != {selected_timeframe} or saved_gain_ranges != {(round(min_gain_pct, 4), round(max_gain_pct, 4))}):
     st.warning("The saved watchlist was created with different global timeframe or gain settings. Fetch this date again before relying on its results.")
     selected_rows = []
