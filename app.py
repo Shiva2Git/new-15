@@ -231,12 +231,12 @@ if selected_rows:
 
     st.markdown(f"#### {selected_symbol} · {selected_timeframe} candlestick chart")
     @st.cache_data(ttl=300, show_spinner=False)
-    def load_selected_chart(symbol, trade_date_text):
-        return fetch_selected_stock_candles(symbol, date.fromisoformat(trade_date_text), selected_timeframe)
+    def load_selected_chart(symbol, trade_date_text, timeframe):
+        return fetch_selected_stock_candles(symbol, date.fromisoformat(trade_date_text), timeframe)
 
     try:
         with st.spinner(f"Loading {selected_symbol} {selected_timeframe} candles..."):
-            chart_frame, chart_source = load_selected_chart(selected_symbol, selected_date.isoformat())
+            chart_frame, chart_source = load_selected_chart(selected_symbol, selected_date.isoformat(), selected_timeframe)
         if chart_frame.empty:
             st.warning("No chart candles are available for this stock and date from the configured data source.")
         else:
