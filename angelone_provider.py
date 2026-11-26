@@ -14,7 +14,7 @@ from constant import angelone_configured, get_angelone_credentials
 IST = ZoneInfo("Asia/Kolkata")
 MASTER_URL = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
 MASTER_CACHE = Path("data/angelone_instruments.json")
-REQUEST_GAP_SECONDS = 1.05
+REQUEST_GAP_SECONDS = 1.5
 HISTORICAL_RETRIES = 1
 RATE_LIMIT_COOLDOWN_SECONDS = 60
 _five_minute_cache = {}
