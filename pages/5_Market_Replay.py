@@ -910,6 +910,6 @@ else:
 
 st.warning(
     "Data availability: Yahoo Finance intraday candles are generally limited to approximately 60 days and may omit individual symbols. "
-    "The replay advances one completed {ANALYSIS_TIMEFRAME} candle per selected wall-clock interval. The 09:15 opening-candle gain must be {GLOBAL_SETTINGS['min_gain_pct']:.2f}%–{GLOBAL_SETTINGS['max_gain_pct']:.2f}% "
+    f"The replay advances one completed {ANALYSIS_TIMEFRAME} candle per selected wall-clock interval. The 09:15 opening-candle gain must be {GLOBAL_SETTINGS['min_gain_pct']:.2f}%–{GLOBAL_SETTINGS['max_gain_pct']:.2f}% "
     "before the four independent strategy engines or AI analyst evaluate a stock. Strategy signals are dashboard-only in Historical Replay; only validated AI BUY decisions send Telegram alerts. Future candles are never passed to the detectors or AI."
 )
