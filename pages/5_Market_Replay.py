@@ -205,7 +205,7 @@ st.caption("No stocks selected = automatically test all archived stocks that pas
 speed_col, start_col = st.columns([1, 2])
 with speed_col:
     min_opening_volume = st.number_input(
-        "Minimum 15-minute candle volume (shares)",
+        f"Minimum {ANALYSIS_TIMEFRAME} candle volume (shares)",
         min_value=0,
         max_value=100000000,
         value=10000,
@@ -216,7 +216,7 @@ with speed_col:
     seconds_per_candle = st.selectbox(
         "Replay speed",
         options=[30, 10, 5, 1],
-        format_func=lambda value: f"{value} second{'s' if value != 1 else ''} per 15-minute candle",
+        format_func=lambda value: f"{value} second{'s' if value != 1 else ''} per {ANALYSIS_TIMEFRAME} candle",
         index=0,
         key="market_replay_speed",
     )
@@ -224,7 +224,7 @@ with speed_col:
         "Enable global AI reversal analysis",
         value=True,
         key="market_replay_oxion_enabled",
-        help="Analyzes only stocks that passed the 09:15-09:30 3%-9% filter, using candles visible at the simulated replay time.",
+        help="Analyzes only stocks that passed the global opening timeframe and gain filter, using candles visible at the simulated replay time.",
     )
 with start_col:
     st.write("")
@@ -653,7 +653,7 @@ def _process_oxion_replay_step(state, stamp):
             continue
         payload = build_replay_timeframe_payload(
             symbol, company_by_symbol.get(symbol, symbol), gain_info["gain_pct"],
-            rows_1h, rows, rows_5m, replay_cutoff, state.get("analysis_timeframe", "15m")
+            rows_1h, rows, rows_5m, replay_cutoff, state.get("analysis_timeframe", "15m"), state.get("gain_mode", "open_close")
         )
         if payload:
             payloads.append(payload)
@@ -820,6 +820,7 @@ if state and state.get("date") == selected_day.isoformat():
                     selected_day,
                     float(opening_candle["low"]),
                     float(opening_candle["high"]),
+                    current.get("analysis_timeframe", "15m"),
                 )
                 st.plotly_chart(
                     chart_figure,
