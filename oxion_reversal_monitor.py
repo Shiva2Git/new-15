@@ -348,7 +348,16 @@ def monitor_oxion_reversals(trade_date=None):
             elif analysis_timeframe == "1h":
                 opening_candles = _completed_candles(raw_1h, trade_date, now, 60)
             else:
-                opening_candles = _completed_candles(candles_15m, trade_date, now, 15)
+                opening_candles = _completed_candles(
+                    [
+                        [
+                            item["timestamp"], item["open"], item["high"],
+                            item["low"], item["close"], item["volume"],
+                        ]
+                        for item in candles_15m
+                    ],
+                    trade_date, now, 15
+                )
             eligibility = next(
                 (item for item in opening_candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
                 None,
