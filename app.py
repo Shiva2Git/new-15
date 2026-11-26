@@ -206,6 +206,16 @@ if selected_rows:
     symbols = frame["symbol"].astype(str).tolist()
     selection_key = f"watchlist_table_{selected_date.isoformat()}"
 
+    avg_gain = float(pd.to_numeric(frame["gain_pct"], errors="coerce").dropna().mean() or 0)
+    best_row = frame.loc[pd.to_numeric(frame["gain_pct"], errors="coerce").idxmax()]
+    total_volume = int(pd.to_numeric(frame["volume"], errors="coerce").fillna(0).sum())
+    st.success(f"**{len(frame)} stocks qualified** under the active {selected_timeframe} opening-candle rules.")
+    summary_cols = st.columns(4)
+    summary_cols[0].metric("Qualified stocks", f"{len(frame)}")
+    summary_cols[1].metric("Average opening gain", f"{avg_gain:.2f}%")
+    summary_cols[2].metric("Top gainer", f"{best_row['symbol']} · {float(best_row['gain_pct']):.2f}%")
+    summary_cols[3].metric("Combined volume", f"{total_volume:,}")
+
     # The table selection controls the stock chart. Keep the first stock selected initially.
     selected_symbol = st.session_state.get("dashboard_selected_symbol")
     if selected_symbol not in symbols:
@@ -213,21 +223,22 @@ if selected_rows:
 
     detail = frame.loc[frame["symbol"] == selected_symbol].iloc[0]
 
-    st.markdown("#### Selected stock")
-    st.write(f"**{detail['company']} ({selected_symbol})**")
+    st.markdown(f"#### 📌 {selected_symbol} · {detail['company']}")
+    st.caption(f"Opening-candle snapshot · {selected_timeframe} · {str(detail['candle_time'])[:16]}")
     d1,d2,d3,d4 = st.columns(4)
-    d1.metric(f"Opening gain · {'Low-to-High' if detail.get('gain_mode') == 'low_high' else 'Open-to-Close'}",f"{detail['gain_pct']:.2f}%")
-    d2.metric("Opening close",f"₹{detail['close']:.2f}")
-    d3.metric(f"{selected_timeframe} volume",f"{int(detail['volume']):,}")
-    d4.metric("Candle time",str(detail["candle_time"])[11:16])
-    o1,o2,o3,o4 = st.columns(4)
-    o1.metric("Open",f"₹{detail['open']:.2f}")
-    o2.metric("High",f"₹{detail['high']:.2f}")
-    o3.metric("Low",f"₹{detail['low']:.2f}")
-    o4.metric("Close",f"₹{detail['close']:.2f}")
+    d1.metric("Opening gain",f"{float(detail['gain_pct']):.2f}%")
+    d2.metric("Opening close",f"₹{float(detail['close']):,.2f}")
+    d3.metric("Candle volume",f"{int(detail['volume']):,}")
+    d4.metric("Price range",f"₹{float(detail['low']):,.2f} – ₹{float(detail['high']):,.2f}")
+    with st.expander("View opening candle OHLC details"):
+        o1,o2,o3,o4 = st.columns(4)
+        o1.metric("Open",f"₹{float(detail['open']):,.2f}")
+        o2.metric("High",f"₹{float(detail['high']):,.2f}")
+        o3.metric("Low",f"₹{float(detail['low']):,.2f}")
+        o4.metric("Close",f"₹{float(detail['close']):,.2f}")
 
     fib_levels = calculate_fib_levels(detail["low"], detail["high"])
-    st.markdown("#### Opening-candle Fibonacci supports")
+    st.markdown("#### Opening-candle Fibonacci support levels")
     f1,f2,f3 = st.columns(3)
     f1.metric("0.500",f"₹{fib_levels[0.50]:.2f}")
     f2.metric("0.618",f"₹{fib_levels[0.618]:.2f}")
@@ -281,31 +292,56 @@ if selected_rows:
         st.error(f"Could not load the selected-stock chart: {chart_error}")
 
     st.divider()
-    st.markdown("#### 📋 Stock selector · tap a row to change the chart")
-    st.caption("Select any stock below. The dashboard will refresh the chart and Fibonacci levels for that stock.")
+    st.markdown("#### 📋 Stock selector")
+    st.caption("Search or sort the qualifying stocks, then select one row. The chart above will update to that stock.")
     selector_view = frame[[
-        "symbol","company","close","gain_pct","open","high","low",
-        "volume","candle_time"
+        "symbol","company","close","gain_pct","volume","candle_time"
     ]].copy()
     selector_view.columns = [
-        "Symbol","Company","Close (₹)","Gain %","Open (₹)","High (₹)",
-        "Low (₹)","Volume","Candle time"
+        "Symbol","Company","Close (₹)","Opening gain %","Volume","Candle time"
     ]
+    filter_col, sort_col = st.columns([2,1])
+    with filter_col:
+        stock_search = st.text_input(
+            "Find a stock",
+            placeholder="Type symbol or company name…",
+            key=f"dashboard_stock_search_{selected_date.isoformat()}",
+        ).strip().lower()
+    with sort_col:
+        stock_sort = st.selectbox(
+            "Sort stocks by",
+            ["Highest gain","Highest volume","Symbol A–Z"],
+            key=f"dashboard_stock_sort_{selected_date.isoformat()}",
+        )
+    if stock_search:
+        matches = (
+            selector_view["Symbol"].astype(str).str.lower().str.contains(stock_search, na=False)
+            | selector_view["Company"].astype(str).str.lower().str.contains(stock_search, na=False)
+        )
+        selector_view = selector_view.loc[matches]
+    if stock_sort == "Highest gain":
+        selector_view = selector_view.sort_values("Opening gain %", ascending=False)
+    elif stock_sort == "Highest volume":
+        selector_view = selector_view.sort_values("Volume", ascending=False)
+    else:
+        selector_view = selector_view.sort_values("Symbol", ascending=True)
+    selector_view = selector_view.reset_index(drop=True)
+    st.caption(f"Showing {len(selector_view)} of {len(frame)} qualifying stocks.")
     selection_event = st.dataframe(
         selector_view,
         use_container_width=True,
         hide_index=True,
-        height=min(420, 38 + 36 * len(selector_view)),
+        height=min(420, 38 + 36 * max(1, len(selector_view))),
         on_select="rerun",
         selection_mode="single-row",
         key=selection_key,
         column_config={
-            "Gain %":st.column_config.NumberColumn(format="%.2f%%"),
-            "Close (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "Open (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "High (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "Low (₹)":st.column_config.NumberColumn(format="₹%.2f"),
-            "Volume":st.column_config.NumberColumn(format="%d")
+            "Symbol":st.column_config.TextColumn("Symbol"),
+            "Company":st.column_config.TextColumn("Company"),
+            "Close (₹)":st.column_config.NumberColumn("Close (₹)",format="₹%.2f"),
+            "Opening gain %":st.column_config.NumberColumn("Opening gain %",format="%.2f%%"),
+            "Volume":st.column_config.NumberColumn("Volume",format="%d"),
+            "Candle time":st.column_config.TextColumn("Candle time"),
         }
     )
 
