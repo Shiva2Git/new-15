@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -13,7 +13,8 @@ from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from fib_strategy import calculate_fib_levels
 from stock_chart import build_stock_chart, fetch_selected_stock_candles
-from scanner import MAX_GAIN_PCT, MAX_PRICE, MIN_GAIN_PCT, MIN_PRICE, scan_nifty500
+from scanner import MAX_PRICE, MIN_PRICE, scan_nifty500
+from global_settings import get_global_settings
 from scheduler import start_scheduler
 from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
 
@@ -36,21 +37,27 @@ init_db()
 scheduler = start_scheduler()
 now = datetime.now(IST)
 today = now.date()
+global_settings = get_global_settings()
+selected_timeframe = global_settings["timeframe"]
+selected_minutes = global_settings["timeframe_minutes"]
+min_gain_pct = global_settings["min_gain_pct"]
+max_gain_pct = global_settings["max_gain_pct"]
+gain_mode = global_settings["gain_mode"]
 
 with st.sidebar:
     st.markdown("## 📈 NSE Momentum")
-    st.caption("Nifty 500 · EQ series · Opening 15-minute scanner")
+    st.caption(f"Nifty 500 · EQ series · Opening {selected_timeframe} scanner")
     st.divider()
     st.markdown("**Strategy rules**")
-    st.write("• Candle: 9:15–9:30 AM")
+    st.write(f"• Opening candle starts 09:15 IST · timeframe: {selected_timeframe}")
     st.write(f"• Selected 15m gain method: {'Low-to-High' if st.session_state.get('opening_gain_mode') == 'Low-to-High' else 'Open-to-Close'}")
-    st.write(f"• Gain filter: {MIN_GAIN_PCT:.1f}%–{MAX_GAIN_PCT:.1f}%")
+    st.write(f"• Gain filter: {min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
     st.write("• Opening-candle close price: ₹100–₹3,000")
     st.write("• Auto scan: 9:31 AM IST")
     st.divider()
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
     st.caption("Scheduler running" if scheduler.running else "Scheduler stopped")
-    st.caption("Opening scan: Yahoo Finance · 15-minute")
+    st.caption(f"Opening scan: Yahoo Finance · {selected_timeframe}")
     st.caption("Angel One: configured" if angelone_configured() else "Angel One: credentials missing")
     telegram_error = get_telegram_configuration_error()
     st.caption("Telegram: configured" if telegram_error is None else "Telegram: needs configuration")
@@ -119,46 +126,8 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-st.markdown("### 15-minute candle gain calculation")
-gain_mode_label = st.segmented_control(
-    "Choose calculation method",
-    options=["Open-to-Close", "Low-to-High"],
-    default="Low-to-High" if get_app_setting("opening_gain_mode", "open_close") == "low_high" else "Open-to-Close",
-    key="opening_gain_mode",
-    selection_mode="single",
-)
-gain_mode = "low_high" if gain_mode_label == "Low-to-High" else "open_close"
-set_app_setting("opening_gain_mode", gain_mode)
-st.caption(
-    "Open-to-Close: (Close − Open) ÷ Open × 100 · "
-    "Low-to-High: (High − Low) ÷ Low × 100. The selected method is also used by the automatic 9:31 AM scan."
-)
-st.markdown("### Opening candle gain filter")
-st.caption("Default range: 3%–9%. After switching the calculation method, click Fetch Selected Date to recalculate and refresh that date's saved watchlist.")
-gain_col1, gain_col2 = st.columns(2)
-with gain_col1:
-    min_gain_pct = st.number_input(
-        "Minimum gain (%)",
-        min_value=0.0,
-        max_value=100.0,
-        value=3.0,
-        step=0.5,
-        format="%.1f",
-        key="opening_min_gain_pct",
-    )
-with gain_col2:
-    max_gain_pct = st.number_input(
-        "Maximum gain (%)",
-        min_value=0.0,
-        max_value=100.0,
-        value=9.0,
-        step=0.5,
-        format="%.1f",
-        key="opening_max_gain_pct",
-    )
-gain_filter_valid = min_gain_pct <= max_gain_pct
-if not gain_filter_valid:
-    st.error("Minimum gain cannot exceed maximum gain.")
+st.markdown("### Global opening-candle settings")
+st.info(f"Active settings: {selected_timeframe} candle · gain {min_gain_pct:.1f}%–{max_gain_pct:.1f}%. Change these in the Global Settings page.")
 
 c1,c2,c3,c4 = st.columns(4)
 c1.metric("Universe","Nifty 500 EQ")
@@ -187,8 +156,8 @@ selected_rows = get_watchlist(selected_date.isoformat())
 if fetch:
     if selected_date.weekday() >= 5:
         st.warning("The selected date is a weekend. Choose an NSE trading day.")
-    elif selected_date == today and now.time() < time(9,31):
-        st.warning("Today's first 15-minute candle is not complete. Fetch after 9:31 AM IST.")
+    elif selected_date == today and now.time() < (datetime.combine(today, time(9,15)) + timedelta(minutes=selected_minutes)).time():
+        st.warning("Today's selected opening candle is not complete yet.")
     elif not gain_filter_valid:
         st.warning("Correct the opening gain range before fetching.")
     else:
@@ -200,7 +169,7 @@ if fetch:
             status.caption(f"{pct}% complete")
         try:
             with st.spinner(f"Fetching opening candle data for {selected_date:%d %b %Y}..."):
-                selected,scanned = scan_nifty500(selected_date,update,min_gain_pct=min_gain_pct,max_gain_pct=max_gain_pct,gain_mode=gain_mode)
+                selected,scanned = scan_nifty500(selected_date,update)
             save_scan(
                 selected,scanned,"date_fetch",
                 message=f"Date-specific fetch for {selected_date.isoformat()} · gain method: {gain_mode}",
