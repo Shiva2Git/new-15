@@ -15,7 +15,8 @@ IST = ZoneInfo("Asia/Kolkata")
 MASTER_URL = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
 MASTER_CACHE = Path("data/angelone_instruments.json")
 REQUEST_GAP_SECONDS = 1.05
-HISTORICAL_RETRIES = 2
+HISTORICAL_RETRIES = 1
+RATE_LIMIT_COOLDOWN_SECONDS = 60
 _five_minute_cache = {}
 _fifteen_minute_cache = {}
 _one_hour_cache = {}
@@ -109,7 +110,8 @@ def _is_rate_limit_error(exc):
     message = str(exc).lower()
     return any(term in message for term in (
         "access denied", "exceeding access rate", "rate limit",
-        "too many requests", "http 429", "http 403", "access rate"
+        "too many requests", "http 429", "http 403", "access rate",
+        "cooldown active"
     ))
 
 
@@ -121,7 +123,11 @@ def _get_candle_data_with_retry(client, params, symbol, interval):
             with _historical_request_lock:
                 cooldown = max(0.0, _rate_limit_until - time.monotonic())
                 if cooldown:
-                    time.sleep(cooldown)
+                    last_error = RuntimeError(
+                        f"Angel One historical API cooldown active for {interval} {symbol}; "
+                        f"retry in approximately {int(cooldown) + 1} seconds."
+                    )
+                    break
                 _wait_for_historical_slot()
                 response = client.getCandleData(params)
                 if not response or response.get("status") is not True:
@@ -130,15 +136,20 @@ def _get_candle_data_with_retry(client, params, symbol, interval):
                 return response.get("data") or []
         except Exception as exc:
             last_error = exc
-            if not _is_rate_limit_error(exc) or attempt >= HISTORICAL_RETRIES:
+            if _is_rate_limit_error(exc):
+                with _rate_lock:
+                    _rate_limit_until = max(
+                        _rate_limit_until,
+                        time.monotonic() + RATE_LIMIT_COOLDOWN_SECONDS
+                    )
                 break
-            with _rate_lock:
-                _rate_limit_until = max(_rate_limit_until, time.monotonic() + (10 * (attempt + 1)))
-            time.sleep(2 ** (attempt + 2))
+            if attempt >= HISTORICAL_RETRIES:
+                break
+            time.sleep(2 ** (attempt + 1))
     if _is_rate_limit_error(last_error or RuntimeError("rate limit")):
         raise RuntimeError(
-            f"Angel One temporarily rate-limited the {interval} chart request for {symbol}. "
-            "A shared cooldown was applied; cached candles will be used where available."
+            f"Angel One historical API rate-limit cooldown for {interval} {symbol}. "
+            "The request was stopped without retrying; cached candles are used when available."
         ) from last_error
     raise RuntimeError(f"Angel One {interval} candle request failed for {symbol}: {last_error}") from last_error
 
