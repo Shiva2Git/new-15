@@ -122,7 +122,7 @@ def analyze_reversal_candidates(stocks):
         "setup from raw supplied OHLCV candles only. Do not run, imitate, combine, score, or learn from "
         "the user's four existing strategy engines; their signals, names, rules, scores, and outcomes "
         "are completely separate and are not inputs. Use genuine separate 1H, 15M and 5M feeds in a top-down process: 1H for primary trend and major swing structure, 15M for bullish reversal/liquidity sweep/market-structure shift/pullback zone, and 5M for the latest completed entry trigger, rejection/displacement and invalidation. Never synthesize missing timeframe data. The reversal_candle_time must equal the latest completed 5M timestamp and evidence_candle_times must be timestamps from the supplied 5M array. The supplied stocks have already passed the fixed "
-        "09:15-09:30 15-minute 3%-9% filter; this is eligibility only, never bullish evidence. Independently "
+        "configured 09:15 opening-candle timeframe and gain-range filter; this is eligibility only, never bullish evidence. Use the stock's analysis_timeframe field for eligibility, while independently "
         "assess bullish structure (higher highs/higher lows or a clear bullish impulse/breakout), a controlled "
         "retracement toward a visible prior breakout/swing/demand/base/support area, whether that area holds, "
         "whether selling pressure weakens using only supplied OHLCV/volume, and whether the latest completed "
@@ -161,7 +161,7 @@ def analyze_reversal_candidates(stocks):
             "Use only timestamps in the supplied timeframe arrays; reversal_candle_time and evidence_candle_times must reference supplied completed 5M candles.",
             "BUY requires bullish structure, a controlled pullback, a held support area, a current completed-candle bullish trigger, and valid entry/stop/targets.",
             "Do not output a BUY if the reversal candle is old and price has already moved too far.",
-            "Never change the 3%-9% selection rule or scan outside the supplied watchlist.",
+            "Never change the configured opening-candle gain filter or scan outside the supplied watchlist.",
             "The opening gain is eligibility only, not bullish reversal evidence.",
             "Do not use or infer any output, condition, score, or label from the four existing strategies."
         ],
@@ -200,7 +200,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
         "a BULLISH BUY-THE-PULLBACK setup from raw supplied OHLCV candles only. Do not run, imitate, combine, "
         "score, or learn from the user's four existing strategy engines; their signals, names, rules, scores, "
         "and outcomes are not inputs. Analyze only the supplied stocks and separate genuine 1H, 15M and 5M candles visible up to replay_timestamp. Use 1H for primary trend/major structure, 15M for reversal and pullback context, and 5M for the precise current trigger. Never synthesize a missing timeframe; if any timeframe is missing or contradictory, return WATCH or NO_TRADE. "
-        "Never use future candles, hindsight, later price action, news, or external data. The 09:15-09:30 3%-9% "
+        "Never use future candles, hindsight, later price action, news, or external data. The configured opening-candle timeframe and gain filter "
         "filter is eligibility only, not bullish evidence. Use the genuine 1H feed for trend, 15M for reversal/pullback, and the latest completed 5M candle for entry trigger. Never synthesize missing timeframe data. Independently assess bullish structure (higher highs/"
         "higher lows or bullish impulse/breakout), a controlled retracement toward visible prior breakout/swing/"
         "demand/base/support, whether that area holds, whether selling pressure weakens, and whether the latest "
@@ -247,7 +247,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
             "Never infer a signal from candles after replay_timestamp.",
             "Never send a delayed BUY for a reversal candle earlier than the current replay candle.",
             "BUY requires bullish structure, a controlled pullback, a held support area, a current completed-candle trigger, and valid risk levels.",
-            "Use the 09:15-09:30 3%-9% filter as eligibility only, not bullish evidence.",
+            "Use each stock's configured analysis_timeframe and opening gain filter as eligibility only, not bullish evidence.",
             "Do not use or infer any output, condition, score, or label from the four existing strategies.",
             "If trend, pullback, support hold, or trigger is missing, return WATCH or NO_TRADE."
         ],
