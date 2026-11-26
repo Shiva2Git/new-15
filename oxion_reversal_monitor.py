@@ -216,7 +216,19 @@ def monitor_oxion_reversals(trade_date=None):
             logger.exception("Angel One instrument master refresh failed for missing symbols: %s", missing_symbols)
     prepared = []
     stock_by_symbol = {}
-    for stock in selected:
+    data_batch_size = 4
+    cursor_key = f"oxion_data_cursor:{trade_date.isoformat()}"
+    try:
+        start_index = int(get_app_setting(cursor_key, "0") or 0) % len(selected)
+    except (TypeError, ValueError):
+        start_index = 0
+    rotated_selected = selected[start_index:] + selected[:start_index]
+    cycle_selected = rotated_selected[:data_batch_size]
+    next_cursor = (start_index + len(cycle_selected)) % len(selected)
+    stats["cycle_stocks"] = [str(item["symbol"]).upper() for item in cycle_selected]
+    rate_limited = False
+
+    for cycle_index, stock in enumerate(cycle_selected):
         symbol = str(stock["symbol"]).upper()
         token = token_map.get(symbol)
         if not token:
@@ -268,7 +280,7 @@ def monitor_oxion_reversals(trade_date=None):
                 continue
             cutoff = datetime.now(IST)
             readiness = get_timeframe_readiness(
-                candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe, settings["gain_mode"]
+                candles_1h, candles_15m, candles_5m, cutoff
             )
             if not readiness["ready"]:
                 stats["waiting_for_data"] += 1
@@ -283,7 +295,8 @@ def monitor_oxion_reversals(trade_date=None):
                 continue
             payload = build_timeframe_payload(
                 symbol, str(stock["company"] or symbol), opening_gain,
-                candles_1h, candles_15m, candles_5m, cutoff
+                candles_1h, candles_15m, candles_5m, cutoff,
+                analysis_timeframe, settings["gain_mode"]
             )
             if not payload:
                 stats["waiting_for_data"] += 1
@@ -298,9 +311,39 @@ def monitor_oxion_reversals(trade_date=None):
             stock_by_symbol[symbol] = (stock, candles_15m, candles_5m)
             stats["checked"] += 1
         except Exception as exc:
+            message = str(exc)
             logger.exception("OxionAI candle preparation failed for %s", symbol)
-            stats["errors"].append(f"{symbol}: {exc}")
-            record_review(symbol, "DATA_ERROR", validation_reason=str(exc))
+            is_rate_limited = any(term in message.lower() for term in (
+                "rate-limit", "rate limit", "cooldown active", "exceeding access rate",
+                "too many requests", "http 429", "http 403", "access denied"
+            ))
+            if is_rate_limited:
+                rate_limited = True
+                next_cursor = (start_index + cycle_index) % len(selected)
+                stats["waiting_for_data"] += 1
+                record_review(
+                    symbol, "WAITING_FOR_DATA",
+                    validation_reason="Angel One historical-data rate limit is active. This stock is deferred and will be retried on the next monitor cycle."
+                )
+                for pending in cycle_selected[cycle_index + 1:]:
+                    pending_symbol = str(pending["symbol"]).upper()
+                    stats["waiting_for_data"] += 1
+                    record_review(
+                        pending_symbol, "WAITING_FOR_DATA",
+                        validation_reason="Deferred because Angel One rate-limit cooldown stopped this monitor cycle before data retrieval."
+                    )
+                stats["data_readiness"].append({
+                    "symbol": symbol,
+                    "ready": False,
+                    "reason": "Angel One rate-limit cooldown; retry scheduled for a later monitor cycle."
+                })
+                break
+            stats["errors"].append(f"{symbol}: {message}")
+            record_review(symbol, "DATA_ERROR", validation_reason=message)
+
+    set_app_setting(cursor_key, str(next_cursor))
+    stats["data_batch_size"] = len(cycle_selected)
+    stats["rate_limited"] = rate_limited
 
     fresh_prepared = []
     for item in prepared:
