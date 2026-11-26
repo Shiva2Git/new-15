@@ -12,6 +12,7 @@ from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
 from box_range_monitor import monitor_box_range_watchlist
 from oxion_reversal_monitor import monitor_oxion_reversals
 from scanner import scan_nifty500
+from global_settings import get_global_settings
 from agent_coordinator import run_three_agents, collect_watchlist_news
 from telegram_alerts import send_agent_news_digest
 from database import get_watchlist, set_app_setting
@@ -24,10 +25,22 @@ def scheduled_scan():
     if datetime.now(IST).weekday() >= 5:
         return
     try:
-        gain_mode = get_app_setting("opening_gain_mode", "open_close")
-        rows, scanned = scan_nifty500(gain_mode=gain_mode)
-        save_scan(rows, scanned, "scheduler", message=f"Scheduled 9:31 AM IST scan completed · gain method: {gain_mode}.")
-        logger.info("Scheduled opening scan: %s scanned, %s selected", scanned, len(rows))
+        settings = get_global_settings()
+        rows, scanned = scan_nifty500(
+            min_gain_pct=settings["min_gain_pct"],
+            max_gain_pct=settings["max_gain_pct"],
+            gain_mode=settings["gain_mode"],
+            timeframe=settings["timeframe"],
+        )
+        save_scan(
+            rows, scanned, "scheduler",
+            message=(
+                f"Scheduled opening scan completed · timeframe: {settings['timeframe']} · "
+                f"gain: {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}% · "
+                f"method: {settings['gain_mode']}."
+            ),
+        )
+        logger.info("Scheduled %s opening scan: %s scanned, %s selected", settings["timeframe"], scanned, len(rows))
     except Exception as exc:
         logger.exception("Scheduled opening scan failed")
         save_scan([], 0, "scheduler", status="error", message=str(exc))
