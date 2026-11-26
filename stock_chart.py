@@ -6,7 +6,8 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import yfinance as yf
 
-from angelone_provider import angelone_configured, get_15m_candles, get_nse_eq_token_map
+from angelone_provider import angelone_configured, get_15m_candles, get_nse_eq_token_map, get_historical_candles
+from global_settings import YFINANCE_INTERVALS, TIMEFRAME_MINUTES
 from fib_strategy import FIB_LEVELS, normalize_candle_rows
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -22,7 +23,7 @@ LEVEL_COLORS = {
 }
 
 
-def _to_frame(rows):
+def _to_frame(rows, timeframe="15m"):
     frame = pd.DataFrame(rows)
     if frame.empty:
         return frame
@@ -37,7 +38,7 @@ def _to_frame(rows):
         frame["timestamp"] = frame["timestamp"].dt.tz_convert(IST)
     now = datetime.now(IST)
     if frame["timestamp"].dt.date.iloc[0] == now.date():
-        frame = frame[frame["timestamp"] + pd.Timedelta(minutes=15) <= now]
+        frame = frame[frame["timestamp"] + pd.Timedelta(minutes=TIMEFRAME_MINUTES.get(timeframe, 15)) <= now]
     for column in ("open", "high", "low", "close", "volume"):
         if column not in frame.columns:
             frame[column] = 0
@@ -46,7 +47,10 @@ def _to_frame(rows):
     return frame.reset_index(drop=True)
 
 
-def fetch_selected_stock_candles(symbol, trade_date):
+def fetch_selected_stock_candles(symbol, trade_date, timeframe="15m"):
+    timeframe = str(timeframe).strip().lower()
+    if timeframe not in YFINANCE_INTERVALS:
+        raise ValueError("timeframe must be 5m, 15m or 1h")
     if isinstance(trade_date, str):
         trade_date = date.fromisoformat(trade_date)
     if isinstance(trade_date, datetime):
@@ -62,9 +66,10 @@ def fetch_selected_stock_candles(symbol, trade_date):
             if not token:
                 raise RuntimeError(f"Angel One NSE EQ instrument token not found for {symbol}")
             request_end = datetime.combine(trade_date, time(15, 31), tzinfo=IST)
-            raw = get_15m_candles(symbol, token, trade_date, request_end)
+            interval_names = {"5m": "FIVE_MINUTE", "15m": "FIFTEEN_MINUTE", "1h": "ONE_HOUR"}
+            raw = get_historical_candles(symbol, token, interval_names[timeframe], f"{trade_date.isoformat()} 09:15", request_end.strftime("%Y-%m-%d %H:%M"))
             candles = normalize_candle_rows(raw, IST)
-            frame = _to_frame(candles)
+            frame = _to_frame(candles, timeframe)
             if not frame.empty:
                 return frame, "Angel One SmartAPI"
             angelone_error = "Angel One returned no completed candles."
@@ -77,7 +82,7 @@ def fetch_selected_stock_candles(symbol, trade_date):
         f"{symbol}.NS",
         start=start,
         end=end,
-        interval="15m",
+        interval=YFINANCE_INTERVALS[timeframe],
         auto_adjust=False,
         prepost=False,
         progress=False,
@@ -106,16 +111,16 @@ def fetch_selected_stock_candles(symbol, trade_date):
             "close": float(candle["Close"]),
             "volume": int(candle.get("Volume", 0) or 0),
         })
-    frame = _to_frame(rows)
+    frame = _to_frame(rows, timeframe)
     source = "Yahoo Finance fallback after Angel One rate limit" if angelone_error else "Yahoo Finance (fallback; verify timestamps)"
     if frame.empty and angelone_error:
         raise RuntimeError(f"Angel One chart request failed: {angelone_error}. Yahoo Finance fallback returned no valid candles.")
     return frame, source
 
 
-def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
+def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high, timeframe="15m"):
     if frame is None or frame.empty:
-        raise ValueError("No 15-minute candles are available for this stock and date.")
+        raise ValueError("No candles are available for this stock and date.")
 
     low = float(impulse_low)
     high = float(impulse_high)
@@ -163,7 +168,7 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
             high=frame["high"],
             low=frame["low"],
             close=frame["close"],
-            name="15m candles",
+            name=f"{timeframe} candles",
             increasing_line_color="#16a34a",
             decreasing_line_color="#ef4444",
             increasing_fillcolor="#16a34a",
@@ -227,7 +232,7 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high):
 
     figure.update_layout(
         title={
-            "text": f"<b>{symbol}</b>  ·  15-minute candles  ·  {trade_date:%d %b %Y}",
+            "text": f"<b>{symbol}</b>  ·  {timeframe} candles  ·  {trade_date:%d %b %Y}",
             "x": 0.01,
             "xanchor": "left",
             "font": {"size": 19, "color": "#f8fafc"},
