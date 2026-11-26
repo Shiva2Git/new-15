@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -108,8 +109,29 @@ if symbols:
                 st.markdown("**AI rationale**")
                 st.write(row.get("rationale"))
             payload = row.get("payload") or {}
-            if payload:
-                st.json(payload)
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except (TypeError, ValueError):
+                    payload = {"raw_payload": payload}
+            if isinstance(payload, dict):
+                data_sources = payload.get("_data_sources")
+                review_settings = payload.get("_review_settings")
+                if data_sources:
+                    st.markdown("**Market data sources**")
+                    st.json(data_sources)
+                if review_settings:
+                    st.markdown("**Global settings at review time**")
+                    st.json(review_settings)
+                analysis_payload = {
+                    key: value for key, value in payload.items()
+                    if key not in {"_data_sources", "_review_settings"}
+                }
+                if analysis_payload:
+                    st.markdown("**AI response / analysis payload**")
+                    st.json(analysis_payload)
+            elif payload:
+                st.write(payload)
 
 st.markdown("### Existing AI BUY alert delivery records")
 delivery_rows = [
