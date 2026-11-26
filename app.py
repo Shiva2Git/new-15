@@ -253,6 +253,7 @@ if selected_rows:
                 selected_date,
                 float(detail["low"]),
                 float(detail["high"]),
+                selected_timeframe,
             )
             st.plotly_chart(
                 chart_figure,
