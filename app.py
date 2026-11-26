@@ -50,10 +50,10 @@ with st.sidebar:
     st.divider()
     st.markdown("**Strategy rules**")
     st.write(f"• Opening candle starts 09:15 IST · timeframe: {selected_timeframe}")
-    st.write(f"• Selected 15m gain method: {'Low-to-High' if st.session_state.get('opening_gain_mode') == 'Low-to-High' else 'Open-to-Close'}")
+    st.write(f"• Gain method: {'Low-to-High' if gain_mode == 'low_high' else 'Open-to-Close'}")
     st.write(f"• Gain filter: {min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
     st.write("• Opening-candle close price: ₹100–₹3,000")
-    st.write("• Auto scan: 9:31 AM IST")
+    st.write("• Auto scan: after the selected opening candle closes")
     st.divider()
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
     st.caption("Scheduler running" if scheduler.running else "Scheduler stopped")
@@ -131,7 +131,7 @@ st.info(f"Active settings: {selected_timeframe} candle · gain {min_gain_pct:.1f
 
 c1,c2,c3,c4 = st.columns(4)
 c1.metric("Universe","Nifty 500 EQ")
-c2.metric(f"15m gain · {'Low-to-High' if gain_mode == 'low_high' else 'Open-to-Close'}",f"{min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
+c2.metric(f"{selected_timeframe} gain",f"{min_gain_pct:.1f}%–{max_gain_pct:.1f}%")
 c3.metric("Price range",f"₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
 market_open = now.weekday()<5 and time(9,15)<=now.time()<=time(15,30)
 c4.metric("Market session","Open" if market_open else "Outside hours")
@@ -158,8 +158,6 @@ if fetch:
         st.warning("The selected date is a weekend. Choose an NSE trading day.")
     elif selected_date == today and now.time() < (datetime.combine(today, time(9,15)) + timedelta(minutes=selected_minutes)).time():
         st.warning("Today's selected opening candle is not complete yet.")
-    elif not gain_filter_valid:
-        st.warning("Correct the opening gain range before fetching.")
     else:
         progress = st.progress(0,text="Preparing Nifty 500 EQ scan")
         status = st.empty()
@@ -172,7 +170,7 @@ if fetch:
                 selected,scanned = scan_nifty500(selected_date,update)
             save_scan(
                 selected,scanned,"date_fetch",
-                message=f"Date-specific fetch for {selected_date.isoformat()} · gain method: {gain_mode}",
+                message=f"Date-specific fetch · timeframe: {selected_timeframe} · gain: {min_gain_pct:.2f}%–{max_gain_pct:.2f}% · method: {gain_mode}",
                 trade_date=selected_date
             )
             st.success(f"{selected_date:%d %b %Y}: checked {scanned} EQ stocks and found {len(selected)} qualifying stocks.")
@@ -211,7 +209,7 @@ if selected_rows:
     d1,d2,d3,d4 = st.columns(4)
     d1.metric(f"Opening gain · {'Low-to-High' if detail.get('gain_mode') == 'low_high' else 'Open-to-Close'}",f"{detail['gain_pct']:.2f}%")
     d2.metric("Opening close",f"₹{detail['close']:.2f}")
-    d3.metric("15m volume",f"{int(detail['volume']):,}")
+    d3.metric(f"{selected_timeframe} volume",f"{int(detail['volume']):,}")
     d4.metric("Candle time",str(detail["candle_time"])[11:16])
     o1,o2,o3,o4 = st.columns(4)
     o1.metric("Open",f"₹{detail['open']:.2f}")
@@ -226,18 +224,18 @@ if selected_rows:
     f2.metric("0.618",f"₹{fib_levels[0.618]:.2f}")
     f3.metric("0.786",f"₹{fib_levels[0.786]:.2f}")
 
-    st.markdown(f"#### {selected_symbol} · 15-minute candlestick chart")
+    st.markdown(f"#### {selected_symbol} · {selected_timeframe} candlestick chart")
     @st.cache_data(ttl=300, show_spinner=False)
     def load_selected_chart(symbol, trade_date_text):
-        return fetch_selected_stock_candles(symbol, date.fromisoformat(trade_date_text))
+        return fetch_selected_stock_candles(symbol, date.fromisoformat(trade_date_text), selected_timeframe)
 
     try:
-        with st.spinner(f"Loading {selected_symbol} 15-minute candles..."):
+        with st.spinner(f"Loading {selected_symbol} {selected_timeframe} candles..."):
             chart_frame, chart_source = load_selected_chart(selected_symbol, selected_date.isoformat())
         if chart_frame.empty:
-            st.warning("No 15-minute chart candles are available for this stock and date from the configured data source.")
+            st.warning("No chart candles are available for this stock and date from the configured data source.")
         else:
-            st.caption(f"Chart data: {chart_source} · {len(chart_frame)} candles · 15-minute timeframe")
+            st.caption(f"Chart data: {chart_source} · {len(chart_frame)} candles · {selected_timeframe} timeframe")
             visible_count = min(len(chart_frame), 40)
             if visible_count > 8:
                 visible_count = st.slider(
@@ -281,7 +279,7 @@ if selected_rows:
     ]].copy()
     selector_view.columns = [
         "Symbol","Company","Close (₹)","Gain %","Open (₹)","High (₹)",
-        "Low (₹)","Volume","15m candle time"
+        "Low (₹)","Volume","Candle time"
     ]
     selection_event = st.dataframe(
         selector_view,
