@@ -123,14 +123,32 @@ def monitor_oxion_reversals(trade_date=None):
     from telegram_alerts import send_oxion_reversal_alert
 
     watchlist = get_watchlist(trade_date.isoformat())
+    stale_rows = [
+        row for row in watchlist
+        if str(row["analysis_timeframe"] or "15m") != analysis_timeframe
+        or round(float(row["min_gain_pct"]), 4) != round(settings["min_gain_pct"], 4)
+        or round(float(row["max_gain_pct"]), 4) != round(settings["max_gain_pct"], 4)
+    ]
     stats = {
         "selected_stocks": len(watchlist), "checked": 0, "model_calls": 0,
         "buy_alerts_sent": 0, "watch": 0, "no_trade": 0,
         "rejected_buy_candidates": [], "errors": [], "missing_tokens": [],
         "waiting_for_data": 0, "data_readiness": [],
     }
+    if stale_rows:
+        message = "Saved watchlist uses different global timeframe or gain settings. Run the opening scanner again before AI analysis."
+        stats["errors"].append(message)
+        save_ai_reversal_review({
+            "trade_date": trade_date.isoformat(),
+            "symbol": "MONITOR",
+            "review_time": now.isoformat(timespec="seconds"),
+            "provider": get_active_reversal_provider(),
+            "status": "STALE_WATCHLIST",
+            "validation_reason": message,
+        })
+        return stats
     if not watchlist:
-        stats["errors"].append("Today's 09:15-09:30 selected-stock watchlist is empty.")
+        stats["errors"].append("Today's selected-timeframe opening watchlist is empty.")
         provider = get_active_reversal_provider()
         try:
             model_name = resolve_provider_model(provider)
