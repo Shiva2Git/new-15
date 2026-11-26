@@ -3,6 +3,9 @@ import logging
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+import pandas as pd
+import yfinance as yf
+
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting, save_ai_reversal_review
 from fib_strategy import normalize_candle_rows
 from reversal_ai import analyze_reversal_candidates, get_active_reversal_provider, resolve_provider_model
@@ -15,6 +18,68 @@ BATCH_SIZE = 6
 MIN_CONFIDENCE = 75
 MAX_SIGNAL_AGE = timedelta(minutes=30)
 MAX_ENTRY_DISTANCE_PCT = 1.5
+
+
+def _download_yfinance_candles(symbol, interval, now):
+    local_now = now.astimezone(IST)
+    lookback_days = 14 if interval == "60m" else 1
+    start = (local_now.date() - timedelta(days=lookback_days)).isoformat()
+    end = (local_now.date() + timedelta(days=1)).isoformat()
+    data = yf.download(
+        f"{symbol}.NS",
+        start=start,
+        end=end,
+        interval=interval,
+        auto_adjust=False,
+        prepost=False,
+        progress=False,
+        threads=False,
+        timeout=20,
+    )
+    if data is None or data.empty:
+        raise RuntimeError(f"Yahoo Finance returned no {interval} candles for {symbol}.")
+    if isinstance(data.columns, pd.MultiIndex):
+        required = {"Open", "High", "Low", "Close"}
+        for level in range(data.columns.nlevels):
+            if required.issubset(set(data.columns.get_level_values(level))):
+                data.columns = data.columns.get_level_values(level)
+                break
+    required = ("Open", "High", "Low", "Close")
+    if any(column not in data.columns for column in required):
+        raise RuntimeError(f"Yahoo Finance returned an invalid {interval} OHLC schema for {symbol}.")
+    rows = []
+    for stamp, candle in data.iterrows():
+        timestamp = pd.Timestamp(stamp)
+        timestamp = timestamp.tz_localize(IST) if timestamp.tzinfo is None else timestamp.tz_convert(IST)
+        volume_value = candle.get("Volume", 0)
+        volume = int(float(volume_value)) if pd.notna(volume_value) else 0
+        rows.append([
+            timestamp.isoformat(),
+            float(candle["Open"]),
+            float(candle["High"]),
+            float(candle["Low"]),
+            float(candle["Close"]),
+            volume,
+        ])
+    if not rows:
+        raise RuntimeError(f"Yahoo Finance returned no usable {interval} candles for {symbol}.")
+    return rows
+
+
+def _get_candles_with_yfinance_fallback(fetcher, symbol, interval, now):
+    try:
+        return fetcher(), "Angel One SmartAPI"
+    except Exception as angel_error:
+        if not _is_rate_limit_error(angel_error):
+            raise
+        try:
+            fallback_rows = _download_yfinance_candles(symbol, interval, now)
+            return fallback_rows, "Yahoo Finance fallback after Angel One rate limit"
+        except Exception as fallback_error:
+            raise RuntimeError(
+                f"Angel One rate limit for {interval} ({angel_error}); "
+                f"Yahoo Finance fallback failed: {fallback_error}"
+            ) from fallback_error
 
 
 def _completed_candles(raw, trade_date, now, interval_minutes=15):
@@ -182,8 +247,12 @@ def monitor_oxion_reversals(trade_date=None):
         model_name = ""
         stats["errors"].append(f"{provider} model configuration: {exc}")
 
+    data_sources_by_symbol = {}
+
     def record_review(symbol, status, decision="", confidence=None, rationale="", validation_reason="", candle_time="", telegram_status="", telegram_error="", payload=None, review_provider=None, review_model=None):
         review_payload = dict(payload) if isinstance(payload, dict) else {}
+        if symbol in data_sources_by_symbol:
+            review_payload.setdefault("_data_sources", data_sources_by_symbol[symbol])
         review_payload.setdefault("_review_settings", {
             "analysis_timeframe": analysis_timeframe,
             "min_gain_pct": settings["min_gain_pct"],
@@ -255,9 +324,18 @@ def monitor_oxion_reversals(trade_date=None):
             # Fetch only the two source intervals required for MTF analysis.
             # The 15m series is aggregated from completed 5m candles to avoid
             # a third Angel One historical API request for every stock.
-            raw_1h = get_1h_candles(symbol, token, now)
+            raw_1h, source_1h = _get_candles_with_yfinance_fallback(
+                lambda: get_1h_candles(symbol, token, now), symbol, "60m", now
+            )
+            raw_5m, source_5m = _get_candles_with_yfinance_fallback(
+                lambda: get_5m_candles(symbol, token, now), symbol, "5m", now
+            )
+            data_sources_by_symbol[symbol] = {
+                "1h": source_1h,
+                "5m": source_5m,
+                "15m": "Aggregated from completed 5m candles",
+            }
             candles_1h = _completed_one_hour_candles(raw_1h, now)
-            raw_5m = get_5m_candles(symbol, token, now)
             candles_5m = [
                 item for item in normalize_candle_rows(raw_5m, IST)
                 if item["timestamp"].date() == trade_date
