@@ -115,7 +115,7 @@ def monitor_oxion_reversals(trade_date=None):
     if not (time(9, 46) <= now.time() <= time(15, 31)):
         raise RuntimeError("OxionAI reversal monitoring runs from 9:46 AM to 3:31 PM IST.")
 
-    from angelone_provider import get_15m_candles, get_1h_candles, get_nse_eq_token_map, get_historical_candles
+    from angelone_provider import get_15m_candles, get_1h_candles, get_5m_candles, get_nse_eq_token_map
     settings = get_global_settings()
     analysis_timeframe = settings["timeframe"]
     analysis_minutes = settings["timeframe_minutes"]
@@ -224,20 +224,19 @@ def monitor_oxion_reversals(trade_date=None):
             record_review(symbol, "WAITING_FOR_DATA", validation_reason="Angel One EQ instrument token was not found.")
             continue
         try:
-            raw = get_historical_candles(
-                symbol, token, interval_names[analysis_timeframe],
-                f"{trade_date.isoformat()} 09:15", now.astimezone(IST).strftime("%Y-%m-%d %H:%M")
-            )
-            opening_candles = _completed_candles(raw, trade_date, now, analysis_minutes)
-            if analysis_timeframe == "15m":
-                candles_15m = opening_candles
-            else:
-                raw_15m = get_15m_candles(symbol, token, trade_date, now)
-                candles_15m = _completed_candles(raw_15m, trade_date, now, 15)
-            from angelone_provider import get_5m_candles
             raw_1h = get_1h_candles(symbol, token, now)
             candles_1h = _completed_one_hour_candles(raw_1h, now)
             raw_5m = get_5m_candles(symbol, token, now)
+            if analysis_timeframe == "5m":
+                opening_candles = _completed_candles(raw_5m, trade_date, now, 5)
+            elif analysis_timeframe == "1h":
+                opening_candles = _completed_candles(raw_1h, trade_date, now, 60)
+            else:
+                raw_15m = get_15m_candles(symbol, token, trade_date, now)
+                opening_candles = _completed_candles(raw_15m, trade_date, now, 15)
+            candles_15m = opening_candles if analysis_timeframe == "15m" else _completed_candles(
+                get_15m_candles(symbol, token, trade_date, now), trade_date, now, 15
+            )
             candles_5m = [
                 item for item in normalize_candle_rows(raw_5m, IST)
                 if item["timestamp"].date() == trade_date
