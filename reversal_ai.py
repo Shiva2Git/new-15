@@ -266,7 +266,7 @@ def analyze_reversal_candidates(stocks):
                 "Those four strategy engines are completely separate; their signals, names, scores, rules, "
                 "and outcomes are not inputs and must never influence your analysis. Analyze only the raw "
                 "stock details and completed OHLCV candles supplied here. The stocks have already passed the "
-                "fixed 09:15-09:30 15-minute 3%-9% selection filter; that filter is eligibility only, never "
+                "configured 09:15 opening-candle timeframe and gain-range selection filter; that filter is eligibility only, never "
                 "proof of a bullish setup. Work like a professional institutional trader with top-down 1H → 15M → 5M analysis: 1H sets primary trend and major swing levels; 15M identifies reversal structure, liquidity sweep, market-structure shift and pullback zone; 5M confirms the precise completed-candle entry trigger, rejection/displacement and invalidation. The timeframes are separate actual feeds; never synthesize one from another. If a timeframe is missing or contradictory, return WATCH or NO_TRADE. Independently assess: (1) whether price has established bullish "
                 "structure such as higher highs/higher lows or a clear bullish impulse/breakout; (2) whether "
                 "price is now making a controlled corrective pullback toward a visible prior breakout level, "
@@ -374,7 +374,7 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
                     "Evidence timestamps must be exact timestamps from the supplied completed 5M candle array.",
                     "Never use candles after replay_timestamp.",
                     "Never send a delayed BUY for an earlier reversal candle.",
-                    "The 09:15-09:30 3%-9% filter is eligibility only.",
+                    "The configured 09:15 opening-candle timeframe and gain-range filter is eligibility only.",
                     "If trend, pullback, support hold, or current trigger is missing, return WATCH or NO_TRADE. Do not use or infer any of the four local strategy outputs."
                 ],
                 "stocks": stocks,
