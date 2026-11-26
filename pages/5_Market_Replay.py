@@ -422,45 +422,52 @@ def _process_replay_step(state, step_index):
         )
         if not strategy_visible or strategy_opening is None or gain is None:
             continue
-        strategy_stamp = strategy_visible[-1]["timestamp"]
+        processed_map = state.setdefault("strategy_processed", {})
+        processed_until = processed_map.get(symbol, "")
+        for strategy_index, strategy_row in enumerate(strategy_visible):
+            strategy_stamp = strategy_row["timestamp"]
+            if processed_until and strategy_stamp.isoformat() <= processed_until:
+                continue
+            visible_strategy = strategy_visible[:strategy_index + 1]
 
-        opening_signal = detect_opening_range_buy(strategy_visible)
-        if opening_signal and opening_signal["breakout_candle_time"] == strategy_stamp:
-            entry = float(opening_signal["entry_level"])
-            stop = float(opening_signal["invalidation_level"])
-            _send_replay_signal(
-                state, symbol, "Strategy 1 · Opening Range", strategy_stamp, entry, stop,
-                f"Opening range breakout · global {state.get('analysis_timeframe')} gain {gain:.2f}% · breakout above ₹{entry:.2f}",
-            )
-
-        reversal_signal = detect_bullish_reversal_breakout(strategy_visible, trade_day, strategy_opening)
-        if reversal_signal and reversal_signal["confirmation_candle_time"] == strategy_stamp:
-            entry = float(reversal_signal["entry_level"])
-            stop = float(reversal_signal["invalidation_level"])
-            _send_replay_signal(
-                state, symbol, "Strategy 3 · Price Action Reversal", strategy_stamp, entry, stop,
-                f"Support rejection + bullish structure shift + retest hold · score {reversal_signal['quality_score']}/{reversal_signal['quality_max_score']} · global opening gain {gain:.2f}%",
-            )
-
-        fib_levels = calculate_fib_levels(strategy_opening["low"], strategy_opening["high"])
-        fib_signals = detect_fib_reversal_sequences(strategy_visible, fib_levels)
-        for fib_signal in fib_signals:
-            if fib_signal["candle_time"] == strategy_stamp:
-                entry = float(fib_signal["candle_close"])
-                stop = float(fib_signal["invalidation_price"])
+            opening_signal = detect_opening_range_buy(visible_strategy)
+            if opening_signal and opening_signal["breakout_candle_time"] == strategy_stamp:
+                entry = float(opening_signal["entry_level"])
+                stop = float(opening_signal["invalidation_level"])
                 _send_replay_signal(
-                    state, symbol, "Strategy 2 · Fibonacci Reversal", strategy_stamp, entry, stop,
-                    f"Fib {float(fib_signal['fib_ratio']):.3f} sweep/reclaim + A/B/C/D confirmation · global opening gain {gain:.2f}%",
+                    state, symbol, "Strategy 1 · Opening Range", strategy_stamp, entry, stop,
+                    f"Opening range breakout · global {state.get('analysis_timeframe')} gain {gain:.2f}% · breakout above ₹{entry:.2f}",
                 )
 
-        box_signal = detect_box_range_breakout(strategy_visible)
-        if box_signal and box_signal["signal_time"] == strategy_stamp:
-            entry = float(box_signal["entry_price"])
-            stop = float(box_signal["stop_price"])
-            _send_replay_signal(
-                state, symbol, "Strategy 4 · Box Range Breakout + Retest", strategy_stamp, entry, stop,
-                f"Bullish close above consolidation box ₹{box_signal['box_high']:.2f}, followed by bullish retest hold · box low ₹{box_signal['box_low']:.2f} · {box_signal['box_candles']} box candles · upper/lower touches {box_signal['upper_touches']}/{box_signal['lower_touches']} · global opening gain {gain:.2f}%",
-            )
+            reversal_signal = detect_bullish_reversal_breakout(visible_strategy, trade_day, strategy_opening)
+            if reversal_signal and reversal_signal["confirmation_candle_time"] == strategy_stamp:
+                entry = float(reversal_signal["entry_level"])
+                stop = float(reversal_signal["invalidation_level"])
+                _send_replay_signal(
+                    state, symbol, "Strategy 3 · Price Action Reversal", strategy_stamp, entry, stop,
+                    f"Support rejection + bullish structure shift + retest hold · score {reversal_signal['quality_score']}/{reversal_signal['quality_max_score']} · global opening gain {gain:.2f}%",
+                )
+
+            fib_levels = calculate_fib_levels(strategy_opening["low"], strategy_opening["high"])
+            fib_signals = detect_fib_reversal_sequences(visible_strategy, fib_levels)
+            for fib_signal in fib_signals:
+                if fib_signal["candle_time"] == strategy_stamp:
+                    entry = float(fib_signal["candle_close"])
+                    stop = float(fib_signal["invalidation_price"])
+                    _send_replay_signal(
+                        state, symbol, "Strategy 2 · Fibonacci Reversal", strategy_stamp, entry, stop,
+                        f"Fib {float(fib_signal['fib_ratio']):.3f} sweep/reclaim + A/B/C/D confirmation · global opening gain {gain:.2f}%",
+                    )
+
+            box_signal = detect_box_range_breakout(visible_strategy)
+            if box_signal and box_signal["signal_time"] == strategy_stamp:
+                entry = float(box_signal["entry_price"])
+                stop = float(box_signal["stop_price"])
+                _send_replay_signal(
+                    state, symbol, "Strategy 4 · Box Range Breakout + Retest", strategy_stamp, entry, stop,
+                    f"Bullish close above consolidation box ₹{box_signal['box_high']:.2f}, followed by bullish retest hold · box low ₹{box_signal['box_low']:.2f} · {box_signal['box_candles']} box candles · upper/lower touches {box_signal['upper_touches']}/{box_signal['lower_touches']} · global opening gain {gain:.2f}%",
+                )
+            processed_map[symbol] = strategy_stamp.isoformat()
     _process_oxion_replay_step(state, stamp)
 
 
