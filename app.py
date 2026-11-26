@@ -206,8 +206,9 @@ if selected_rows:
     symbols = frame["symbol"].astype(str).tolist()
     selection_key = f"watchlist_table_{selected_date.isoformat()}"
 
-    avg_gain = float(pd.to_numeric(frame["gain_pct"], errors="coerce").dropna().mean() or 0)
-    best_row = frame.loc[pd.to_numeric(frame["gain_pct"], errors="coerce").idxmax()]
+    gain_values = pd.to_numeric(frame["gain_pct"], errors="coerce")
+    avg_gain = float(gain_values.mean()) if gain_values.notna().any() else 0.0
+    best_row = frame.loc[gain_values.idxmax()] if gain_values.notna().any() else frame.iloc[0]
     total_volume = int(pd.to_numeric(frame["volume"], errors="coerce").fillna(0).sum())
     st.success(f"**{len(frame)} stocks qualified** under the active {selected_timeframe} opening-candle rules.")
     summary_cols = st.columns(4)
