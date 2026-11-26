@@ -40,6 +40,38 @@ def _clean_rows(rows, cutoff, interval_minutes, limit):
     return cleaned[-limit:]
 
 
+
+def aggregate_5m_to_15m(candles_5m, cutoff):
+    """Build complete session-aligned 15m candles from three completed 5m candles."""
+    cutoff = _stamp(cutoff)
+    rows = _clean_rows(candles_5m, cutoff, 5, 1000)
+    grouped = {}
+    for row in rows:
+        stamp = _stamp(row["timestamp"])
+        session_open = stamp.replace(hour=9, minute=15, second=0, microsecond=0)
+        elapsed = int((stamp - session_open).total_seconds() // 60)
+        if elapsed < 0 or elapsed >= 375:
+            continue
+        bucket_start = session_open + timedelta(minutes=(elapsed // 15) * 15)
+        grouped.setdefault(bucket_start, []).append(row)
+
+    aggregated = []
+    for bucket_start, items in sorted(grouped.items()):
+        items.sort(key=lambda item: item["timestamp"])
+        expected = [bucket_start + timedelta(minutes=offset) for offset in (0, 5, 10)]
+        actual = [_stamp(item["timestamp"]) for item in items]
+        if actual != expected or bucket_start + timedelta(minutes=15) > cutoff:
+            continue
+        aggregated.append({
+            "timestamp": bucket_start.isoformat(),
+            "open": items[0]["open"],
+            "high": max(item["high"] for item in items),
+            "low": min(item["low"] for item in items),
+            "close": items[-1]["close"],
+            "volume": sum(item["volume"] for item in items),
+        })
+    return aggregated[-48:]
+
 def get_timeframe_readiness(candles_1h, candles_15m, candles_5m, cutoff):
     cutoff = _stamp(cutoff)
     counts = {
