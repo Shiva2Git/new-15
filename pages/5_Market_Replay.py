@@ -686,7 +686,8 @@ if state and state.get("date") == selected_day.isoformat() and (
     or round(float(state.get("max_gain_pct", 9.0)), 4) != round(GLOBAL_SETTINGS["max_gain_pct"], 4)
     or state.get("gain_mode", "open_close") != GLOBAL_SETTINGS["gain_mode"]
 ):
-    st.warning("Global settings changed after this replay was created. Reset the old session and press START MARKET to apply the new settings.")
+    st.warning("Global settings changed after this replay was created. The old replay session has been cleared; press START MARKET to apply the new settings.")
+    st.session_state.pop("market_replay_state", None)
     state = None
 
 if state and state.get("date") == selected_day.isoformat():
