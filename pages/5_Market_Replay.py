@@ -20,12 +20,16 @@ from reversal_ai import analyze_replay_reversal_candidates, get_active_reversal_
 from ai_request_manager import get_ai_queue_status
 from oxion_replay import build_replay_timeframe_payload, validate_replay_candidate
 from multi_timeframe import get_timeframe_readiness
+from global_settings import get_global_settings, TIMEFRAME_MINUTES
 
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
 BATCH_SIZE = 20
 MIN_REPLAY_PRICE = 100.0
 MAX_REPLAY_PRICE = 3000.0
+GLOBAL_SETTINGS = get_global_settings()
+ANALYSIS_TIMEFRAME = GLOBAL_SETTINGS["timeframe"]
+ANALYSIS_MINUTES = GLOBAL_SETTINGS["timeframe_minutes"]
 
 
 @st.cache_resource
@@ -39,7 +43,7 @@ def _replay_ai_state_lock():
     return threading.Lock()
 st.set_page_config(page_title="Market Replay", page_icon="⏪", layout="wide")
 st.title("⏪ Historical Market Replay")
-st.caption("Recreate a historical NSE session with your actual four NEW-15 strategies. Historical replay is sandbox-only and never places broker orders.")
+st.caption(f"Recreate a historical NSE session using the global {ANALYSIS_TIMEFRAME} opening filter. Strategies 1–4 retain their own 15-minute rules. Historical replay is sandbox-only and never places broker orders.")
 
 universe_path = __import__("pathlib").Path(__file__).resolve().parents[1] / "nifty500.csv"
 universe = []
@@ -244,12 +248,19 @@ if start_market:
     available_symbols = get_historical_15m_symbols(selected_day, SOURCE)
     symbols = [symbol for symbol in available_symbols if not selected_replay_symbols or symbol in selected_replay_symbols]
     candles_by_symbol = {}
+    candles_15m_by_symbol = {}
     timeline = set()
     candles_5m_by_symbol = {}
     candles_1h_by_symbol = {}
     for symbol in symbols:
-        rows = get_historical_15m_candles(symbol, selected_day, SOURCE)
+        rows_15m = get_historical_15m_candles(symbol, selected_day, SOURCE)
         rows_5m = get_historical_5m_candles(symbol, selected_day, SOURCE)
+        if ANALYSIS_TIMEFRAME == "5m":
+            rows = rows_5m
+        elif ANALYSIS_TIMEFRAME == "1h":
+            rows = get_historical_1h_candles(symbol, selected_day, SOURCE)
+        else:
+            rows = rows_15m
         rows_1h = get_historical_1h_candles(symbol, None, SOURCE)
         if rows_5m:
             candles_5m_by_symbol[symbol] = rows_5m
@@ -260,6 +271,10 @@ if start_market:
             if row["timestamp"].astimezone(IST).date() == selected_day
             and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)
         ]
+        rows_15m = [row for row in rows_15m if row["timestamp"].astimezone(IST).date() == selected_day and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)]
+        if rows_15m:
+            candles_15m_by_symbol[symbol] = rows_15m
+        rows = [row for row in rows if row["timestamp"].astimezone(IST).date() == selected_day and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)]
         if rows:
             candles_by_symbol[symbol] = rows
             timeline.update(row["timestamp"] for row in rows)
@@ -273,6 +288,12 @@ if start_market:
             "index": -1,
             "timestamps": timestamps,
             "candles_by_symbol": candles_by_symbol,
+            "candles_15m_by_symbol": candles_15m_by_symbol,
+            "analysis_timeframe": ANALYSIS_TIMEFRAME,
+            "analysis_timeframe_minutes": ANALYSIS_MINUTES,
+            "min_gain_pct": GLOBAL_SETTINGS["min_gain_pct"],
+            "max_gain_pct": GLOBAL_SETTINGS["max_gain_pct"],
+            "gain_mode": GLOBAL_SETTINGS["gain_mode"],
             "candles_5m_by_symbol": candles_5m_by_symbol,
             "candles_1h_by_symbol": candles_1h_by_symbol,
             "symbols": sorted(candles_by_symbol),
@@ -327,13 +348,21 @@ def _send_replay_signal(state, symbol, strategy, signal_time, entry, stop, detai
         alert["telegram_status"] = "DASHBOARD ONLY · AI NOT CONFIRMED"
     state["alerts"].append(alert)
 
+def _replay_opening_gain(candle, gain_mode):
+    if not candle:
+        return None
+    if gain_mode == "low_high":
+        base = float(candle.get("low") or 0)
+        return ((float(candle.get("high") or 0) - base) / base * 100) if base > 0 else None
+    base = float(candle.get("open") or 0)
+    return ((float(candle.get("close") or 0) - base) / base * 100) if base > 0 else None
+
+
 def _process_replay_step(state, step_index):
     stamp = state["timestamps"][step_index]
     trade_day = date.fromisoformat(state["date"])
+    interval_minutes = int(state.get("analysis_timeframe_minutes", 15))
     for symbol, all_rows in state["candles_by_symbol"].items():
-        visible = [row for row in all_rows if row["timestamp"] <= stamp]
-        if not visible:
-            continue
         opening = next(
             (row for row in all_rows if row["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)),
             None,
@@ -342,32 +371,29 @@ def _process_replay_step(state, step_index):
             continue
         if symbol not in state["eligibility_checked"]:
             state["eligibility_checked"].append(symbol)
-            gain_value = opening_candle_gain_pct(opening)
+            gain_value = _replay_opening_gain(opening, state.get("gain_mode", "open_close"))
             opening_close = float(opening.get("close") or 0)
             opening_volume = int(opening.get("volume") or 0)
             minimum_volume = int(state.get("min_opening_volume", 10000))
             minimum_price = float(state.get("min_price", MIN_REPLAY_PRICE))
             maximum_price = float(state.get("max_price", MAX_REPLAY_PRICE))
+            minimum_gain = float(state.get("min_gain_pct", 3.0))
+            maximum_gain = float(state.get("max_gain_pct", 9.0))
+            tf = state.get("analysis_timeframe", "15m")
             if not minimum_price <= opening_close <= maximum_price:
-                state["excluded_symbols"].append({
-                    "symbol": symbol,
-                    "gain_pct": None if gain_value is None else float(gain_value),
-                    "volume": opening_volume,
-                    "reason": f"Opening 15-minute candle close ₹{opening_close:,.2f} is outside the ₹{minimum_price:,.0f}–₹{maximum_price:,.0f} price range.",
-                })
-            elif not is_opening_gain_eligible(opening):
-                state["excluded_symbols"].append({
-                    "symbol": symbol,
-                    "gain_pct": None if gain_value is None else float(gain_value),
-                    "volume": opening_volume,
-                    "reason": "Opening 15-minute candle gain is outside 3.00%–9.00%.",
-                })
+                reason = f"Opening {tf} candle close ₹{opening_close:,.2f} is outside the ₹{minimum_price:,.0f}–₹{maximum_price:,.0f} price range."
+            elif gain_value is None or not minimum_gain <= gain_value <= maximum_gain:
+                reason = f"Opening {tf} candle gain is outside {minimum_gain:.2f}%–{maximum_gain:.2f}%."
             elif opening_volume < minimum_volume:
+                reason = f"Opening {tf} candle volume {opening_volume:,} is below the {minimum_volume:,}-share minimum."
+            else:
+                reason = ""
+            if reason:
                 state["excluded_symbols"].append({
                     "symbol": symbol,
-                    "gain_pct": float(gain_value),
+                    "gain_pct": None if gain_value is None else float(gain_value),
                     "volume": opening_volume,
-                    "reason": f"Opening 15-minute candle volume {opening_volume:,} is below the {minimum_volume:,}-share minimum.",
+                    "reason": reason,
                 })
             else:
                 state["eligible_symbols"].append({
@@ -380,47 +406,60 @@ def _process_replay_step(state, step_index):
                 })
         if symbol not in {item["symbol"] for item in state["eligible_symbols"]}:
             continue
-        gain = opening_candle_gain_pct(opening)
 
-        opening_signal = detect_opening_range_buy(visible)
-        if opening_signal and opening_signal["breakout_candle_time"] == stamp:
+        gain = _replay_opening_gain(opening, state.get("gain_mode", "open_close"))
+        strategy_rows = state.get("candles_15m_by_symbol", {}).get(symbol, [])
+        strategy_cutoff = stamp + timedelta(minutes=interval_minutes)
+        strategy_visible = [
+            row for row in strategy_rows
+            if row["timestamp"] + timedelta(minutes=15) <= strategy_cutoff
+        ]
+        strategy_opening = next(
+            (row for row in strategy_rows if row["timestamp"].astimezone(IST).time().replace(tzinfo=None) == time(9, 15)),
+            None,
+        )
+        if not strategy_visible or strategy_opening is None or gain is None:
+            continue
+        strategy_stamp = strategy_visible[-1]["timestamp"]
+
+        opening_signal = detect_opening_range_buy(strategy_visible)
+        if opening_signal and opening_signal["breakout_candle_time"] == strategy_stamp:
             entry = float(opening_signal["entry_level"])
             stop = float(opening_signal["invalidation_level"])
             _send_replay_signal(
-                state, symbol, "Strategy 1 · Opening Range", stamp, entry, stop,
-                f"Opening range breakout · 09:15 gain {gain:.2f}% · breakout above ₹{entry:.2f}",
+                state, symbol, "Strategy 1 · Opening Range", strategy_stamp, entry, stop,
+                f"Opening range breakout · global {state.get('analysis_timeframe')} gain {gain:.2f}% · breakout above ₹{entry:.2f}",
             )
 
-        reversal_signal = detect_bullish_reversal_breakout(visible, trade_day, opening)
-        if reversal_signal and reversal_signal["confirmation_candle_time"] == stamp:
+        reversal_signal = detect_bullish_reversal_breakout(strategy_visible, trade_day, strategy_opening)
+        if reversal_signal and reversal_signal["confirmation_candle_time"] == strategy_stamp:
             entry = float(reversal_signal["entry_level"])
             stop = float(reversal_signal["invalidation_level"])
             _send_replay_signal(
-                state, symbol, "Strategy 3 · Price Action Reversal", stamp, entry, stop,
-                f"Support rejection + bullish structure shift + retest hold · score {reversal_signal['quality_score']}/{reversal_signal['quality_max_score']} · 09:15 gain {gain:.2f}%",
+                state, symbol, "Strategy 3 · Price Action Reversal", strategy_stamp, entry, stop,
+                f"Support rejection + bullish structure shift + retest hold · score {reversal_signal['quality_score']}/{reversal_signal['quality_max_score']} · global opening gain {gain:.2f}%",
             )
 
-        fib_levels = calculate_fib_levels(opening["low"], opening["high"])
-        fib_signals = detect_fib_reversal_sequences(visible, fib_levels)
+        fib_levels = calculate_fib_levels(strategy_opening["low"], strategy_opening["high"])
+        fib_signals = detect_fib_reversal_sequences(strategy_visible, fib_levels)
         for fib_signal in fib_signals:
-            if fib_signal["candle_time"] == stamp:
+            if fib_signal["candle_time"] == strategy_stamp:
                 entry = float(fib_signal["candle_close"])
                 stop = float(fib_signal["invalidation_price"])
                 _send_replay_signal(
-                    state, symbol, "Strategy 2 · Fibonacci Reversal", stamp, entry, stop,
-                    f"Fib {float(fib_signal['fib_ratio']):.3f} sweep/reclaim + A/B/C/D confirmation · 09:15 gain {gain:.2f}%",
+                    state, symbol, "Strategy 2 · Fibonacci Reversal", strategy_stamp, entry, stop,
+                    f"Fib {float(fib_signal['fib_ratio']):.3f} sweep/reclaim + A/B/C/D confirmation · global opening gain {gain:.2f}%",
                 )
 
-        box_signal = detect_box_range_breakout(visible)
-        if box_signal and box_signal["signal_time"] == stamp:
+        box_signal = detect_box_range_breakout(strategy_visible)
+        if box_signal and box_signal["signal_time"] == strategy_stamp:
             entry = float(box_signal["entry_price"])
             stop = float(box_signal["stop_price"])
             _send_replay_signal(
-                state, symbol, "Strategy 4 · Box Range Breakout + Retest", stamp, entry, stop,
-                f"Bullish close above consolidation box ₹{box_signal['box_high']:.2f}, followed by bullish retest hold · box low ₹{box_signal['box_low']:.2f} · {box_signal['box_candles']} box candles · upper/lower touches {box_signal['upper_touches']}/{box_signal['lower_touches']} · 09:15 gain {gain:.2f}%",
+                state, symbol, "Strategy 4 · Box Range Breakout + Retest", strategy_stamp, entry, stop,
+                f"Bullish close above consolidation box ₹{box_signal['box_high']:.2f}, followed by bullish retest hold · box low ₹{box_signal['box_low']:.2f} · {box_signal['box_candles']} box candles · upper/lower touches {box_signal['upper_touches']}/{box_signal['lower_touches']} · global opening gain {gain:.2f}%",
             )
     _process_oxion_replay_step(state, stamp)
-
 
 
 def _run_replay_ai_batches(payloads, replay_timestamp):
@@ -580,7 +619,8 @@ def _process_oxion_replay_step(state, stamp):
     if not state.get("oxion_enabled", False):
         return
     stamp_key = stamp.isoformat()
-    replay_clock_key = (stamp + timedelta(minutes=15)).isoformat()
+    interval_minutes = int(state.get("analysis_timeframe_minutes", 15))
+    replay_clock_key = (stamp + timedelta(minutes=interval_minutes)).isoformat()
     if stamp_key in state.setdefault("oxion_analyzed_timestamps", []):
         return
     if state.get("oxion_pending"):
@@ -595,11 +635,11 @@ def _process_oxion_replay_step(state, stamp):
     stock_lookup = {}
     for symbol, gain_info in eligible.items():
         rows = [
-            row for row in state["candles_by_symbol"].get(symbol, [])
+            row for row in state.get("candles_15m_by_symbol", {}).get(symbol, [])
             if row["timestamp"] <= stamp
         ]
 
-        replay_cutoff = stamp + timedelta(minutes=15)
+        replay_cutoff = stamp + timedelta(minutes=interval_minutes)
         rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
         rows_1h = state.get("candles_1h_by_symbol", {}).get(symbol, [])
         readiness = _get_timeframe_readiness(rows_1h, rows, rows_5m, replay_cutoff)
@@ -613,7 +653,7 @@ def _process_oxion_replay_step(state, stamp):
             continue
         payload = build_replay_timeframe_payload(
             symbol, company_by_symbol.get(symbol, symbol), gain_info["gain_pct"],
-            rows_1h, rows, rows_5m, replay_cutoff
+            rows_1h, rows, rows_5m, replay_cutoff, state.get("analysis_timeframe", "15m")
         )
         if payload:
             payloads.append(payload)
@@ -684,7 +724,7 @@ if state and state.get("date") == selected_day.isoformat():
             st.info("Market opened at 09:15 IST. First completed 15-minute candle will appear after the first replay interval.")
         else:
             latest_stamp = current["timestamps"][idx].astimezone(IST)
-            simulated_clock = (latest_stamp + timedelta(minutes=15)).strftime("%H:%M")
+            simulated_clock = (latest_stamp + timedelta(minutes=int(current.get("analysis_timeframe_minutes", 15)))).strftime("%H:%M")
             st.success(f"SIMULATED MARKET TIME · {simulated_clock} IST")
         total = len(current["timestamps"])
         progress_value = max(idx + 1, 0) / max(total, 1)
@@ -692,20 +732,20 @@ if state and state.get("date") == selected_day.isoformat():
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Replay date", current["date"])
         m2.metric("Simulated time", simulated_clock)
-        m3.metric("Eligible stocks · 3%–9%", f"{len(current['eligible_symbols']):,}")
+        m3.metric(f"Eligible stocks · {current.get('min_gain_pct', 3):.1f}%–{current.get('max_gain_pct', 9):.1f}%", f"{len(current['eligible_symbols']):,}")
         m4.metric("AI-confirmed Telegram BUYs", f"{sum(1 for a in current['alerts'] if a['strategy'] == 'AI · Historical Reversal' and a.get('telegram_status') == 'SENT'):,}")
 
-        st.markdown("#### Mandatory stock selection · 09:15–09:30 candle")
+        st.markdown(f"#### Mandatory stock selection · 09:15 {current.get('analysis_timeframe', '15m')} candle")
         selected_count = len(current.get("manually_selected_symbols", []))
         selection_text = f"Manual selection: {selected_count} stock(s)." if selected_count else "Manual selection: none — all archived stocks are tested."
-        st.caption(f"{selection_text} Before any of the four strategies or AI receive a stock, it must pass ALL filters: opening 15-minute candle close ₹{current.get('min_price', MIN_REPLAY_PRICE):,.0f}–₹{current.get('max_price', MAX_REPLAY_PRICE):,.0f}, gain 3.00%–9.00%, and opening candle volume ≥ {current.get('min_opening_volume', 10000):,} shares. Strategy outputs are not sent to AI and do not generate replay Telegram BUY alerts.")
+        st.caption(f"{selection_text} Before any of the four strategies or AI receive a stock, it must pass ALL filters: opening {current.get('analysis_timeframe', '15m')} candle close ₹{current.get('min_price', MIN_REPLAY_PRICE):,.0f}–₹{current.get('max_price', MAX_REPLAY_PRICE):,.0f}, gain {current.get('min_gain_pct', 3):.2f}%–{current.get('max_gain_pct', 9):.2f}%, and opening candle volume ≥ {current.get('min_opening_volume', 10000):,} shares. Strategy outputs are not sent to AI and do not generate replay Telegram BUY alerts.")
         if current["eligible_symbols"]:
             eligible_frame = pd.DataFrame(current["eligible_symbols"])
             eligible_frame = eligible_frame.rename(columns={
                 "symbol": "Symbol",
                 "gain_pct": "09:15 candle gain %",
                 "open": "09:15 open",
-                "close": "09:30 close",
+                "close": "Opening close",
                 "volume": "09:15 candle volume (shares)",
                 "candle_time": "Candle start",
             })
@@ -762,7 +802,7 @@ if state and state.get("date") == selected_day.isoformat():
                         "Close": float(row["close"]),
                         "Volume": int(row.get("volume", 0)),
                     })
-        st.markdown("#### Selected stocks · passed 3%–9% filter only")
+        st.markdown(f"#### Selected stocks · passed {current.get('min_gain_pct', 3):.1f}%–{current.get('max_gain_pct', 9):.1f}% filter only")
         if visible_rows:
             market_frame = pd.DataFrame(visible_rows).sort_values("Symbol")
             st.dataframe(market_frame, use_container_width=True, hide_index=True, height=360)
@@ -823,7 +863,7 @@ if state and state.get("date") == selected_day.isoformat():
         oxion_rows = current.get("oxion_results", [])
         display_oxion_rows = oxion_rows
         st.markdown("#### 🧠 Global AI historical reversal analysis")
-        st.caption("Independent top-down AI analysis: 1H trend → 15M reversal/pullback → 5M completed trigger. The four strategy engines are not model inputs. Only completed AI results appear in this table/export; in-progress batches are shown separately and are never exported as decisions.")
+        st.caption(f"Independent AI analysis: 1H trend → 15M reversal/pullback → 5M completed trigger; opening eligibility uses {current.get('analysis_timeframe', '15m')}. The four strategy engines are not model inputs. Only completed AI results appear in this table/export; in-progress batches are shown separately and are never exported as decisions.")
         if display_oxion_rows:
             oxion_frame = pd.DataFrame([{
                 "Replay time": pd.to_datetime(item["time"]).tz_convert(IST).strftime("%H:%M") if pd.to_datetime(item["time"]).tzinfo else pd.to_datetime(item["time"]).strftime("%H:%M"),
@@ -852,7 +892,7 @@ if state and state.get("date") == selected_day.isoformat():
             elif current["status"] == "completed":
                 st.success("Replay completed. All submitted AI analyses have finished.")
             else:
-                st.info("AI analyses each eligible stock using completed 1H, 15M and 5M candles. Replay waits for the complete AI batch before revealing the next candle.")
+                st.info(f"AI analyses each eligible stock using completed 1H, 15M and 5M candles; opening eligibility uses {current.get('analysis_timeframe', '15m')}. Replay waits for the complete AI batch before revealing the next candle.")
         else:
             st.info("AI reversal analysis is disabled for this replay session.")
 
@@ -865,10 +905,10 @@ if state and state.get("date") == selected_day.isoformat():
 
     replay_panel()
 else:
-    st.info("Prepare the selected date's genuine Yahoo Finance 1-hour, 15-minute and 5-minute data, keep TEST MODE enabled, then press START MARKET.")
+    st.info(f"Prepare the selected date's genuine Yahoo Finance 1-hour, 15-minute and 5-minute data, keep TEST MODE enabled, then press START MARKET. Current global opening filter: {ANALYSIS_TIMEFRAME} · {GLOBAL_SETTINGS['min_gain_pct']:.1f}%–{GLOBAL_SETTINGS['max_gain_pct']:.1f}%.")
 
 st.warning(
     "Data availability: Yahoo Finance intraday candles are generally limited to approximately 60 days and may omit individual symbols. "
-    "The replay advances one completed 15-minute candle per selected wall-clock interval. The 09:15–09:30 open-to-close gain must be 3%–9% "
+    "The replay advances one completed {ANALYSIS_TIMEFRAME} candle per selected wall-clock interval. The 09:15 opening-candle gain must be {GLOBAL_SETTINGS['min_gain_pct']:.2f}%–{GLOBAL_SETTINGS['max_gain_pct']:.2f}% "
     "before the four independent strategy engines or AI analyst evaluate a stock. Strategy signals are dashboard-only in Historical Replay; only validated AI BUY decisions send Telegram alerts. Future candles are never passed to the detectors or AI."
 )
