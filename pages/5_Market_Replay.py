@@ -266,10 +266,12 @@ if start_market:
             candles_5m_by_symbol[symbol] = rows_5m
         if rows_1h:
             candles_1h_by_symbol[symbol] = rows_1h
+        session_close = datetime.combine(selected_day, time(15, 30), tzinfo=IST)
         rows = [
             row for row in rows
             if row["timestamp"].astimezone(IST).date() == selected_day
             and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)
+            and row["timestamp"].astimezone(IST) + timedelta(minutes=ANALYSIS_MINUTES) <= session_close
         ]
         rows_15m = [row for row in rows_15m if row["timestamp"].astimezone(IST).date() == selected_day and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)]
         if rows_15m:
