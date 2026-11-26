@@ -128,6 +128,7 @@ def monitor_oxion_reversals(trade_date=None):
         if str(row["analysis_timeframe"] or "15m") != analysis_timeframe
         or round(float(row["min_gain_pct"]), 4) != round(settings["min_gain_pct"], 4)
         or round(float(row["max_gain_pct"]), 4) != round(settings["max_gain_pct"], 4)
+        or str(row["gain_mode"] or "open_close") != settings["gain_mode"]
     ]
     stats = {
         "selected_stocks": len(watchlist), "checked": 0, "model_calls": 0,
