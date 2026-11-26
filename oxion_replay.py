@@ -33,9 +33,9 @@ def build_replay_stock_payload(symbol, company, gain_pct, visible_candles, curre
     }
 
 
-def build_replay_timeframe_payload(symbol, company, gain_pct, visible_1h, visible_15m, visible_5m, replay_cutoff, analysis_timeframe="15m"):
+def build_replay_timeframe_payload(symbol, company, gain_pct, visible_1h, visible_15m, visible_5m, replay_cutoff, analysis_timeframe="15m", gain_mode="open_close"):
     from multi_timeframe import build_replay_timeframe_payload as build
-    return build(symbol, company, gain_pct, visible_1h, visible_15m, visible_5m, replay_cutoff, analysis_timeframe)
+    return build(symbol, company, gain_pct, visible_1h, visible_15m, visible_5m, replay_cutoff, analysis_timeframe, gain_mode)
 
 def validate_replay_candidate(candidate, stock, current_timestamp):
     if not isinstance(candidate, dict):
