@@ -164,7 +164,9 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                             "volume": int(candle.get("Volume", 0) or 0),
                             "gain_pct": round(gain, 3),
                             "gain_mode": gain_mode,
-                            "analysis_timeframe": timeframe
+                            "analysis_timeframe": timeframe,
+                            "min_gain_pct": float(min_gain_pct),
+                            "max_gain_pct": float(max_gain_pct)
                         })
                 except (TypeError, ValueError, KeyError):
                     logger.exception("Invalid candle: %s", ticker)
