@@ -49,6 +49,12 @@ class OxionReversalValidationTests(unittest.TestCase):
         self.assertEqual(completed[0]["timestamp"], previous_day)
         self.assertEqual(completed[-1]["timestamp"], self.now - timedelta(hours=1))
 
+    def test_rate_limit_error_is_classified_as_deferred_data(self):
+        from oxion_reversal_monitor import _is_rate_limit_error
+        self.assertTrue(_is_rate_limit_error("Angel One temporarily rate-limited the ONE_HOUR chart request."))
+        self.assertTrue(_is_rate_limit_error("Angel One shared cooldown is active."))
+        self.assertFalse(_is_rate_limit_error("Invalid OHLC candle response."))
+
     def test_valid_candidate_passes(self):
         result, error = self.validate(self.candidate)
         self.assertIsNone(error)
