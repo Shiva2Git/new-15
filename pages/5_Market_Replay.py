@@ -280,7 +280,7 @@ if start_market:
             timeline.update(row["timestamp"] for row in rows)
     timestamps = sorted(timeline)
     if not timestamps:
-        st.error("No {ANALYSIS_TIMEFRAME} candles are archived for this date. Prepare the historical data first.")
+        st.error(f"No {ANALYSIS_TIMEFRAME} candles are archived for this date. Prepare the historical data first.")
     else:
         st.session_state["market_replay_state"] = {
             "date": selected_day.isoformat(),
@@ -721,7 +721,7 @@ if state and state.get("date") == selected_day.isoformat():
         idx = current["index"]
         if idx < 0:
             simulated_clock = "09:15"
-            st.info("Market opened at 09:15 IST. First completed {current.get('analysis_timeframe', '15m')} candle will appear after the first replay interval.")
+            st.info(f"Market opened at 09:15 IST. First completed {current.get('analysis_timeframe', '15m')} candle will appear after the first replay interval.")
         else:
             latest_stamp = current["timestamps"][idx].astimezone(IST)
             simulated_clock = (latest_stamp + timedelta(minutes=int(current.get("analysis_timeframe_minutes", 15)))).strftime("%H:%M")
@@ -836,7 +836,7 @@ if state and state.get("date") == selected_day.isoformat():
                     },
                 )
         elif not eligible_symbols:
-            st.info("No stocks have passed the mandatory ₹100–₹3,000 price, 3%–9% opening-gain, and minimum-volume filters yet.")
+            st.info("No stocks have passed the mandatory ₹100–₹3,000 price, configured opening-gain, and minimum-volume filters yet.")
         else:
             st.info("Waiting for the first completed candle from the selected stocks.")
 
