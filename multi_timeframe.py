@@ -61,7 +61,7 @@ def get_timeframe_readiness(candles_1h, candles_15m, candles_5m, cutoff):
     }
 
 
-def build_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff):
+def build_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe="15m"):
     readiness = get_timeframe_readiness(candles_1h, candles_15m, candles_5m, cutoff)
     if not readiness["ready"]:
         return None
@@ -73,12 +73,13 @@ def build_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, 
         "symbol": str(symbol).strip().upper(),
         "company": str(company or symbol),
         "opening_gain_pct": float(gain_pct),
+        "analysis_timeframe": str(analysis_timeframe),
         "gain_mode": "open_close",
         "timeframes": {"1h": h1, "15m": m15, "5m": m5},
     }
 
 
-def build_replay_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff):
+def build_replay_timeframe_payload(symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe="15m"):
     return build_timeframe_payload(
-        symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff
+        symbol, company, gain_pct, candles_1h, candles_15m, candles_5m, cutoff, analysis_timeframe
     )
