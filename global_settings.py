@@ -1,0 +1,60 @@
+from database import get_app_setting, set_app_setting
+
+TIMEFRAME_OPTIONS = ("5m", "15m", "1h")
+TIMEFRAME_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
+YFINANCE_INTERVALS = {"5m": "5m", "15m": "15m", "1h": "60m"}
+DEFAULT_SETTINGS = {
+    "analysis_timeframe": "15m",
+    "min_gain_pct": 3.0,
+    "max_gain_pct": 9.0,
+    "gain_mode": "open_close",
+}
+
+
+def get_global_settings():
+    timeframe = str(get_app_setting("global_analysis_timeframe", DEFAULT_SETTINGS["analysis_timeframe"])).strip().lower()
+    if timeframe not in TIMEFRAME_OPTIONS:
+        timeframe = DEFAULT_SETTINGS["analysis_timeframe"]
+    try:
+        minimum = float(get_app_setting("global_min_gain_pct", DEFAULT_SETTINGS["min_gain_pct"]))
+    except (TypeError, ValueError):
+        minimum = DEFAULT_SETTINGS["min_gain_pct"]
+    try:
+        maximum = float(get_app_setting("global_max_gain_pct", DEFAULT_SETTINGS["max_gain_pct"]))
+    except (TypeError, ValueError):
+        maximum = DEFAULT_SETTINGS["max_gain_pct"]
+    gain_mode = str(get_app_setting("opening_gain_mode", DEFAULT_SETTINGS["gain_mode"])).strip().lower()
+    if gain_mode not in {"open_close", "low_high"}:
+        gain_mode = DEFAULT_SETTINGS["gain_mode"]
+    if not 0 <= minimum <= 100:
+        minimum = DEFAULT_SETTINGS["min_gain_pct"]
+    if not 0 <= maximum <= 100 or maximum < minimum:
+        maximum = max(DEFAULT_SETTINGS["max_gain_pct"], minimum)
+    return {
+        "timeframe": timeframe,
+        "timeframe_minutes": TIMEFRAME_MINUTES[timeframe],
+        "yfinance_interval": YFINANCE_INTERVALS[timeframe],
+        "min_gain_pct": minimum,
+        "max_gain_pct": maximum,
+        "gain_mode": gain_mode,
+    }
+
+
+def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close"):
+    timeframe = str(timeframe).strip().lower()
+    minimum = float(min_gain_pct)
+    maximum = float(max_gain_pct)
+    gain_mode = str(gain_mode).strip().lower()
+    if timeframe not in TIMEFRAME_OPTIONS:
+        raise ValueError("Choose 5m, 15m or 1h.")
+    if not 0 <= minimum <= 100 or not 0 <= maximum <= 100:
+        raise ValueError("Gain percentages must be between 0 and 100.")
+    if minimum > maximum:
+        raise ValueError("Minimum gain cannot exceed maximum gain.")
+    if gain_mode not in {"open_close", "low_high"}:
+        raise ValueError("Invalid gain calculation method.")
+    set_app_setting("global_analysis_timeframe", timeframe)
+    set_app_setting("global_min_gain_pct", f"{minimum:.4f}")
+    set_app_setting("global_max_gain_pct", f"{maximum:.4f}")
+    set_app_setting("opening_gain_mode", gain_mode)
+    return get_global_settings()
