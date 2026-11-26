@@ -209,7 +209,12 @@ def monitor_oxion_reversals(trade_date=None):
                 symbol, token, interval_names[analysis_timeframe],
                 f"{trade_date.isoformat()} 09:15", now.astimezone(IST).strftime("%Y-%m-%d %H:%M")
             )
-            candles = _completed_candles(raw, trade_date, now, analysis_minutes)
+            opening_candles = _completed_candles(raw, trade_date, now, analysis_minutes)
+            if analysis_timeframe == "15m":
+                candles_15m = opening_candles
+            else:
+                raw_15m = get_15m_candles(symbol, token, trade_date, now)
+                candles_15m = _completed_candles(raw_15m, trade_date, now, 15)
             from angelone_provider import get_5m_candles
             raw_1h = get_1h_candles(symbol, token, now)
             candles_1h = _completed_one_hour_candles(raw_1h, now)
@@ -221,7 +226,7 @@ def monitor_oxion_reversals(trade_date=None):
                 and item["timestamp"] + timedelta(minutes=5) <= now
             ]
             eligibility = next(
-                (item for item in candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
+                (item for item in opening_candles if item["timestamp"].time().replace(tzinfo=None) == time(9, 15)),
                 None,
             )
             if not eligibility:
@@ -245,7 +250,7 @@ def monitor_oxion_reversals(trade_date=None):
                 continue
             cutoff = datetime.now(IST)
             readiness = get_timeframe_readiness(
-                candles_1h, candles, candles_5m, cutoff
+                candles_1h, candles_15m, candles_5m, cutoff
             )
             if not readiness["ready"]:
                 stats["waiting_for_data"] += 1
@@ -260,7 +265,7 @@ def monitor_oxion_reversals(trade_date=None):
                 continue
             payload = build_timeframe_payload(
                 symbol, str(stock["company"] or symbol), opening_gain,
-                candles_1h, candles, candles_5m, cutoff
+                candles_1h, candles_15m, candles_5m, cutoff
             )
             if not payload:
                 stats["waiting_for_data"] += 1
@@ -272,7 +277,7 @@ def monitor_oxion_reversals(trade_date=None):
                 })
                 continue
             prepared.append(payload)
-            stock_by_symbol[symbol] = (stock, candles, candles_5m)
+            stock_by_symbol[symbol] = (stock, candles_15m, candles_5m)
             stats["checked"] += 1
         except Exception as exc:
             logger.exception("OxionAI candle preparation failed for %s", symbol)
