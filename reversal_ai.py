@@ -130,7 +130,7 @@ def set_oxion_backup_enabled(enabled):
 
 
 def _price_action_payload(stocks):
-    allowed_stock_fields = ("symbol", "opening_gain_pct", "gain_mode")
+    allowed_stock_fields = ("symbol", "opening_gain_pct", "gain_mode", "analysis_timeframe")
     allowed_candle_fields = ("timestamp", "open", "high", "low", "close", "volume")
     cleaned = []
     for stock in stocks or []:
@@ -301,7 +301,7 @@ def analyze_reversal_candidates(stocks):
                     "Use only supplied timestamps in the timeframe arrays. The reversal_candle_time must equal the latest completed 5M candle timestamp; evidence_candle_times must be exact timestamps from supplied 5M candles.",
                     "BUY requires bullish structure, a controlled pullback, a held support area, a current completed-candle bullish trigger, and valid entry/stop/targets.",
                     "Do not issue stale or already-missed BUY signals.",
-                    "Never alter the 3%-9% selection rule or add symbols.",
+                    "Never alter the configured opening-candle gain filter or add symbols.",
                     "The opening gain is eligibility only, not reversal evidence. Analyse 1H trend → 15M reversal/pullback → 5M trigger; do not issue BUY unless the three timeframes align and the latest completed 5M candle confirms. Do not use or infer any of the four local strategy outputs."
                 ],
                 "stocks": stocks,
