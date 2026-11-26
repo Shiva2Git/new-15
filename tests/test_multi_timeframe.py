@@ -5,7 +5,7 @@ import reversal_ai
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from multi_timeframe import build_timeframe_payload, build_replay_timeframe_payload, get_timeframe_readiness
+from multi_timeframe import aggregate_5m_to_15m, build_timeframe_payload, build_replay_timeframe_payload, get_timeframe_readiness
 from oxion_replay import validate_replay_candidate
 from reversal_ai import _price_action_payload
 
@@ -50,6 +50,33 @@ class MultiTimeframeTests(unittest.TestCase):
             candle("2026-11-23T10:10:00", 100, 103, 99, 102),
             candle("2026-11-23T10:15:00", 102, 105, 101, 104),
         ]
+
+    def test_aggregate_5m_to_15m_uses_three_complete_session_aligned_bars(self):
+        rows = [
+            candle("2026-11-23T09:15:00", 100, 102, 99, 101, 10),
+            candle("2026-11-23T09:20:00", 101, 104, 100, 103, 20),
+            candle("2026-11-23T09:25:00", 103, 105, 102, 104, 30),
+            candle("2026-11-23T09:30:00", 104, 106, 103, 105, 40),
+            candle("2026-11-23T09:35:00", 105, 107, 104, 106, 50),
+            candle("2026-11-23T09:40:00", 106, 108, 105, 107, 60),
+        ]
+        result = aggregate_5m_to_15m(rows, datetime.fromisoformat("2026-11-23T09:45:00+05:30"))
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0]["timestamp"], "2026-11-23T09:15:00+05:30")
+        self.assertEqual((result[0]["open"], result[0]["high"], result[0]["low"], result[0]["close"], result[0]["volume"]), (100.0, 105.0, 99.0, 104.0, 60))
+        self.assertEqual(result[1]["timestamp"], "2026-11-23T09:30:00+05:30")
+        self.assertEqual(result[1]["volume"], 150)
+
+    def test_aggregate_5m_to_15m_drops_incomplete_or_missing_subcandles(self):
+        rows = [
+            candle("2026-11-23T09:15:00"),
+            candle("2026-11-23T09:20:00"),
+            candle("2026-11-23T09:30:00"),
+            candle("2026-11-23T09:35:00"),
+            candle("2026-11-23T09:40:00"),
+        ]
+        result = aggregate_5m_to_15m(rows, datetime.fromisoformat("2026-11-23T09:45:00+05:30"))
+        self.assertEqual([item["timestamp"] for item in result], ["2026-11-23T09:30:00+05:30"])
 
     def test_payload_keeps_separate_timeframes_and_excludes_unfinished_candles(self):
         payload = build_timeframe_payload(
