@@ -5,9 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import pyotp
 import requests
-from SmartApi import SmartConnect
 
 from constant import angelone_configured, get_angelone_credentials
 
@@ -36,6 +34,9 @@ _rate_limit_until = 0.0
 
 def get_angelone_client():
     global _client, _client_date, _session_data
+    import pyotp
+    from SmartApi import SmartConnect
+
     today = datetime.now(IST).date()
     with _client_lock:
         if _client is not None and _client_date == today:
