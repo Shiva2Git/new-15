@@ -6,7 +6,8 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import yfinance as yf
 
-from angelone_provider import angelone_configured, get_15m_candles, get_nse_eq_token_map, get_historical_candles
+from constant import angelone_configured
+from angelone_provider import get_15m_candles, get_nse_eq_token_map, get_historical_candles
 from global_settings import YFINANCE_INTERVALS, TIMEFRAME_MINUTES
 from fib_strategy import FIB_LEVELS, normalize_candle_rows
 
