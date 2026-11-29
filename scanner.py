@@ -120,58 +120,111 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
     start_date = target_date.isoformat()
     end_date = (target_date + timedelta(days=1)).isoformat()
 
-    for offset in range(0, len(tickers), 40):
-        batch = tickers[offset:offset + 40]
-        try:
-            prices = yf.download(
-                tickers=batch,
-                start=start_date,
-                end=end_date,
-                interval=interval,
-                group_by="ticker",
-                auto_adjust=False,
-                prepost=False,
-                progress=False,
-                threads=True,
-                timeout=25
-            )
-        except Exception:
-            logger.exception("Yahoo Finance historical batch failed for %s", target_date)
-            scanned += len(batch)
-            if progress_callback:
-                progress_callback(scanned, len(tickers))
-            continue
+    angelone_rows = {}
+    yahoo_fallback_tickers = set(tickers)
+    angelone_enabled = False
+    try:
+        from constant import angelone_configured
+        angelone_enabled = bool(angelone_configured())
+    except Exception:
+        logger.exception("Could not determine Angel One configuration")
 
-        for ticker in batch:
-            found = first_candle(prices, ticker, target_date, timeframe_minutes)
-            scanned += 1
-            if found:
-                candle, candle_time = found
-                try:
-                    op = float(candle["Open"])
-                    close = float(candle["Close"])
-                    gain = calculate_candle_gain(candle, gain_mode)
-                    if MIN_PRICE <= close <= MAX_PRICE and min_gain_pct <= gain <= max_gain_pct:
-                        item = metadata[ticker]
-                        results.append({
-                            "symbol": item["symbol"],
-                            "company": item["company"],
-                            "candle_time": candle_time.isoformat(),
-                            "open": op,
-                            "high": float(candle["High"]),
-                            "low": float(candle["Low"]),
-                            "close": close,
-                            "volume": int(candle.get("Volume", 0) or 0),
-                            "gain_pct": round(gain, 3),
-                            "gain_mode": gain_mode,
-                            "analysis_timeframe": timeframe,
-                            "min_gain_pct": float(min_gain_pct),
-                            "max_gain_pct": float(max_gain_pct)
-                        })
-                except (TypeError, ValueError, KeyError):
-                    logger.exception("Invalid candle: %s", ticker)
-            if progress_callback and (scanned % 10 == 0 or scanned == len(tickers)):
-                progress_callback(scanned, len(tickers))
+    if angelone_enabled:
+        try:
+            from angelone_provider import get_historical_candles, get_nse_eq_token_map
+            token_map = get_nse_eq_token_map([item["symbol"] for item in universe])
+            angel_interval = {"5m": "FIVE_MINUTE", "15m": "FIFTEEN_MINUTE", "1h": "ONE_HOUR"}[timeframe]
+            from_time = f"{start_date} 09:15"
+            to_time = f"{target_date.isoformat()} 15:30"
+            for ticker in tickers:
+                symbol = metadata[ticker]["symbol"]
+                token = token_map.get(symbol)
+                if token:
+                    try:
+                        raw = get_historical_candles(symbol, token, angel_interval, from_time, to_time)
+                        rows = []
+                        for row in raw or []:
+                            if len(row) < 6:
+                                continue
+                            stamp = pd.Timestamp(row[0])
+                            stamp = stamp.tz_localize(IST) if stamp.tzinfo is None else stamp.tz_convert(IST)
+                            rows.append({
+                                "Open": float(row[1]), "High": float(row[2]),
+                                "Low": float(row[3]), "Close": float(row[4]),
+                                "Volume": int(float(row[5] or 0)),
+                            } | {"timestamp": stamp})
+                        if rows:
+                            frame = pd.DataFrame(rows).set_index("timestamp").sort_index()
+                            found = first_candle(frame, ticker, target_date, timeframe_minutes)
+                            if found:
+                                angelone_rows[ticker] = found
+                                yahoo_fallback_tickers.discard(ticker)
+                    except Exception as exc:
+                        logger.warning("Angel One scan failed for %s; Yahoo Finance fallback will be used: %s", symbol, exc)
+                if progress_callback:
+                    progress_callback(len(angelone_rows), len(tickers))
+        except Exception:
+            logger.exception("Angel One primary scan setup failed; falling back to Yahoo Finance")
+
+    yahoo_prices = None
+    if yahoo_fallback_tickers:
+        fallback_list = [ticker for ticker in tickers if ticker in yahoo_fallback_tickers]
+        for offset in range(0, len(fallback_list), 40):
+            batch = fallback_list[offset:offset + 40]
+            try:
+                prices = yf.download(
+                    tickers=batch,
+                    start=start_date,
+                    end=end_date,
+                    interval=interval,
+                    group_by="ticker",
+                    auto_adjust=False,
+                    prepost=False,
+                    progress=False,
+                    threads=True,
+                    timeout=25
+                )
+                if prices is not None and not prices.empty:
+                    if yahoo_prices is None:
+                        yahoo_prices = {}
+                    for ticker in batch:
+                        found = first_candle(prices, ticker, target_date, timeframe_minutes)
+                        if found:
+                            yahoo_prices[ticker] = found
+            except Exception:
+                logger.exception("Yahoo Finance fallback batch failed for %s", target_date)
+
+    for ticker in tickers:
+        found = angelone_rows.get(ticker) or (yahoo_prices or {}).get(ticker)
+        scanned += 1
+        if found:
+            candle, candle_time = found
+            try:
+                op = float(candle["Open"])
+                close = float(candle["Close"])
+                gain = calculate_candle_gain(candle, gain_mode)
+                if MIN_PRICE <= close <= MAX_PRICE and min_gain_pct <= gain <= max_gain_pct:
+                    item = metadata[ticker]
+                    results.append({
+                        "symbol": item["symbol"],
+                        "company": item["company"],
+                        "candle_time": candle_time.isoformat(),
+                        "open": op,
+                        "high": float(candle["High"]),
+                        "low": float(candle["Low"]),
+                        "close": close,
+                        "volume": int(candle.get("Volume", 0) or 0),
+                        "gain_pct": round(gain, 3),
+                        "gain_mode": gain_mode,
+                        "analysis_timeframe": timeframe,
+                        "min_gain_pct": float(min_gain_pct),
+                        "max_gain_pct": float(max_gain_pct),
+                        "data_source": "Angel One SmartAPI" if ticker in angelone_rows else "Yahoo Finance fallback",
+                    })
+            except (TypeError, ValueError, KeyError):
+                logger.exception("Invalid candle: %s", ticker)
+        if progress_callback and (scanned % 10 == 0 or scanned == len(tickers)):
+            progress_callback(scanned, len(tickers))
 
     results.sort(key=lambda item: item["gain_pct"], reverse=True)
     return results, scanned
