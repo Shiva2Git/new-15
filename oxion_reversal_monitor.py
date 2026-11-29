@@ -70,8 +70,6 @@ def _get_candles_with_yfinance_fallback(fetcher, symbol, interval, now):
     try:
         return fetcher(), "Angel One SmartAPI"
     except Exception as angel_error:
-        if not _is_rate_limit_error(angel_error):
-            raise
         try:
             fallback_rows = _download_yfinance_candles(symbol, interval, now)
             return fallback_rows, "Yahoo Finance fallback after Angel One rate limit"
