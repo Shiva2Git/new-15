@@ -77,6 +77,8 @@ def scheduled_news_digest():
 
 
 def scheduled_fibonacci_monitor():
+    if not get_global_settings()["strategy_2_enabled"]:
+        return
     now = datetime.now(IST)
     if now.weekday() >= 5 or not (time(9, 46) <= now.time() <= time(15, 31)):
         return
@@ -87,6 +89,8 @@ def scheduled_fibonacci_monitor():
         logger.exception("Scheduled Fibonacci monitor failed")
 
 def scheduled_opening_range_monitor():
+    if not get_global_settings()["strategy_1_enabled"]:
+        return
     now = datetime.now(IST)
     if now.weekday() >= 5 or not (time(9, 46) <= now.time() <= time(10, 5)):
         return
@@ -99,6 +103,8 @@ def scheduled_opening_range_monitor():
 
 
 def scheduled_bullish_reversal_monitor():
+    if not get_global_settings()["strategy_3_enabled"]:
+        return
     now = datetime.now(IST)
     if now.weekday() >= 5 or not (time(10, 0) <= now.time() <= time(15, 31)):
         return
@@ -111,6 +117,8 @@ def scheduled_bullish_reversal_monitor():
 
 
 def scheduled_box_range_monitor():
+    if not get_global_settings()["strategy_4_enabled"]:
+        return
     now = datetime.now(IST)
     if now.weekday() >= 5 or not (time(9, 46) <= now.time() <= time(15, 31)):
         return
