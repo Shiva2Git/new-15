@@ -9,11 +9,15 @@ from fib_strategy import normalize_candle_rows
 
 from telegram_alerts import send_bullish_reversal_alert
 
+from global_settings import get_global_settings
+
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
 
 
 def monitor_bullish_reversal_watchlist(trade_date=None):
+    if not get_global_settings()["strategy_3_enabled"]:
+        return {"enabled": False, "checked": 0, "alerts_sent": 0, "errors": ["Price Action Bullish Reversal strategy is disabled in Global Settings."]}
     now = datetime.now(IST)
     trade_date = trade_date or now.date()
     if isinstance(trade_date, datetime):
