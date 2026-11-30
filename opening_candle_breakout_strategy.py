@@ -61,34 +61,50 @@ def aggregate_to_timeframe(candles, timeframe_minutes):
     return output
 
 
-def detect_opening_candle_high_breakout(candles, timeframe_minutes, now=None, trade_date=None):
+def detect_opening_candle_high_breakout(
+    candles, timeframe_minutes, now=None, trade_date=None, confirmation_candles=None
+):
     if timeframe_minutes not in (15, 60):
         raise ValueError("timeframe_minutes must be 15 or 60.")
-    rows = normalize_rows(candles, trade_date)
+    opening_rows = normalize_rows(candles, trade_date)
+    confirmation_rows = normalize_rows(
+        candles if confirmation_candles is None else confirmation_candles,
+        trade_date,
+    )
     if now is not None:
         current = now.replace(tzinfo=IST) if now.tzinfo is None else now.astimezone(IST)
-        rows = [row for row in rows if row["timestamp"] + timedelta(minutes=timeframe_minutes) <= current]
-    for day in sorted({row["timestamp"].date() for row in rows}):
+        confirmation_rows = [
+            row for row in confirmation_rows
+            if row["timestamp"] + timedelta(minutes=5) <= current
+        ]
+    for day in sorted({row["timestamp"].date() for row in opening_rows}):
         opening_start = datetime.combine(day, SESSION_OPEN, tzinfo=IST)
-        opening = next((row for row in rows if row["timestamp"] == opening_start), None)
+        opening = next((row for row in opening_rows if row["timestamp"] == opening_start), None)
         if opening is None or float(opening["high"]) <= float(opening["low"]):
             continue
         opening_end = opening_start + timedelta(minutes=timeframe_minutes)
-        for candle in rows:
-            if candle["timestamp"] >= opening_end and float(candle["close"]) > float(opening["high"]):
+        for candle in confirmation_rows:
+            close = float(candle["close"])
+            candle_open = float(candle["open"])
+            if (
+                candle["timestamp"] >= opening_end
+                and close > float(opening["high"])
+                and close > candle_open
+            ):
                 return {
                     "timeframe": "15m" if timeframe_minutes == 15 else "1h",
                     "timeframe_minutes": timeframe_minutes,
+                    "confirmation_timeframe": "5m",
                     "opening_candle_time": opening_start,
                     "opening_candle_end": opening_end,
                     "opening_high": float(opening["high"]),
                     "opening_low": float(opening["low"]),
                     "breakout_candle_time": candle["timestamp"],
-                    "breakout_open": float(candle["open"]),
+                    "breakout_open": candle_open,
                     "breakout_high": float(candle["high"]),
                     "breakout_low": float(candle["low"]),
-                    "breakout_close": float(candle["close"]),
-                    "entry_price": float(candle["close"]),
+                    "breakout_close": close,
+                    "entry_price": close,
                     "stop_price": float(opening["low"]),
                 }
     return None
