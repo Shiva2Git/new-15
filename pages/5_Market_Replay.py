@@ -14,6 +14,7 @@ from opening_range_strategy import detect_opening_range_buy, is_opening_gain_eli
 from bullish_reversal_strategy import detect_bullish_reversal_breakout
 from fib_strategy import calculate_fib_levels, detect_fib_reversal_sequences
 from box_range_strategy import detect_box_range_breakout
+from opening_candle_breakout_strategy import detect_opening_candle_high_breakout
 from telegram_alerts import send_market_replay_buy_alert
 from stock_chart import build_stock_chart
 from reversal_ai import analyze_replay_reversal_candidates, get_active_reversal_provider
@@ -266,6 +267,9 @@ if start_market:
             candles_5m_by_symbol[symbol] = rows_5m
         if rows_1h:
             candles_1h_by_symbol[symbol] = rows_1h
+            timeline.update(row["timestamp"] + timedelta(minutes=60) for row in rows_1h if row["timestamp"].astimezone(IST).date() == selected_day)
+        if rows_15m:
+            timeline.update(row["timestamp"] + timedelta(minutes=15) for row in rows_15m if row["timestamp"].astimezone(IST).date() == selected_day)
         session_close = datetime.combine(selected_day, time(15, 30), tzinfo=IST)
         rows = [
             row for row in rows
@@ -300,6 +304,7 @@ if start_market:
             "strategy_2_enabled": GLOBAL_SETTINGS["strategy_2_enabled"],
             "strategy_3_enabled": GLOBAL_SETTINGS["strategy_3_enabled"],
             "strategy_4_enabled": GLOBAL_SETTINGS["strategy_4_enabled"],
+            "strategy_5_enabled": GLOBAL_SETTINGS.get("strategy_5_enabled", True),
             "candles_5m_by_symbol": candles_5m_by_symbol,
             "candles_1h_by_symbol": candles_1h_by_symbol,
             "symbols": sorted(candles_by_symbol),
@@ -483,6 +488,21 @@ def _process_replay_step(state, step_index):
                     f"Bullish close above consolidation box ₹{box_signal['box_high']:.2f}, followed by bullish retest hold · box low ₹{box_signal['box_low']:.2f} · {box_signal['box_candles']} box candles · upper/lower touches {box_signal['upper_touches']}/{box_signal['lower_touches']} · global opening gain {gain:.2f}%",
                 )
             processed_map[symbol] = strategy_stamp.isoformat()
+    if state.get("strategy_5_enabled", True):
+        eligible_symbols = {item["symbol"] for item in state.get("eligible_symbols", [])}
+        for symbol in eligible_symbols:
+            rows_15m = state.get("candles_15m_by_symbol", {}).get(symbol, [])
+            rows_1h = state.get("candles_1h_by_symbol", {}).get(symbol, [])
+            signal_15m = detect_opening_candle_high_breakout(rows_15m, 15, now=stamp, trade_date=trade_day)
+            signal_1h = detect_opening_candle_high_breakout(rows_1h, 60, now=stamp, trade_date=trade_day)
+            for signal in (signal_15m, signal_1h):
+                if not signal or signal["breakout_candle_time"] + timedelta(minutes=signal["timeframe_minutes"]) > stamp:
+                    continue
+                _send_replay_signal(
+                    state, symbol, f"Strategy 5 · {signal['timeframe']} Opening High Breakout",
+                    signal["breakout_candle_time"], signal["entry_price"], signal["stop_price"],
+                    f"First {signal['timeframe']} candle high ₹{signal['opening_high']:.2f} / low ₹{signal['opening_low']:.2f}; completed breakout candle closed at ₹{signal['breakout_close']:.2f}.",
+                )
     _process_oxion_replay_step(state, stamp)
 
 
