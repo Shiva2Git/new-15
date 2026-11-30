@@ -119,7 +119,7 @@ def fetch_selected_stock_candles(symbol, trade_date, timeframe="15m"):
     return frame, source
 
 
-def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high, timeframe="15m"):
+def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high, timeframe="15m", opening_ranges=None):
     if frame is None or frame.empty:
         raise ValueError("No candles are available for this stock and date.")
 
@@ -143,8 +143,9 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high, time
     levels = {ratio: high - price_range * ratio for ratio in CHART_LEVELS}
     candle_min = float(frame["low"].min())
     candle_max = float(frame["high"].max())
-    visible_min = min(candle_min, min(levels.values()))
-    visible_max = max(candle_max, max(levels.values()))
+    range_levels = [float(value) for item in (opening_ranges or []) for value in (item.get("high"), item.get("low")) if value is not None]
+    visible_min = min([candle_min, *levels.values(), *range_levels])
+    visible_max = max([candle_max, *levels.values(), *range_levels])
     padding = max((visible_max - visible_min) * 0.07, abs(last_close) * 0.001, 0.05)
     y_min = visible_min - padding
     y_max = visible_max + padding
@@ -220,6 +221,22 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high, time
             row=1,
             col=1,
         )
+
+    for opening_range in opening_ranges or []:
+        label = str(opening_range.get("label", "Opening"))
+        for side, value in (("HIGH", opening_range.get("high")), ("LOW", opening_range.get("low"))):
+            if value is None:
+                continue
+            price = float(value)
+            figure.add_hline(
+                y=price,
+                line={"color": "#3b82f6", "width": 2.2, "dash": "solid"},
+                annotation_text=f"{label} {side}  ₹{price:,.2f}",
+                annotation_position="top left" if side == "HIGH" else "bottom left",
+                annotation_font={"color": "#60a5fa", "size": 11},
+                row=1,
+                col=1,
+            )
 
     figure.add_hline(
         y=last_close,
