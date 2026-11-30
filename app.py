@@ -264,6 +264,23 @@ if selected_rows:
                 f"Full session displayed · first candle: {first_candle_time} IST · "
                 f"last candle: {last_candle_time} IST · {len(chart_view)} candles"
             )
+            opening_ranges = []
+            if global_settings.get("strategy_5_enabled", True):
+                for range_timeframe, range_label in (("15m", "15M"), ("1h", "1H")):
+                    range_frame, _ = load_selected_chart(selected_symbol, selected_date.isoformat(), range_timeframe)
+                    if range_frame is None or range_frame.empty:
+                        continue
+                    first_range = range_frame[
+                        pd.to_datetime(range_frame["timestamp"]).dt.tz_convert(IST).dt.strftime("%H:%M") == "09:15"
+                    ]
+                    if first_range.empty:
+                        continue
+                    first_bar = first_range.iloc[0]
+                    opening_ranges.append({
+                        "label": range_label,
+                        "high": float(first_bar["high"]),
+                        "low": float(first_bar["low"]),
+                    })
             chart_figure = build_stock_chart(
                 chart_view,
                 selected_symbol,
@@ -271,6 +288,7 @@ if selected_rows:
                 float(detail["low"]),
                 float(detail["high"]),
                 selected_timeframe,
+                opening_ranges=opening_ranges,
             )
             st.plotly_chart(
                 chart_figure,
