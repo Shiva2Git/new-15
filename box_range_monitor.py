@@ -37,11 +37,15 @@ def send_box_range_breakout_alert(alert):
         raise RuntimeError(result.get("description", "Telegram rejected the CRT alert."))
     return result
 
+from global_settings import get_global_settings
+
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
 
 
 def monitor_box_range_watchlist(trade_date=None):
+    if not get_global_settings()["strategy_4_enabled"]:
+        return {"enabled": False, "checked": 0, "alerts_sent": 0, "errors": ["Box Range Breakout strategy is disabled in Global Settings."]}
     now = datetime.now(IST)
     trade_date = trade_date or now.date()
     if isinstance(trade_date, datetime):
