@@ -92,3 +92,46 @@ def detect_opening_candle_high_breakout(candles, timeframe_minutes, now=None, tr
                     "stop_price": float(opening["low"]),
                 }
     return None
+
+
+
+def backtest_opening_candle_high_breakout(candles, timeframe_minutes, target_r=2.0, trade_date=None):
+    rows = normalize_rows(candles, trade_date)
+    signal = detect_opening_candle_high_breakout(rows, timeframe_minutes, trade_date=trade_date)
+    if not signal:
+        return None
+    risk = float(signal["entry_price"]) - float(signal["stop_price"])
+    if risk <= 0:
+        return None
+    target = float(signal["entry_price"]) + float(target_r) * risk
+    signal_index = next(
+        (index for index, row in enumerate(rows) if row["timestamp"] == signal["breakout_candle_time"]),
+        None,
+    )
+    if signal_index is None:
+        return None
+    exit_price = float(rows[-1]["close"])
+    exit_time = rows[-1]["timestamp"]
+    outcome = "OPEN"
+    for candle in rows[signal_index + 1:]:
+        stop_hit = float(candle["low"]) <= float(signal["stop_price"])
+        target_hit = float(candle["high"]) >= target
+        if stop_hit and target_hit:
+            exit_price, exit_time, outcome = float(signal["stop_price"]), candle["timestamp"], "LOSS"
+            break
+        if stop_hit:
+            exit_price, exit_time, outcome = float(signal["stop_price"]), candle["timestamp"], "LOSS"
+            break
+        if target_hit:
+            exit_price, exit_time, outcome = target, candle["timestamp"], "WIN"
+            break
+    realized_r = (exit_price - float(signal["entry_price"])) / risk
+    return {
+        **signal,
+        "target_price": target,
+        "exit_price": exit_price,
+        "exit_time": exit_time,
+        "outcome": outcome,
+        "realized_r": realized_r,
+        "return_pct": (exit_price - float(signal["entry_price"])) / float(signal["entry_price"]) * 100.0,
+    }
