@@ -10,6 +10,7 @@ from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
 from box_range_monitor import monitor_box_range_watchlist
+from opening_candle_breakout_monitor import monitor_opening_candle_breakout_watchlist
 from oxion_reversal_monitor import monitor_oxion_reversals
 from scanner import scan_nifty500
 from global_settings import get_global_settings
@@ -130,6 +131,19 @@ def scheduled_box_range_monitor():
 
 
 
+def scheduled_opening_candle_breakout_monitor():
+    if not get_global_settings().get("strategy_5_enabled", True):
+        return
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(9, 30) <= now.time() <= time(15, 31)):
+        return
+    try:
+        result = monitor_opening_candle_breakout_watchlist(now.date())
+        logger.info("Strategy 5 opening-candle breakout monitor completed: %s", result)
+    except Exception:
+        logger.exception("Scheduled Strategy 5 opening-candle breakout monitor failed")
+
+
 def scheduled_oxion_reversal_monitor():
     now = datetime.now(IST)
     settings = get_global_settings()
@@ -174,6 +188,10 @@ def start_scheduler():
         scheduled_oxion_reversal_monitor,
         "interval", seconds=60,
         id="oxion_reversal_monitor_global_timeframe", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_opening_candle_breakout_monitor, "interval", seconds=60,
+        id="opening_candle_breakout_strategy_5_60s", **common_options
     )
     _scheduler.add_job(
         scheduled_fibonacci_monitor, "interval", seconds=60,
