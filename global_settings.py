@@ -68,7 +68,7 @@ def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_
     set_app_setting("global_max_gain_pct", f"{maximum:.4f}")
     set_app_setting("opening_gain_mode", gain_mode)
     if strategy_flags is not None:
-        for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled"):
+        for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled"):
             if key in strategy_flags:
                 set_app_setting(key, "1" if bool(strategy_flags[key]) else "0")
     return get_global_settings()
