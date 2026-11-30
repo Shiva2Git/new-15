@@ -19,11 +19,14 @@ from bullish_reversal_strategy import backtest_bullish_reversal_breakout
 from opening_range_strategy import backtest_opening_range_buy, is_opening_gain_eligible, opening_candle_gain_pct
 from telegram_alerts import send_backtest_report
 from yfinance_backtest_data import download_yfinance_15m_batch
+from global_settings import get_global_settings
 
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
 BATCH_SIZE = 20
 STATE_PREFIX = "unified_yf_backtest_pipeline_v2_"
+GLOBAL_SETTINGS = get_global_settings()
+STRATEGY_FLAG_KEYS = ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled")
 
 st.set_page_config(page_title="Unified Strategy Backtest", page_icon="🧪", layout="wide")
 st.title("🧪 Unified Historical Backtest")
@@ -173,6 +176,7 @@ if start:
         "selected_day": selected_day.isoformat(),
         "universe_count": len(universe),
         "data_source": SOURCE,
+        "strategy_flags": {key: GLOBAL_SETTINGS[key] for key in STRATEGY_FLAG_KEYS},
     }
     save_pipeline(pipeline)
     st.rerun()
@@ -249,7 +253,8 @@ if status == "backtesting":
     eligible_count = 0
     opening_filter_rejected = 0
     missing_opening_candle_count = 0
-    progress = st.progress(0, text="Applying the 09:15–09:30 fifteen-minute 3%–9% filter, then running all three strategies...")
+    strategy_flags = pipeline.get("strategy_flags") or {key: True for key in STRATEGY_FLAG_KEYS}
+    progress = st.progress(0, text="Applying the opening filter, then running enabled strategies...")
 
     for index, symbol in enumerate(symbols, start=1):
         try:
@@ -279,25 +284,27 @@ if status == "backtesting":
             eligible_count += 1
             first_candle_gain = opening_candle_gain_pct(eligibility_candle)
 
-            opening_result = backtest_opening_range_buy(candles, 2.0)
-            if opening_result:
-                results.append({
-                    "date": selected_day.isoformat(),
-                    "symbol": symbol,
-                    "company": company_by_symbol.get(symbol, symbol),
-                    "strategy": "Strategy 1 · Opening Range",
-                    "eligibility_15m_gain_pct": first_candle_gain,
-                    "signal_time": opening_result["breakout_candle_time"].strftime("%H:%M"),
-                    "fib_level": "—",
-                    "entry": float(opening_result["entry_price"]),
-                    "stop": float(opening_result["stop_price"]),
-                    "target": float(opening_result["target_price"]),
-                    "exit": float(opening_result["exit_price"]),
-                    "exit_time": opening_result["exit_time"].strftime("%H:%M"),
-                    "outcome": opening_result["outcome"],
-                    "return_pct": float(opening_result["return_pct"]),
-                    "realized_r": float(opening_result["realized_r"]),
-                })
+            if strategy_flags.get("strategy_1_enabled", True):
+                opening_result = backtest_opening_range_buy(candles, 2.0)
+                if opening_result:
+                    results.append({
+                        "date": selected_day.isoformat(),
+                        "symbol": symbol,
+                        "company": company_by_symbol.get(symbol, symbol),
+                        "strategy": "Strategy 1 · Opening Range",
+                        "eligibility_15m_gain_pct": first_candle_gain,
+                        "signal_time": opening_result["breakout_candle_time"].strftime("%H:%M"),
+                        "fib_level": "—",
+                        "entry": float(opening_result["entry_price"]),
+                        "stop": float(opening_result["stop_price"]),
+                        "target": float(opening_result["target_price"]),
+                        "exit": float(opening_result["exit_price"]),
+                        "exit_time": opening_result["exit_time"].strftime("%H:%M"),
+                        "outcome": opening_result["outcome"],
+                        "return_pct": float(opening_result["return_pct"]),
+                        "realized_r": float(opening_result["realized_r"]),
+                    })
+
 
             opening = next(
                 (
@@ -306,78 +313,84 @@ if status == "backtesting":
                 ),
                 None,
             )
-            reversal_result = backtest_bullish_reversal_breakout(candles, 2.0, selected_day, eligibility_candle)
-            if reversal_result:
-                results.append({
-                    "date": selected_day.isoformat(),
-                    "symbol": symbol,
-                    "company": company_by_symbol.get(symbol, symbol),
-                    "strategy": "Strategy 3 · Price Action Reversal",
-                    "eligibility_15m_gain_pct": first_candle_gain,
-                    "signal_time": reversal_result["confirmation_candle_time"].strftime("%H:%M"),
-                    "fib_level": "No Fib sweep required",
-                    "entry": float(reversal_result["entry_price"]),
-                    "stop": float(reversal_result["stop_price"]),
-                    "target": float(reversal_result["target_price"]),
-                    "exit": float(reversal_result["exit_price"]),
-                    "exit_time": reversal_result["exit_time"].strftime("%H:%M"),
-                    "outcome": reversal_result["outcome"],
-                    "return_pct": float(reversal_result["return_pct"]),
-                    "realized_r": float(reversal_result["realized_r"]),
-                    "support_level": float(reversal_result["support_level"]),
-                    "rejection_low": float(reversal_result["rejection_low"]),
-                    "structure_shift_time": reversal_result["structure_shift_time"].strftime("%H:%M"),
-                    "breakout_level": float(reversal_result["breakout_level"]),
-                    "retest_time": reversal_result["retest_candle_time"].strftime("%H:%M"),
-                    "quality_score": str(reversal_result["quality_score"]) + "/" + str(reversal_result["quality_max_score"]),
-                    "quality_label": reversal_result["quality_label"],
-                })
-
-            box_result = backtest_box_range_breakout(candles, 2.0)
-            if box_result:
-                results.append({
-                    "date": selected_day.isoformat(),
-                    "symbol": symbol,
-                    "company": company_by_symbol.get(symbol, symbol),
-                    "strategy": "Strategy 4 · Box Range Breakout + Retest",
-                    "eligibility_15m_gain_pct": first_candle_gain,
-                    "signal_time": box_result["signal_time"].strftime("%H:%M"),
-                    "fib_level": f"Box ₹{box_result['box_low']:.2f}–₹{box_result['box_high']:.2f}",
-                    "entry": float(box_result["entry_price"]),
-                    "stop": float(box_result["stop_price"]),
-                    "target": float(box_result["target_price"]),
-                    "exit": float(box_result["exit_price"]),
-                    "exit_time": box_result["exit_time"].strftime("%H:%M"),
-                    "outcome": box_result["outcome"],
-                    "return_pct": float(box_result["return_pct"]),
-                    "realized_r": float(box_result["realized_r"]),
-                    "box_candles": int(box_result["box_candles"]),
-                    "upper_touches": int(box_result["upper_touches"]),
-                    "lower_touches": int(box_result["lower_touches"]),
-                })
-            if opening:
-                fib_levels = calculate_fib_levels(opening["low"], opening["high"])
-                fib_results = backtest_fib_reversal_sequences(candles, fib_levels, 1.0)
-                if fib_results:
-                    fib_result = fib_results[0]
-                    risk = float(fib_result["entry_price"]) - float(fib_result["stop_price"])
+            if strategy_flags.get("strategy_3_enabled", True):
+                reversal_result = backtest_bullish_reversal_breakout(candles, 2.0, selected_day, eligibility_candle)
+                if reversal_result:
                     results.append({
                         "date": selected_day.isoformat(),
                         "symbol": symbol,
                         "company": company_by_symbol.get(symbol, symbol),
-                        "strategy": "Strategy 2 · Fibonacci Reversal",
+                        "strategy": "Strategy 3 · Price Action Reversal",
                         "eligibility_15m_gain_pct": first_candle_gain,
-                        "signal_time": fib_result["candle_time"].strftime("%H:%M"),
-                        "fib_level": f"{fib_result['fib_ratio']:.3f} · ₹{fib_result['fib_price']:.2f}",
-                        "entry": float(fib_result["entry_price"]),
-                        "stop": float(fib_result["stop_price"]),
-                        "target": float(fib_result["target_price"]),
-                        "exit": float(fib_result["exit_price"]),
-                        "exit_time": fib_result["exit_time"].strftime("%H:%M"),
-                        "outcome": fib_result["outcome"],
-                        "return_pct": float(fib_result["return_pct"]),
-                        "realized_r": (float(fib_result["exit_price"]) - float(fib_result["entry_price"])) / risk if risk > 0 else 0.0,
+                        "signal_time": reversal_result["confirmation_candle_time"].strftime("%H:%M"),
+                        "fib_level": "No Fib sweep required",
+                        "entry": float(reversal_result["entry_price"]),
+                        "stop": float(reversal_result["stop_price"]),
+                        "target": float(reversal_result["target_price"]),
+                        "exit": float(reversal_result["exit_price"]),
+                        "exit_time": reversal_result["exit_time"].strftime("%H:%M"),
+                        "outcome": reversal_result["outcome"],
+                        "return_pct": float(reversal_result["return_pct"]),
+                        "realized_r": float(reversal_result["realized_r"]),
+                        "support_level": float(reversal_result["support_level"]),
+                        "rejection_low": float(reversal_result["rejection_low"]),
+                        "structure_shift_time": reversal_result["structure_shift_time"].strftime("%H:%M"),
+                        "breakout_level": float(reversal_result["breakout_level"]),
+                        "retest_time": reversal_result["retest_candle_time"].strftime("%H:%M"),
+                        "quality_score": str(reversal_result["quality_score"]) + "/" + str(reversal_result["quality_max_score"]),
+                        "quality_label": reversal_result["quality_label"],
                     })
+
+
+            if strategy_flags.get("strategy_4_enabled", True):
+                box_result = backtest_box_range_breakout(candles, 2.0)
+                if box_result:
+                    results.append({
+                        "date": selected_day.isoformat(),
+                        "symbol": symbol,
+                        "company": company_by_symbol.get(symbol, symbol),
+                        "strategy": "Strategy 4 · Box Range Breakout + Retest",
+                        "eligibility_15m_gain_pct": first_candle_gain,
+                        "signal_time": box_result["signal_time"].strftime("%H:%M"),
+                        "fib_level": f"Box ₹{box_result['box_low']:.2f}–₹{box_result['box_high']:.2f}",
+                        "entry": float(box_result["entry_price"]),
+                        "stop": float(box_result["stop_price"]),
+                        "target": float(box_result["target_price"]),
+                        "exit": float(box_result["exit_price"]),
+                        "exit_time": box_result["exit_time"].strftime("%H:%M"),
+                        "outcome": box_result["outcome"],
+                        "return_pct": float(box_result["return_pct"]),
+                        "realized_r": float(box_result["realized_r"]),
+                        "box_candles": int(box_result["box_candles"]),
+                        "upper_touches": int(box_result["upper_touches"]),
+                        "lower_touches": int(box_result["lower_touches"]),
+                    })
+
+            if opening and strategy_flags.get("strategy_2_enabled", True):
+                if opening:
+                    fib_levels = calculate_fib_levels(opening["low"], opening["high"])
+                    fib_results = backtest_fib_reversal_sequences(candles, fib_levels, 1.0)
+                    if fib_results:
+                        fib_result = fib_results[0]
+                        risk = float(fib_result["entry_price"]) - float(fib_result["stop_price"])
+                        results.append({
+                            "date": selected_day.isoformat(),
+                            "symbol": symbol,
+                            "company": company_by_symbol.get(symbol, symbol),
+                            "strategy": "Strategy 2 · Fibonacci Reversal",
+                            "eligibility_15m_gain_pct": first_candle_gain,
+                            "signal_time": fib_result["candle_time"].strftime("%H:%M"),
+                            "fib_level": f"{fib_result['fib_ratio']:.3f} · ₹{fib_result['fib_price']:.2f}",
+                            "entry": float(fib_result["entry_price"]),
+                            "stop": float(fib_result["stop_price"]),
+                            "target": float(fib_result["target_price"]),
+                            "exit": float(fib_result["exit_price"]),
+                            "exit_time": fib_result["exit_time"].strftime("%H:%M"),
+                            "outcome": fib_result["outcome"],
+                            "return_pct": float(fib_result["return_pct"]),
+                            "realized_r": (float(fib_result["exit_price"]) - float(fib_result["entry_price"])) / risk if risk > 0 else 0.0,
+                        })
+
         except Exception as exc:
             errors.append(f"{symbol}: backtest error: {str(exc)[:180]}")
         progress.progress(index / max(len(symbols), 1), text=f"Backtesting {symbol} · {index:,}/{len(symbols):,}")
