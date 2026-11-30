@@ -263,8 +263,14 @@ if start_market:
         else:
             rows = rows_15m
         rows_1h = get_historical_1h_candles(symbol, None, SOURCE)
+        rows_5m = [
+            row for row in rows_5m
+            if row["timestamp"].astimezone(IST).date() == selected_day
+            and time(9, 15) <= row["timestamp"].astimezone(IST).time().replace(tzinfo=None) < time(15, 30)
+        ]
         if rows_5m:
             candles_5m_by_symbol[symbol] = rows_5m
+            timeline.update(row["timestamp"] + timedelta(minutes=5) for row in rows_5m)
         if rows_1h:
             candles_1h_by_symbol[symbol] = rows_1h
             timeline.update(row["timestamp"] + timedelta(minutes=60) for row in rows_1h if row["timestamp"].astimezone(IST).date() == selected_day)
@@ -493,15 +499,20 @@ def _process_replay_step(state, step_index):
         for symbol in eligible_symbols:
             rows_15m = state.get("candles_15m_by_symbol", {}).get(symbol, [])
             rows_1h = state.get("candles_1h_by_symbol", {}).get(symbol, [])
-            signal_15m = detect_opening_candle_high_breakout(rows_15m, 15, now=stamp, trade_date=trade_day)
-            signal_1h = detect_opening_candle_high_breakout(rows_1h, 60, now=stamp, trade_date=trade_day)
+            rows_5m = state.get("candles_5m_by_symbol", {}).get(symbol, [])
+            signal_15m = detect_opening_candle_high_breakout(
+                rows_15m, 15, now=stamp, trade_date=trade_day, confirmation_candles=rows_5m
+            )
+            signal_1h = detect_opening_candle_high_breakout(
+                rows_1h, 60, now=stamp, trade_date=trade_day, confirmation_candles=rows_5m
+            )
             for signal in (signal_15m, signal_1h):
                 if not signal or signal["breakout_candle_time"] + timedelta(minutes=signal["timeframe_minutes"]) > stamp:
                     continue
                 _send_replay_signal(
                     state, symbol, f"Strategy 5 · {signal['timeframe']} Opening High Breakout",
                     signal["breakout_candle_time"], signal["entry_price"], signal["stop_price"],
-                    f"First {signal['timeframe']} candle high ₹{signal['opening_high']:.2f} / low ₹{signal['opening_low']:.2f}; completed breakout candle closed at ₹{signal['breakout_close']:.2f}.",
+                    f"First {signal['timeframe']} candle high ₹{signal['opening_high']:.2f} / low ₹{signal['opening_low']:.2f}; green 5m confirmation candle opened at ₹{signal['breakout_open']:.2f} and closed above the level at ₹{signal['breakout_close']:.2f}.",
                 )
     _process_oxion_replay_step(state, stamp)
 
