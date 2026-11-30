@@ -12,6 +12,7 @@ DEFAULT_SETTINGS = {
     "strategy_2_enabled": True,
     "strategy_3_enabled": True,
     "strategy_4_enabled": True,
+    "strategy_5_enabled": True,
 }
 
 
@@ -36,7 +37,7 @@ def get_global_settings():
         maximum = max(DEFAULT_SETTINGS["max_gain_pct"], minimum)
     strategy_flags = {
         key: str(get_app_setting(key, "1")).strip().lower() not in {"0", "false", "off", "no"}
-        for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled")
+        for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled")
     }
     return {
         **strategy_flags,
