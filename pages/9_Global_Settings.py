@@ -22,6 +22,16 @@ with st.form("global_analysis_settings"):
         minimum = st.number_input("Minimum gain (%)", min_value=0.0, max_value=100.0, value=float(current["min_gain_pct"]), step=0.5)
     with gain_col2:
         maximum = st.number_input("Maximum gain (%)", min_value=0.0, max_value=100.0, value=float(current["max_gain_pct"]), step=0.5)
+    st.divider()
+    st.subheader("Strategy controls")
+    st.caption("Turn a strategy OFF to stop its live monitor, replay detector and historical backtest from running. All four are ON by default.")
+    strategy_col1, strategy_col2 = st.columns(2)
+    with strategy_col1:
+        strategy_1_enabled = st.toggle("Strategy 1 · Opening Range", value=current["strategy_1_enabled"], help="Opening-range breakout setup.")
+        strategy_2_enabled = st.toggle("Strategy 2 · Fibonacci Reversal", value=current["strategy_2_enabled"], help="Fibonacci sweep and reclaim setup.")
+    with strategy_col2:
+        strategy_3_enabled = st.toggle("Strategy 3 · Price Action Bullish Reversal", value=current["strategy_3_enabled"], help="Support rejection, structure shift and retest setup.")
+        strategy_4_enabled = st.toggle("Strategy 4 · Box Range Breakout + Retest", value=current["strategy_4_enabled"], help="Consolidation box breakout and retest setup.")
     gain_mode_label = st.selectbox(
         "Gain calculation method",
         options=["Open-to-Close", "Low-to-High"],
@@ -34,7 +44,16 @@ if submitted:
         st.error("Minimum gain cannot exceed maximum gain.")
     else:
         try:
-            saved = save_global_settings(timeframe, minimum, maximum, "open_close" if gain_mode_label == "Open-to-Close" else "low_high")
+            saved = save_global_settings(
+                timeframe, minimum, maximum,
+                "open_close" if gain_mode_label == "Open-to-Close" else "low_high",
+                {
+                    "strategy_1_enabled": strategy_1_enabled,
+                    "strategy_2_enabled": strategy_2_enabled,
+                    "strategy_3_enabled": strategy_3_enabled,
+                    "strategy_4_enabled": strategy_4_enabled,
+                },
+            )
             st.success("Global settings saved. New scans, AI eligibility checks and replay sessions will use these values.")
             st.rerun()
         except Exception as exc:
@@ -46,4 +65,12 @@ a, b, c = st.columns(3)
 a.metric("Analysis timeframe", {"5m": "5 Minutes", "15m": "15 Minutes", "1h": "1 Hour"}[current["timeframe"]])
 b.metric("Minimum gain", f"{current['min_gain_pct']:.1f}%")
 c.metric("Maximum gain", f"{current['max_gain_pct']:.1f}%")
+st.subheader("Strategy status")
+status_cols = st.columns(4)
+for column, key, label in zip(
+    status_cols,
+    ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled"),
+    ("Opening Range", "Fibonacci Reversal", "Price Action Reversal", "Box Range"),
+):
+    column.metric(label, "ON" if current[key] else "OFF")
 st.caption("The opening candle starts at 09:15 IST. Its end time is determined by the selected timeframe. Example: 5m = 09:15–09:20, 15m = 09:15–09:30, 1h = 09:15–10:15.")
