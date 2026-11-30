@@ -8,6 +8,10 @@ DEFAULT_SETTINGS = {
     "min_gain_pct": 3.0,
     "max_gain_pct": 9.0,
     "gain_mode": "open_close",
+    "strategy_1_enabled": True,
+    "strategy_2_enabled": True,
+    "strategy_3_enabled": True,
+    "strategy_4_enabled": True,
 }
 
 
@@ -30,7 +34,12 @@ def get_global_settings():
         minimum = DEFAULT_SETTINGS["min_gain_pct"]
     if not 0 <= maximum <= 100 or maximum < minimum:
         maximum = max(DEFAULT_SETTINGS["max_gain_pct"], minimum)
+    strategy_flags = {
+        key: str(get_app_setting(key, "1")).strip().lower() not in {"0", "false", "off", "no"}
+        for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled")
+    }
     return {
+        **strategy_flags,
         "timeframe": timeframe,
         "timeframe_minutes": TIMEFRAME_MINUTES[timeframe],
         "yfinance_interval": YFINANCE_INTERVALS[timeframe],
@@ -40,7 +49,7 @@ def get_global_settings():
     }
 
 
-def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close"):
+def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None):
     timeframe = str(timeframe).strip().lower()
     minimum = float(min_gain_pct)
     maximum = float(max_gain_pct)
@@ -57,4 +66,8 @@ def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_
     set_app_setting("global_min_gain_pct", f"{minimum:.4f}")
     set_app_setting("global_max_gain_pct", f"{maximum:.4f}")
     set_app_setting("opening_gain_mode", gain_mode)
+    if strategy_flags is not None:
+        for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled"):
+            if key in strategy_flags:
+                set_app_setting(key, "1" if bool(strategy_flags[key]) else "0")
     return get_global_settings()
