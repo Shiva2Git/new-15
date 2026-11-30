@@ -4,7 +4,7 @@ from global_settings import TIMEFRAME_OPTIONS, get_global_settings, save_global_
 
 st.set_page_config(page_title="Global Settings", page_icon="⚙️", layout="wide")
 st.title("⚙️ Global Settings")
-st.caption("These settings control the Opening Momentum scanner, independent AI eligibility checks and Historical Market Replay. Strategies 1–4 retain their own strategy-specific candle rules.")
+st.caption("These settings control the Opening Momentum scanner, independent AI eligibility checks and Historical Market Replay. Strategies 1–5 retain their own strategy-specific candle rules.")
 
 current = get_global_settings()
 with st.form("global_analysis_settings"):
@@ -68,7 +68,7 @@ a.metric("Analysis timeframe", {"5m": "5 Minutes", "15m": "15 Minutes", "1h": "1
 b.metric("Minimum gain", f"{current['min_gain_pct']:.1f}%")
 c.metric("Maximum gain", f"{current['max_gain_pct']:.1f}%")
 st.subheader("Strategy status")
-status_cols = st.columns(4)
+status_cols = st.columns(5)
 for column, key, label in zip(
     status_cols,
     ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled"),
