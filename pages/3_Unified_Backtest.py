@@ -20,19 +20,20 @@ from opening_range_strategy import backtest_opening_range_buy, is_opening_gain_e
 from telegram_alerts import send_backtest_report
 from yfinance_backtest_data import download_yfinance_15m_batch
 from global_settings import get_global_settings
+from opening_candle_breakout_strategy import aggregate_to_timeframe, backtest_opening_candle_high_breakout
 
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
 BATCH_SIZE = 20
 STATE_PREFIX = "unified_yf_backtest_pipeline_v2_"
 GLOBAL_SETTINGS = get_global_settings()
-STRATEGY_FLAG_KEYS = ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled")
+STRATEGY_FLAG_KEYS = ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled")
 
 st.set_page_config(page_title="Unified Strategy Backtest", page_icon="🧪", layout="wide")
 st.title("🧪 Unified Historical Backtest")
 st.caption(
     "Yahoo Finance 15-minute strategy and eligibility data. Select one trading day, download the full EQ universe, "
-    "run all four strategies independently, and send matching setups to Telegram. Angel One is not used by this page."
+    "run all five strategies independently, and send matching setups to Telegram. Angel One is not used by this page."
 )
 
 with st.expander("Strategy rules", expanded=False):
@@ -341,6 +342,30 @@ if status == "backtesting":
                         "quality_label": reversal_result["quality_label"],
                     })
 
+
+            if strategy_flags.get("strategy_5_enabled", True):
+                for timeframe_minutes in (15, 60):
+                    breakout_rows = candles if timeframe_minutes == 15 else aggregate_to_timeframe(candles, 60)
+                    breakout_result = backtest_opening_candle_high_breakout(breakout_rows, timeframe_minutes, 2.0, selected_day)
+                    if breakout_result:
+                        timeframe_label = "15m" if timeframe_minutes == 15 else "1h"
+                        results.append({
+                            "date": selected_day.isoformat(),
+                            "symbol": symbol,
+                            "company": company_by_symbol.get(symbol, symbol),
+                            "strategy": f"Strategy 5 · {timeframe_label} Opening High Breakout",
+                            "eligibility_15m_gain_pct": first_candle_gain,
+                            "signal_time": breakout_result["breakout_candle_time"].strftime("%H:%M"),
+                            "fib_level": f"Opening high ₹{breakout_result['opening_high']:.2f} / low ₹{breakout_result['opening_low']:.2f}",
+                            "entry": float(breakout_result["entry_price"]),
+                            "stop": float(breakout_result["stop_price"]),
+                            "target": float(breakout_result["target_price"]),
+                            "exit": float(breakout_result["exit_price"]),
+                            "exit_time": breakout_result["exit_time"].strftime("%H:%M"),
+                            "outcome": breakout_result["outcome"],
+                            "return_pct": float(breakout_result["return_pct"]),
+                            "realized_r": float(breakout_result["realized_r"]),
+                        })
 
             if strategy_flags.get("strategy_4_enabled", True):
                 box_result = backtest_box_range_breakout(candles, 2.0)
