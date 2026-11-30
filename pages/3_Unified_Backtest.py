@@ -158,7 +158,7 @@ start_disabled = (
 )
 
 start = st.button(
-    "⬇️ Download all EQ stocks & run all 3 strategies",
+    "⬇️ Download all EQ stocks & run enabled strategies",
     type="primary",
     use_container_width=True,
     disabled=start_disabled,
@@ -490,7 +490,7 @@ if status == "completed":
             "text/csv",
         )
     else:
-        st.info("No stocks matched any of the three strategies. No Telegram message was sent.")
+        st.info("No stocks matched the enabled strategies. No Telegram message was sent.")
 
     errors = pipeline.get("errors", [])
     if errors:
