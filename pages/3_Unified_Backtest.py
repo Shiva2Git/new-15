@@ -39,10 +39,10 @@ st.caption(
 with st.expander("Strategy rules", expanded=False):
     st.markdown(
         """
-        **Mandatory stock-selection filter (applies to all four strategies)**
+        **Mandatory stock-selection filter (applies to all five strategies)**
         - Only consider a stock when its 09:15–09:30 fifteen-minute candle gains 3.0% to 9.0% from its open, inclusive.
         - Gain formula: ((09:30 close − 09:15 open) / 09:15 open) × 100.
-        - Stocks outside this range are excluded before all four strategies are evaluated.
+        - Stocks outside this range are excluded before all five strategies are evaluated.
 
         **Strategy 1 — Opening-range breakout**
         - 09:15 candle closes bullish.
@@ -65,6 +65,12 @@ with st.expander("Strategy rules", expanded=False):
         - Entry is the retest close; stop/invalidation is the rejection low. No Fibonacci sweep is required.
         - Displacement and relative retest volume are informational score factors, not extra mandatory filters.
 
+
+        **Strategy 5 — Opening candle high breakout (15m and 1h)**
+        - Use the first 09:15–09:30 15-minute candle to define its high and low; monitor subsequent completed 15-minute candles independently.
+        - Use the first 09:15–10:15 one-hour candle to define its high and low; only start evaluating one-hour breakouts after 10:15.
+        - A BUY signal requires a subsequent completed candle to close strictly above that timeframe’s opening high. A wick/touch above the level is not enough.
+        - Entry reference is the breakout candle close; stop reference is the opening candle low.
 
         **Strategy 4 — Box Range breakout + retest**
         - After the mandatory opening-candle filter, identify a 3–6 candle consolidation box.
