@@ -22,38 +22,46 @@ def candle(hour, minute, open_price, high, low, close):
 
 
 def test_15m_requires_completed_close_above_opening_high():
-    rows = [
-        candle(9, 15, 100, 105, 98, 103),
-        candle(9, 30, 103, 106, 102, 104),
+    opening_rows = [candle(9, 15, 100, 105, 98, 103)]
+    confirmation_rows = [
+        candle(9, 30, 104, 106, 103, 104.5),
+        candle(9, 35, 104.5, 107, 104, 106),
     ]
-    assert detect_opening_candle_high_breakout(rows, 15, trade_date=DAY) is None
-    rows.append(candle(9, 45, 104, 107, 103, 106))
+    assert detect_opening_candle_high_breakout(
+        opening_rows, 15, trade_date=DAY, confirmation_candles=confirmation_rows
+    ) is None
     signal = detect_opening_candle_high_breakout(
-        rows, 15, now=datetime(2026, 11, 30, 10, 0, tzinfo=IST), trade_date=DAY
+        opening_rows, 15, now=datetime(2026, 11, 30, 9, 40, tzinfo=IST),
+        trade_date=DAY, confirmation_candles=confirmation_rows
     )
     assert signal is not None
     assert signal["opening_high"] == 105
     assert signal["breakout_close"] == 106
+    assert signal["confirmation_timeframe"] == "5m"
 
 
 def test_15m_wick_above_level_without_close_does_not_trigger():
-    rows = [
-        candle(9, 15, 100, 105, 98, 103),
-        candle(9, 30, 103, 108, 102, 104),
-    ]
-    assert detect_opening_candle_high_breakout(rows, 15, trade_date=DAY) is None
+    opening_rows = [candle(9, 15, 100, 105, 98, 103)]
+    wick_only = [candle(9, 30, 104, 108, 102, 104)]
+    red_close = [candle(9, 30, 106, 107, 104, 105)]
+    assert detect_opening_candle_high_breakout(
+        opening_rows, 15, trade_date=DAY, confirmation_candles=wick_only
+    ) is None
+    assert detect_opening_candle_high_breakout(
+        opening_rows, 15, trade_date=DAY, confirmation_candles=red_close
+    ) is None
 
 
 def test_hourly_opening_bar_is_not_usable_before_1015():
-    rows = [
-        candle(9, 15, 100, 105, 98, 103),
-        candle(10, 15, 104, 109, 103, 108),
-    ]
+    opening_rows = [candle(9, 15, 100, 105, 98, 103)]
+    confirmation_rows = [candle(10, 15, 106, 109, 105, 108)]
     assert detect_opening_candle_high_breakout(
-        rows, 60, now=datetime(2026, 11, 30, 10, 14, tzinfo=IST), trade_date=DAY
+        opening_rows, 60, now=datetime(2026, 11, 30, 10, 19, tzinfo=IST),
+        trade_date=DAY, confirmation_candles=confirmation_rows
     ) is None
     signal = detect_opening_candle_high_breakout(
-        rows, 60, now=datetime(2026, 11, 30, 11, 15, tzinfo=IST), trade_date=DAY
+        opening_rows, 60, now=datetime(2026, 11, 30, 10, 20, tzinfo=IST),
+        trade_date=DAY, confirmation_candles=confirmation_rows
     )
     assert signal is not None
     assert signal["timeframe"] == "1h"
