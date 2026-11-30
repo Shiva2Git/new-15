@@ -6,7 +6,15 @@ st.set_page_config(page_title="Global Settings", page_icon="⚙️", layout="wid
 st.title("⚙️ Global Settings")
 st.caption("These settings control the Opening Momentum scanner, independent AI eligibility checks and Historical Market Replay. Strategies 1–5 retain their own strategy-specific candle rules.")
 
-current = get_global_settings()
+current = get_global_settings() or {}
+for strategy_key in (
+    "strategy_1_enabled",
+    "strategy_2_enabled",
+    "strategy_3_enabled",
+    "strategy_4_enabled",
+    "strategy_5_enabled",
+):
+    current.setdefault(strategy_key, True)
 with st.form("global_analysis_settings"):
     st.subheader("Default analysis timeframe")
     timeframe = st.radio(
