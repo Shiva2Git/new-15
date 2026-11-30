@@ -296,6 +296,10 @@ if start_market:
             "min_gain_pct": GLOBAL_SETTINGS["min_gain_pct"],
             "max_gain_pct": GLOBAL_SETTINGS["max_gain_pct"],
             "gain_mode": GLOBAL_SETTINGS["gain_mode"],
+            "strategy_1_enabled": GLOBAL_SETTINGS["strategy_1_enabled"],
+            "strategy_2_enabled": GLOBAL_SETTINGS["strategy_2_enabled"],
+            "strategy_3_enabled": GLOBAL_SETTINGS["strategy_3_enabled"],
+            "strategy_4_enabled": GLOBAL_SETTINGS["strategy_4_enabled"],
             "candles_5m_by_symbol": candles_5m_by_symbol,
             "candles_1h_by_symbol": candles_1h_by_symbol,
             "symbols": sorted(candles_by_symbol),
@@ -430,7 +434,10 @@ def _process_replay_step(state, step_index):
                 continue
             visible_strategy = strategy_visible[:strategy_index + 1]
 
-            opening_signal = detect_opening_range_buy(visible_strategy)
+            if state.get("strategy_1_enabled", True):
+                opening_signal = detect_opening_range_buy(visible_strategy)
+            else:
+                opening_signal = None
             if opening_signal and opening_signal["breakout_candle_time"] == strategy_stamp:
                 entry = float(opening_signal["entry_level"])
                 stop = float(opening_signal["invalidation_level"])
@@ -439,7 +446,10 @@ def _process_replay_step(state, step_index):
                     f"Opening range breakout · global {state.get('analysis_timeframe')} gain {gain:.2f}% · breakout above ₹{entry:.2f}",
                 )
 
-            reversal_signal = detect_bullish_reversal_breakout(visible_strategy, trade_day, strategy_opening)
+            if state.get("strategy_3_enabled", True):
+                reversal_signal = detect_bullish_reversal_breakout(visible_strategy, trade_day, strategy_opening)
+            else:
+                reversal_signal = None
             if reversal_signal and reversal_signal["confirmation_candle_time"] == strategy_stamp:
                 entry = float(reversal_signal["entry_level"])
                 stop = float(reversal_signal["invalidation_level"])
@@ -448,8 +458,10 @@ def _process_replay_step(state, step_index):
                     f"Support rejection + bullish structure shift + retest hold · score {reversal_signal['quality_score']}/{reversal_signal['quality_max_score']} · global opening gain {gain:.2f}%",
                 )
 
-            fib_levels = calculate_fib_levels(strategy_opening["low"], strategy_opening["high"])
-            fib_signals = detect_fib_reversal_sequences(visible_strategy, fib_levels)
+            fib_signals = []
+            if state.get("strategy_2_enabled", True):
+                fib_levels = calculate_fib_levels(strategy_opening["low"], strategy_opening["high"])
+                fib_signals = detect_fib_reversal_sequences(visible_strategy, fib_levels)
             for fib_signal in fib_signals:
                 if fib_signal["candle_time"] == strategy_stamp:
                     entry = float(fib_signal["candle_close"])
@@ -459,7 +471,10 @@ def _process_replay_step(state, step_index):
                         f"Fib {float(fib_signal['fib_ratio']):.3f} sweep/reclaim + A/B/C/D confirmation · global opening gain {gain:.2f}%",
                     )
 
-            box_signal = detect_box_range_breakout(visible_strategy)
+            if state.get("strategy_4_enabled", True):
+                box_signal = detect_box_range_breakout(visible_strategy)
+            else:
+                box_signal = None
             if box_signal and box_signal["signal_time"] == strategy_stamp:
                 entry = float(box_signal["entry_price"])
                 stop = float(box_signal["stop_price"])
