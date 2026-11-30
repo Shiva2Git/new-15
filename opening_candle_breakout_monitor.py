@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from angelone_provider import get_15m_candles, get_1h_candles, get_nse_eq_token_map
+from angelone_provider import get_5m_candles, get_15m_candles, get_1h_candles, get_nse_eq_token_map
 from database import claim_agent_alert, finish_agent_alert, get_watchlist
 from fib_strategy import normalize_candle_rows
 from opening_candle_breakout_strategy import detect_opening_candle_high_breakout
@@ -36,12 +36,17 @@ def monitor_opening_candle_breakout_watchlist(trade_date=None):
             stats["missing_tokens"].append(symbol)
             continue
         try:
+            rows_5m = normalize_candle_rows(get_5m_candles(symbol, token, now), IST)
             rows_15m = normalize_candle_rows(get_15m_candles(symbol, token, trade_date, now), IST)
             rows_1h = normalize_candle_rows(get_1h_candles(symbol, token, now), IST)
             stats["checked"] += 1
             signals = []
-            signal_15m = detect_opening_candle_high_breakout(rows_15m, 15, now=now, trade_date=trade_date)
-            signal_1h = detect_opening_candle_high_breakout(rows_1h, 60, now=now, trade_date=trade_date)
+            signal_15m = detect_opening_candle_high_breakout(
+                rows_15m, 15, now=now, trade_date=trade_date, confirmation_candles=rows_5m
+            )
+            signal_1h = detect_opening_candle_high_breakout(
+                rows_1h, 60, now=now, trade_date=trade_date, confirmation_candles=rows_5m
+            )
             if signal_15m:
                 signals.append(signal_15m)
             if signal_1h:
