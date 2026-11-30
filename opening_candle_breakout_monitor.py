@@ -53,7 +53,7 @@ def monitor_opening_candle_breakout_watchlist(trade_date=None):
                 signals.append(signal_1h)
             for signal in signals:
                 breakout_time = signal["breakout_candle_time"]
-                if now - (breakout_time + timedelta(minutes=signal["timeframe_minutes"])) > timedelta(minutes=20):
+                if now - (breakout_time + timedelta(minutes=5)) > timedelta(minutes=20):
                     continue
                 timeframe = signal["timeframe"]
                 alert_key = f"opening_candle_high_breakout:{timeframe}:{trade_date.isoformat()}:{symbol}"
