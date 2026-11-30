@@ -1,0 +1,94 @@
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
+SESSION_OPEN = time(9, 15)
+
+
+def _stamp(row):
+    value = row["timestamp"]
+    if not isinstance(value, datetime):
+        value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return value.replace(tzinfo=IST) if value.tzinfo is None else value.astimezone(IST)
+
+
+def normalize_rows(rows, trade_date=None):
+    normalized = []
+    for row in rows or []:
+        try:
+            stamp = _stamp(row)
+            if trade_date is not None and stamp.date() != trade_date:
+                continue
+            item = dict(row)
+            item["timestamp"] = stamp
+            for key in ("open", "high", "low", "close"):
+                item[key] = float(item[key])
+            item["volume"] = int(float(item.get("volume", 0) or 0))
+            normalized.append(item)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    return sorted(normalized, key=lambda item: item["timestamp"])
+
+
+def aggregate_to_timeframe(candles, timeframe_minutes):
+    source = normalize_rows(candles)
+    if timeframe_minutes == 15:
+        return source
+    if timeframe_minutes != 60:
+        raise ValueError("Only 15-minute and 1-hour candles are supported.")
+    grouped = {}
+    for row in source:
+        stamp = row["timestamp"]
+        if stamp.time().replace(tzinfo=None) < SESSION_OPEN or stamp.time().replace(tzinfo=None) >= time(15, 30):
+            continue
+        elapsed = int((stamp - datetime.combine(stamp.date(), SESSION_OPEN, tzinfo=IST)).total_seconds() // 60)
+        bucket = (elapsed // 60) * 60
+        start = datetime.combine(stamp.date(), SESSION_OPEN, tzinfo=IST) + timedelta(minutes=bucket)
+        grouped.setdefault(start, []).append(row)
+    output = []
+    for start, rows in sorted(grouped.items()):
+        rows = sorted(rows, key=lambda item: item["timestamp"])
+        if len(rows) != 4 or any(row["timestamp"] != start + timedelta(minutes=15 * i) for i, row in enumerate(rows)):
+            continue
+        output.append({
+            "timestamp": start,
+            "open": float(rows[0]["open"]),
+            "high": max(float(row["high"]) for row in rows),
+            "low": min(float(row["low"]) for row in rows),
+            "close": float(rows[-1]["close"]),
+            "volume": sum(int(row.get("volume", 0) or 0) for row in rows),
+        })
+    return output
+
+
+def detect_opening_candle_high_breakout(candles, timeframe_minutes, now=None, trade_date=None):
+    if timeframe_minutes not in (15, 60):
+        raise ValueError("timeframe_minutes must be 15 or 60.")
+    rows = normalize_rows(candles, trade_date)
+    if now is not None:
+        current = now.replace(tzinfo=IST) if now.tzinfo is None else now.astimezone(IST)
+        rows = [row for row in rows if row["timestamp"] + timedelta(minutes=timeframe_minutes) <= current]
+    for day in sorted({row["timestamp"].date() for row in rows}):
+        opening_start = datetime.combine(day, SESSION_OPEN, tzinfo=IST)
+        opening = next((row for row in rows if row["timestamp"] == opening_start), None)
+        if opening is None or float(opening["high"]) <= float(opening["low"]):
+            continue
+        opening_end = opening_start + timedelta(minutes=timeframe_minutes)
+        for candle in rows:
+            if candle["timestamp"] >= opening_end and float(candle["close"]) > float(opening["high"]):
+                return {
+                    "timeframe": "15m" if timeframe_minutes == 15 else "1h",
+                    "timeframe_minutes": timeframe_minutes,
+                    "opening_candle_time": opening_start,
+                    "opening_candle_end": opening_end,
+                    "opening_high": float(opening["high"]),
+                    "opening_low": float(opening["low"]),
+                    "breakout_candle_time": candle["timestamp"],
+                    "breakout_open": float(candle["open"]),
+                    "breakout_high": float(candle["high"]),
+                    "breakout_low": float(candle["low"]),
+                    "breakout_close": float(candle["close"]),
+                    "entry_price": float(candle["close"]),
+                    "stop_price": float(opening["low"]),
+                }
+    return None
