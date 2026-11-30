@@ -44,7 +44,7 @@ def _replay_ai_state_lock():
     return threading.Lock()
 st.set_page_config(page_title="Market Replay", page_icon="⏪", layout="wide")
 st.title("⏪ Historical Market Replay")
-st.caption(f"Recreate a historical NSE session using the global {ANALYSIS_TIMEFRAME} opening filter. Strategies 1–4 retain their own 15-minute rules. Historical replay is sandbox-only and never places broker orders.")
+st.caption(f"Recreate a historical NSE session using the global {ANALYSIS_TIMEFRAME} opening filter. Strategies 1–4 retain their own 15-minute rules; Strategy 5 independently checks the opening 15-minute and 1-hour candle breakouts. Historical replay is sandbox-only and never places broker orders.")
 
 universe_path = __import__("pathlib").Path(__file__).resolve().parents[1] / "nifty500.csv"
 universe = []
