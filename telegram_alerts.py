@@ -394,3 +394,22 @@ def send_opening_candle_breakout_alert(alert):
         "⚠️ Research alert only. No broker order is placed; confirm price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
+def send_opening_15m_close_break_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    payload = alert.get("payload", {})
+    symbol = html.escape(str(alert.get("symbol", "")))
+    candle_time = html.escape(str(payload.get("confirmation_candle", "")))
+    candle_number = int(payload.get("confirmation_candle_number", 0) or 0)
+    message = (
+        "🟢 <b>15M OPENING-CLOSE BUY ALERT</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code>\n"
+        f"🕯️ <b>First 15m close:</b> <code>₹{float(payload.get('first_close') or 0):.2f}</code>\n"
+        f"✅ <b>Confirmation:</b> Candle {candle_number} closed above the first candle close\n"
+        f"💰 <b>Confirmation close:</b> <code>₹{float(payload.get('confirmation_close') or 0):.2f}</code>\n"
+        f"🕒 <b>Completed candle:</b> <code>{candle_time}</code>\n\n"
+        "⚠️ Research alert only. This is a close-based confirmation, not an order; verify live price, liquidity and risk manually."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
