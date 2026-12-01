@@ -7,6 +7,7 @@ DEFAULT_SETTINGS = {
     "analysis_timeframe": "15m",
     "min_gain_pct": 3.0,
     "max_gain_pct": 9.0,
+    "min_opening_15m_volume": 10000,
     "gain_mode": "open_close",
     "strategy_1_enabled": True,
     "strategy_2_enabled": True,
@@ -28,7 +29,15 @@ def get_global_settings():
         maximum = float(get_app_setting("global_max_gain_pct", DEFAULT_SETTINGS["max_gain_pct"]))
     except (TypeError, ValueError):
         maximum = DEFAULT_SETTINGS["max_gain_pct"]
+    try:
+        min_opening_15m_volume = int(get_app_setting("global_min_opening_15m_volume", DEFAULT_SETTINGS["min_opening_15m_volume"]))
+    except (TypeError, ValueError):
+        min_opening_15m_volume = DEFAULT_SETTINGS["min_opening_15m_volume"]
+    if min_opening_15m_volume < 0:
+        min_opening_15m_volume = DEFAULT_SETTINGS["min_opening_15m_volume"]
     gain_mode = str(get_app_setting("opening_gain_mode", DEFAULT_SETTINGS["gain_mode"])).strip().lower()
+    if min_opening_15m_volume < 0:
+        raise ValueError("Minimum 15-minute candle volume cannot be negative.")
     if gain_mode not in {"open_close", "low_high"}:
         gain_mode = DEFAULT_SETTINGS["gain_mode"]
     if not 0 <= minimum <= 100:
@@ -46,15 +55,17 @@ def get_global_settings():
         "yfinance_interval": YFINANCE_INTERVALS[timeframe],
         "min_gain_pct": minimum,
         "max_gain_pct": maximum,
+        "min_opening_15m_volume": min_opening_15m_volume,
         "gain_mode": gain_mode,
     }
 
 
-def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None):
+def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None, min_opening_15m_volume=10000):
     timeframe = str(timeframe).strip().lower()
     minimum = float(min_gain_pct)
     maximum = float(max_gain_pct)
     gain_mode = str(gain_mode).strip().lower()
+    min_opening_15m_volume = int(min_opening_15m_volume)
     if timeframe not in TIMEFRAME_OPTIONS:
         raise ValueError("Choose 5m, 15m or 1h.")
     if not 0 <= minimum <= 100 or not 0 <= maximum <= 100:
@@ -67,6 +78,7 @@ def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_
     set_app_setting("global_min_gain_pct", f"{minimum:.4f}")
     set_app_setting("global_max_gain_pct", f"{maximum:.4f}")
     set_app_setting("opening_gain_mode", gain_mode)
+    set_app_setting("global_min_opening_15m_volume", str(min_opening_15m_volume))
     if strategy_flags is not None:
         for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled"):
             if key in strategy_flags:
