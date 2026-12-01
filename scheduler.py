@@ -29,7 +29,8 @@ def scheduled_scan():
     try:
         settings = get_global_settings()
         opening_end = datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"])
-        if now < opening_end:
+        retention_end = opening_end + timedelta(minutes=2 * settings["timeframe_minutes"])
+        if now < retention_end:
             return
         scan_key = (
             f"global_scan_done:{now.date().isoformat()}:{settings['timeframe']}:"
@@ -146,7 +147,9 @@ def scheduled_opening_candle_breakout_monitor():
 
 def scheduled_opening_15m_close_break_monitor():
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 30) <= now.time() <= time(15, 31)):
+    settings = get_global_settings()
+    opening_end = (datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"])).time()
+    if now.weekday() >= 5 or not (opening_end <= now.time() <= time(15, 31)):
         return
     try:
         result = monitor_opening_15m_close_break(now.date())
@@ -177,7 +180,7 @@ def start_scheduler():
 
     _scheduler.add_job(
         scheduled_scan,
-        "interval", seconds=60,
+        "interval", seconds=300,
         id="nifty500_opening_momentum_scan", replace_existing=True,
         max_instances=1, coalesce=True, misfire_grace_time=300
     )
