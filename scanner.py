@@ -64,6 +64,37 @@ def first_candle(data, ticker, target_date, timeframe_minutes=15):
     data = data[(data.index.time >= time(9, 15)) & (data.index.time < end_time)]
     return (data.iloc[0], data.index[0]) if not data.empty else None
 
+def third_15m_candle_confirms(data, ticker, target_date):
+    """Require the 09:45–10:00 candle to close above the 09:15–09:30 close."""
+    if data is None or data.empty:
+        return False
+    if isinstance(data.columns, pd.MultiIndex):
+        ticker_level = next(
+            (level for level in range(data.columns.nlevels)
+             if ticker in data.columns.get_level_values(level)),
+            None
+        )
+        if ticker_level is None:
+            return False
+        data = data.xs(ticker, axis=1, level=ticker_level)
+    if "Close" not in data.columns:
+        return False
+    index = pd.to_datetime(data.index)
+    index = index.tz_localize(IST) if index.tz is None else index.tz_convert(IST)
+    frame = data.copy()
+    frame.index = index
+    frame = frame[frame.index.date == target_date]
+    first_start = datetime.combine(target_date, time(9, 15), tzinfo=IST)
+    third_start = datetime.combine(target_date, time(9, 45), tzinfo=IST)
+    if first_start not in frame.index or third_start not in frame.index:
+        return False
+    first_close = pd.to_numeric(frame.loc[first_start, "Close"], errors="coerce")
+    third_close = pd.to_numeric(frame.loc[third_start, "Close"], errors="coerce")
+    if pd.isna(first_close) or pd.isna(third_close):
+        return False
+    return float(third_close) > float(first_close)
+
+
 def calculate_candle_gain(candle, gain_mode="open_close"):
     mode = str(gain_mode).strip().lower().replace("-", "_").replace(" ", "_")
     if mode in ("open_to_close", "open_close"):
@@ -105,8 +136,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
     opening_end = time(opening_end_minutes // 60, opening_end_minutes % 60)
     if target_date == now.date() and now.time() < opening_end:
         raise RuntimeError(f"The first {timeframe} candle is not complete. Scan after {opening_end.strftime('%H:%M')} IST.")
-    if target_date == now.date() and now.time() < time(9, 30):
-        raise RuntimeError("The first 15-minute candle is not complete. Scan after 09:30 IST.")
+    if target_date == now.date() and now.time() < time(10, 0):
+        raise RuntimeError("The third 15-minute candle is not complete. Scan after 10:00 IST.")
     oldest_allowed = now.date() - timedelta(days=MAX_INTRADAY_LOOKBACK_DAYS - 1)
     if target_date < oldest_allowed:
         raise RuntimeError(
@@ -167,6 +198,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                     close = float(candle["Close"])
                     gain = calculate_candle_gain(candle, gain_mode)
                     if not volume_found:
+                        continue
+                    if not third_15m_candle_confirms(volume_prices, ticker, target_date):
                         continue
                     volume_candle, _ = volume_found
                     raw_volume = volume_candle.get("Volume")
