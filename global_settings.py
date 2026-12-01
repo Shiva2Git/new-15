@@ -8,6 +8,7 @@ DEFAULT_SETTINGS = {
     "min_gain_pct": 3.0,
     "max_gain_pct": 9.0,
     "min_opening_15m_volume": 10000,
+    "bullish_15m_pattern_enabled": True,
     "gain_mode": "open_close",
     "strategy_1_enabled": True,
     "strategy_2_enabled": True,
@@ -46,6 +47,9 @@ def get_global_settings():
         key: str(get_app_setting(key, "1")).strip().lower() not in {"0", "false", "off", "no"}
         for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled")
     }
+    bullish_15m_pattern_enabled = str(
+        get_app_setting("bullish_15m_pattern_enabled", "1")
+    ).strip().lower() not in {"0", "false", "off", "no"}
     return {
         **strategy_flags,
         "timeframe": timeframe,
@@ -54,11 +58,12 @@ def get_global_settings():
         "min_gain_pct": minimum,
         "max_gain_pct": maximum,
         "min_opening_15m_volume": min_opening_15m_volume,
+        "bullish_15m_pattern_enabled": bullish_15m_pattern_enabled,
         "gain_mode": gain_mode,
     }
 
 
-def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None, min_opening_15m_volume=10000):
+def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None, min_opening_15m_volume=10000, bullish_15m_pattern_enabled=True):
     timeframe = str(timeframe).strip().lower()
     minimum = float(min_gain_pct)
     maximum = float(max_gain_pct)
@@ -79,6 +84,7 @@ def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_
     set_app_setting("global_max_gain_pct", f"{maximum:.4f}")
     set_app_setting("opening_gain_mode", gain_mode)
     set_app_setting("global_min_opening_15m_volume", str(min_opening_15m_volume))
+    set_app_setting("bullish_15m_pattern_enabled", "1" if bool(bullish_15m_pattern_enabled) else "0")
     if strategy_flags is not None:
         for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled"):
             if key in strategy_flags:
