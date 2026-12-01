@@ -512,7 +512,7 @@ def _process_replay_step(state, step_index):
                 _send_replay_signal(
                     state, symbol, f"Strategy 5 · {signal['timeframe']} Opening High Breakout",
                     signal["breakout_candle_time"], signal["entry_price"], signal["stop_price"],
-                    f"First {signal['timeframe']} candle high ₹{signal['opening_high']:.2f} / low ₹{signal['opening_low']:.2f}; green 5m confirmation candle opened at ₹{signal['breakout_open']:.2f} and closed above the level at ₹{signal['breakout_close']:.2f}.",
+                    f"First {signal['timeframe']} candle close breakout level ₹{signal.get('breakout_level', signal['opening_high']):.2f} / low ₹{signal['opening_low']:.2f}; green 5m confirmation candle opened at ₹{signal['breakout_open']:.2f} and closed above the level at ₹{signal['breakout_close']:.2f}.",
                 )
     _process_oxion_replay_step(state, stamp)
 
