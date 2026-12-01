@@ -30,6 +30,14 @@ with st.form("global_analysis_settings"):
         minimum = st.number_input("Minimum gain (%)", min_value=0.0, max_value=100.0, value=float(current["min_gain_pct"]), step=0.5)
     with gain_col2:
         maximum = st.number_input("Maximum gain (%)", min_value=0.0, max_value=100.0, value=float(current["max_gain_pct"]), step=0.5)
+    st.subheader("15-minute opening candle pattern filter")
+    bullish_15m_pattern_enabled = st.toggle(
+        "Require bullish 15-minute candle pattern",
+        value=bool(current.get("bullish_15m_pattern_enabled", True)),
+        help="After the gain and volume filters, keep only a bullish first 15-minute candle with a small upper wick (at most 25% of body) and lower wick (at most 75% of body). Turn OFF to disable this extra filter.",
+    )
+    st.caption("Pattern: green candle body, very small upper wick; a lower wick is allowed within the configured ratio.")
+
     st.subheader("15-minute opening candle volume filter")
     min_opening_15m_volume = st.number_input(
         "Minimum 15-minute candle volume", min_value=0, max_value=1000000000,
@@ -70,6 +78,7 @@ if submitted:
                     "strategy_5_enabled": strategy_5_enabled,
                 },
                 min_opening_15m_volume=min_opening_15m_volume,
+                bullish_15m_pattern_enabled=bullish_15m_pattern_enabled,
             )
             st.success("Global settings saved. New scans, AI eligibility checks and replay sessions will use these values.")
             st.rerun()
@@ -91,4 +100,4 @@ for column, key, label in zip(
     ("Opening Range", "Fibonacci Reversal", "Price Action Reversal", "Box Range", "Opening High/Low Breakout"),
 ):
     column.metric(label, "ON" if current[key] else "OFF")
-st.caption("The opening candle starts at 09:15 IST. Its end time is determined by the selected timeframe. Example: 5m = 09:15–09:20, 15m = 09:15–09:30, 1h = 09:15–10:15.")
+st.caption("The selected analysis candle starts at 09:15 IST. The optional bullish pattern filter always evaluates the first 15-minute candle (09:15–09:30), regardless of the main analysis timeframe.")
