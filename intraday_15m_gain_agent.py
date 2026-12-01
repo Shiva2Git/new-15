@@ -51,8 +51,8 @@ def scan_intraday_15m_gain_agent(now=None):
         save_intraday_15m_gain_scan_log(stats, started_at, datetime.now(IST), "late_scan_skipped", stats["errors"][0])
         return stats
 
-    minimum = float(settings["min_gain_pct"])
-    maximum = float(settings["max_gain_pct"])
+    minimum = float(settings["intraday_15m_gain_agent_min_pct"])
+    maximum = float(settings["intraday_15m_gain_agent_max_pct"])
     gain_mode = settings["gain_mode"]
     by_symbol = {item["symbol"]: item for item in universe}
     for offset in range(0, len(universe), BATCH_SIZE):
