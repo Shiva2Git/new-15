@@ -168,15 +168,28 @@ if download_report:
 
 st.divider()
 st.markdown("### Replay controls")
+clock_key = f"opening_close_test_clock_{selected_day.isoformat()}"
+if clock_key not in st.session_state:
+    st.session_state[clock_key] = 555
+reset_col, step_col, end_col = st.columns(3)
+with reset_col:
+    if st.button("↺ Reset to 09:15", use_container_width=True, key=f"reset_{selected_day.isoformat()}"):
+        st.session_state[clock_key] = 555
+with step_col:
+    if st.button("▶ Next 5-minute candle", use_container_width=True, key=f"step_{selected_day.isoformat()}"):
+        st.session_state[clock_key] = min(930, int(st.session_state[clock_key]) + 5)
+with end_col:
+    if st.button("⏩ End of session", use_container_width=True, key=f"end_{selected_day.isoformat()}"):
+        st.session_state[clock_key] = 930
 sim_col, speed_col = st.columns([2, 1])
 with sim_col:
     simulated_minute = st.slider(
         "Treat this as the current market time (IST)",
         min_value=555,
         max_value=930,
-        value=930,
+        value=555,
         step=5,
-        key=f"opening_close_test_clock_{selected_day.isoformat()}",
+        key=clock_key,
     )
 with speed_col:
     st.metric("Simulated market time", f"{simulated_minute // 60:02d}:{simulated_minute % 60:02d} IST")
