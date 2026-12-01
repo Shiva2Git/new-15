@@ -105,6 +105,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
     opening_end = time(opening_end_minutes // 60, opening_end_minutes % 60)
     if target_date == now.date() and now.time() < opening_end:
         raise RuntimeError(f"The first {timeframe} candle is not complete. Scan after {opening_end.strftime('%H:%M')} IST.")
+    if target_date == now.date() and now.time() < time(9, 30):
+        raise RuntimeError("The first 15-minute candle is not complete. Scan after 09:30 IST.")
     oldest_allowed = now.date() - timedelta(days=MAX_INTRADAY_LOOKBACK_DAYS - 1)
     if target_date < oldest_allowed:
         raise RuntimeError(
@@ -119,6 +121,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
     scanned = 0
     start_date = target_date.isoformat()
     end_date = (target_date + timedelta(days=1)).isoformat()
+
+    minimum_15m_volume = int(settings["min_opening_15m_volume"])
 
     for offset in range(0, len(tickers), 40):
         batch = tickers[offset:offset + 40]
@@ -142,8 +146,17 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                 progress_callback(scanned, len(tickers))
             continue
 
+        volume_prices = prices
+        if timeframe != "15m":
+            try:
+                volume_prices = yf.download(tickers=batch, start=start_date, end=end_date, interval="15m", group_by="ticker", auto_adjust=False, prepost=False, progress=False, threads=True, timeout=25)
+            except Exception:
+                logger.exception("Yahoo Finance 15-minute volume batch failed for %s", target_date)
+                volume_prices = None
+
         for ticker in batch:
             found = first_candle(prices, ticker, target_date, timeframe_minutes)
+            volume_found = first_candle(volume_prices, ticker, target_date, 15) if volume_prices is not None else None
             scanned += 1
             if found:
                 candle, candle_time = found
@@ -151,6 +164,15 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                     op = float(candle["Open"])
                     close = float(candle["Close"])
                     gain = calculate_candle_gain(candle, gain_mode)
+                    if not volume_found:
+                        continue
+                    volume_candle, _ = volume_found
+                    raw_volume = volume_candle.get("Volume")
+                    if pd.isna(raw_volume):
+                        continue
+                    opening_15m_volume = int(raw_volume)
+                    if opening_15m_volume <= minimum_15m_volume:
+                        continue
                     if MIN_PRICE <= close <= MAX_PRICE and min_gain_pct <= gain <= max_gain_pct:
                         item = metadata[ticker]
                         results.append({
@@ -162,6 +184,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                             "low": float(candle["Low"]),
                             "close": close,
                             "volume": int(candle.get("Volume", 0) or 0),
+                            "opening_15m_volume": opening_15m_volume,
                             "gain_pct": round(gain, 3),
                             "gain_mode": gain_mode,
                             "analysis_timeframe": timeframe,
