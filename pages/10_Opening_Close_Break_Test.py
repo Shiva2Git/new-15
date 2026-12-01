@@ -114,7 +114,7 @@ with st.container(border=True):
         st.warning(f"{len(missing)} selected stocks need historical 5m candles to build {REFERENCE_TIMEFRAME} reference bars.")
         if selected_day < oldest_day:
             st.info("The selected date is outside Yahoo Finance's recent intraday download window. Only candles already stored in SQLite can be replayed.")
-        elif st.button("⬇️ Download missing 5m source candles", type="primary", use_container_width=True):
+        elif st.button("⬇️ Download missing 5m source candles", type="primary", width="stretch"):
             progress = st.progress(0, text="Preparing historical candle download...")
             errors = []
             downloaded_count = 0
@@ -161,13 +161,13 @@ with st.container(border=True):
         st.session_state[clock_key] = 555
     reset_col, step_col, end_col, clock_col = st.columns([1, 1.35, 1, 1.25])
     with reset_col:
-        if st.button("↺ Reset 09:15", use_container_width=True, key=f"reset_{selected_day.isoformat()}"):
+        if st.button("↺ Reset 09:15", width="stretch", key=f"reset_{selected_day.isoformat()}"):
             st.session_state[clock_key] = 555
     with step_col:
-        if st.button("▶ Next 5-minute candle", use_container_width=True, key=f"step_{selected_day.isoformat()}"):
+        if st.button("▶ Next 5-minute candle", width="stretch", key=f"step_{selected_day.isoformat()}"):
             st.session_state[clock_key] = min(930, int(st.session_state[clock_key]) + 5)
     with end_col:
-        if st.button("⏩ End session", use_container_width=True, key=f"end_{selected_day.isoformat()}"):
+        if st.button("⏩ End session", width="stretch", key=f"end_{selected_day.isoformat()}"):
             st.session_state[clock_key] = 930
     with clock_col:
         st.metric("Simulated time", f"{int(st.session_state[clock_key]) // 60:02d}:{int(st.session_state[clock_key]) % 60:02d} IST")
@@ -270,7 +270,7 @@ elif status_filter == "Waiting":
 
 st.dataframe(
     filtered_frame,
-    use_container_width=True,
+    width="stretch",
     hide_index=True,
     height=310,
     column_config={
@@ -384,7 +384,7 @@ else:
         )
         st.plotly_chart(
             chart_figure,
-            use_container_width=True,
+            width="stretch",
             config={
                 "scrollZoom": True,
                 "displaylogo": False,
@@ -405,7 +405,7 @@ detail_cols[3].metric("5m confirmation", f"₹{buy_close:.2f}" if buy_close is n
 with st.expander("Completed 5-minute candle audit", expanded=False):
     audit_frame = pd.DataFrame([item for item in candle_audit if item["Symbol"] == chart_symbol])
     if not audit_frame.empty:
-        st.dataframe(audit_frame, use_container_width=True, hide_index=True)
+        st.dataframe(audit_frame, width="stretch", hide_index=True)
     else:
         st.caption("No completed 5-minute candles are visible at this simulated time.")
 
