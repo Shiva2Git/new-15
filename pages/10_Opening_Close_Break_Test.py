@@ -49,10 +49,10 @@ with date_col:
     selected_day = st.date_input(
         "Historical market date",
         value=max(oldest_day, today - timedelta(days=1)),
-        min_value=oldest_day,
+        min_value=date(2000, 1, 1),
         max_value=today,
         key="opening_close_test_date",
-        help="Yahoo Finance intraday data is generally available for approximately the latest 60 days.",
+        help="Older dates can be replayed when their candles are already saved in SQLite. Yahoo Finance downloads are generally limited to the latest 60 days.",
     )
 with watch_col:
     st.write("")
@@ -64,7 +64,9 @@ if selected_day.weekday() >= 5:
 watchlist = get_watchlist(selected_day.isoformat()) if selected_day.weekday() < 5 else []
 if not watchlist and selected_day.weekday() < 5:
     st.warning("No saved dashboard watchlist exists for this date yet.")
-    if st.button("Build this date's dashboard watchlist", type="primary"):
+    if selected_day < oldest_day:
+        st.info("This date is outside Yahoo Finance's recent intraday download window. A saved dashboard watchlist is required for an older date.")
+    elif st.button("Build this date's dashboard watchlist", type="primary"):
         try:
             with st.spinner("Running the same Nifty 500 opening scan for the selected historical date..."):
                 selected, scanned = __import__("scanner").scan_nifty500(
@@ -120,7 +122,9 @@ cache_col3.metric("15m data ready", sum(symbol in cached_15m for symbol in selec
 
 if missing:
     st.warning(f"{len(missing)} selected stocks need historical 5m/15m candles.")
-    if st.button("⬇️ Download missing historical candles", type="primary", use_container_width=True):
+    if selected_day < oldest_day:
+        st.info("The selected date is older than Yahoo Finance's intraday download window. Only candles already stored in this app can be replayed for this date.")
+    elif st.button("⬇️ Download missing historical candles", type="primary", use_container_width=True):
         progress = st.progress(0, text="Preparing historical candle download...")
         errors = []
         downloaded_count = 0
