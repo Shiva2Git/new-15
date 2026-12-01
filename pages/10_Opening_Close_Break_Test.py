@@ -322,13 +322,15 @@ for item in raw_15m:
         })
 chart_rows = chart_5m if chart_timeframe == "5m" else chart_15m
 chart_frame = pd.DataFrame(chart_rows)
+# Define confirmation values before chart rendering so the detail metrics also work
+# when the selected timeframe has no completed candles at the simulated time.
+buy_time = selected_result.get("buy_candle_time")
+buy_close = selected_result.get("buy_candle_close")
 if chart_frame.empty:
     st.info("No completed candles are visible for this stock at the selected replay time. Advance the simulated clock.")
 else:
     first_close = selected_result.get("first_15m_close")
     first_start = pd.Timestamp(datetime.combine(selected_day, time(9, 15), tzinfo=IST))
-    buy_time = selected_result.get("buy_candle_time")
-    buy_close = selected_result.get("buy_candle_close")
     chart_frame["timestamp"] = pd.to_datetime(chart_frame["timestamp"])
     if chart_frame["timestamp"].dt.tz is None:
         chart_frame["timestamp"] = chart_frame["timestamp"].dt.tz_localize(IST)
