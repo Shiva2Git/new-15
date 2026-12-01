@@ -361,9 +361,14 @@ if selected_rows:
     )
 
     selected_indices = selection_event.selection.rows
-    if selected_indices:
-        new_symbol = str(selector_view.iloc[selected_indices[0]]["Symbol"])
-        if new_symbol != st.session_state.get("dashboard_selected_symbol"):
+    selected_row_index = selected_indices[0] if selected_indices else None
+    if (
+        selected_row_index is not None
+        and not selector_view.empty
+        and 0 <= selected_row_index < len(selector_view)
+    ):
+        new_symbol = str(selector_view.iloc[selected_row_index]["Symbol"])
+        if new_symbol in symbols and new_symbol != st.session_state.get("dashboard_selected_symbol"):
             st.session_state["dashboard_selected_symbol"] = new_symbol
             st.rerun()
     elif st.session_state.get("dashboard_selected_symbol") not in symbols:
