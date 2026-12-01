@@ -30,6 +30,12 @@ with st.form("global_analysis_settings"):
         minimum = st.number_input("Minimum gain (%)", min_value=0.0, max_value=100.0, value=float(current["min_gain_pct"]), step=0.5)
     with gain_col2:
         maximum = st.number_input("Maximum gain (%)", min_value=0.0, max_value=100.0, value=float(current["max_gain_pct"]), step=0.5)
+    st.subheader("15-minute opening candle volume filter")
+    min_opening_15m_volume = st.number_input(
+        "Minimum 15-minute candle volume", min_value=0, max_value=1000000000,
+        value=int(current["min_opening_15m_volume"]), step=1000,
+        help="A stock is added to the main dashboard only when its completed 09:15–09:30 15-minute candle volume is strictly greater than this value. Missing volume is excluded.",
+    )
     st.divider()
     st.subheader("Strategy controls")
     st.caption("Turn a strategy OFF to stop its live monitor, replay detector and historical backtest from running. All five are ON by default.")
@@ -63,6 +69,7 @@ if submitted:
                     "strategy_4_enabled": strategy_4_enabled,
                     "strategy_5_enabled": strategy_5_enabled,
                 },
+                min_opening_15m_volume=min_opening_15m_volume,
             )
             st.success("Global settings saved. New scans, AI eligibility checks and replay sessions will use these values.")
             st.rerun()
@@ -71,10 +78,11 @@ if submitted:
 
 st.divider()
 st.subheader("Active application settings")
-a, b, c = st.columns(3)
+a, b, c, d = st.columns(4)
 a.metric("Analysis timeframe", {"5m": "5 Minutes", "15m": "15 Minutes", "1h": "1 Hour"}[current["timeframe"]])
 b.metric("Minimum gain", f"{current['min_gain_pct']:.1f}%")
 c.metric("Maximum gain", f"{current['max_gain_pct']:.1f}%")
+d.metric("Minimum 15m volume", f"{current['min_opening_15m_volume']:,}")
 st.subheader("Strategy status")
 status_cols = st.columns(5)
 for column, key, label in zip(
