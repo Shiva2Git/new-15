@@ -32,7 +32,7 @@ with right:
         f"Method: {settings['gain_mode']} · Source: Yahoo Finance"
     )
 
-logs = get_intraday_15m_gain_scan_logs(limit=200)
+logs = get_intraday_15m_gain_scan_logs(limit=1000)
 if not logs:
     st.warning("No scan logs yet. Logs will appear after the agent completes its next scheduled scan.")
     selected_log = None
