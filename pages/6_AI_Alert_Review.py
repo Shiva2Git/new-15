@@ -15,7 +15,7 @@ st.caption("Live independent reversal-AI audit trail · provider, model, stock d
 
 refresh_col, info_col = st.columns([1, 3])
 with refresh_col:
-    if st.button("↻ Refresh reviews", use_container_width=True):
+    if st.button("↻ Refresh reviews", width="stretch"):
         st.rerun()
 with info_col:
     st.info("A review row is saved only after an eligible stock reaches the AI review stage. Historical rows from before this feature was deployed cannot be reconstructed.")
@@ -85,7 +85,7 @@ display = display.rename(columns={
 if display.empty:
     st.info("No records match the selected filters.")
 else:
-    st.dataframe(display, use_container_width=True, hide_index=True)
+    st.dataframe(display, width="stretch", hide_index=True)
 
 st.markdown("### Individual AI review")
 symbols = sorted(view["symbol"].astype(str).unique().tolist())
@@ -148,7 +148,7 @@ if delivery_rows:
         "5M candle": item.get("candle_time"),
         "Payload": item.get("payload", {}),
     } for item in delivery_rows])
-    st.dataframe(delivery_frame, use_container_width=True, hide_index=True)
+    st.dataframe(delivery_frame, width="stretch", hide_index=True)
 else:
     st.caption("No existing AI BUY delivery attempts are recorded for this date. This table only reflects previously claimed BUY alerts, not WATCH / NO_TRADE reviews.")
 
