@@ -672,10 +672,9 @@ def run_storage_maintenance(vacuum=False):
         ).rowcount
         conn.execute("DELETE FROM agent_setup_state WHERE trade_date < ?", ((now.date() - timedelta(days=2)).isoformat(),))
         conn.execute("PRAGMA optimize")
-    checkpoint = None
-    if vacuum:
-        with sqlite3.connect(DB_PATH, timeout=30) as conn:
-            checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    with sqlite3.connect(DB_PATH, timeout=30) as conn:
+        checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if vacuum:
             conn.execute("VACUUM")
     return {
         "orderbook_snapshots_removed": int(snapshots),
