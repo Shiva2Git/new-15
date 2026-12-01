@@ -396,6 +396,25 @@ def send_opening_candle_breakout_alert(alert):
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
 
 
+def send_opening_5m_close_break_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    payload = alert.get("payload", {})
+    symbol = html.escape(str(alert.get("symbol", "")))
+    candle_time = html.escape(str(payload.get("confirmation_candle", "")))
+    message = (
+        "🟢 <b>5M CLOSE ABOVE FIRST 15M CLOSE · BUY ALERT</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {html.escape(str(payload.get('company', symbol)))}\n"
+        f"🕯️ <b>First 15m candle close:</b> <code>₹{float(payload.get('first_15m_close') or 0):.2f}</code>\n"
+        f"✅ <b>Completed 5m candle close:</b> <code>₹{float(payload.get('confirmation_close') or 0):.2f}</code>\n"
+        f"🕒 <b>Confirmation candle:</b> <code>{candle_time}</code> IST\n\n"
+        "BUY condition: a completed 5-minute candle closed strictly above the first 15-minute candle close. "
+        "A wick crossing without a 5-minute close above the level does not qualify.\n"
+        "⚠️ Research alert only. No broker order is placed; verify live price, liquidity and risk manually."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
 def send_opening_15m_close_break_alert(alert):
     import html
     url, chat_id, token = _telegram_api("sendMessage")
