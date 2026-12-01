@@ -106,6 +106,30 @@ def opening_15m_close_break_confirms(data, ticker, target_date):
     return opening_timeframe_close_break_confirms(data, ticker, target_date, 15)
 
 
+def is_bullish_15m_pattern(candle, max_upper_wick_to_body=0.25, max_lower_wick_to_body=0.75):
+    """Bullish body with a small upper wick and a controlled lower wick."""
+    try:
+        op = float(candle["Open"])
+        high = float(candle["High"])
+        low = float(candle["Low"])
+        close = float(candle["Close"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not all(pd.notna(value) for value in (op, high, low, close)):
+        return False
+    body = close - op
+    if body <= 0 or high < max(op, close) or low > min(op, close):
+        return False
+    upper_wick = high - close
+    lower_wick = op - low
+    if upper_wick < 0 or lower_wick < 0:
+        return False
+    return (
+        upper_wick <= body * float(max_upper_wick_to_body)
+        and lower_wick <= body * float(max_lower_wick_to_body)
+    )
+
+
 def calculate_candle_gain(candle, gain_mode="open_close"):
     mode = str(gain_mode).strip().lower().replace("-", "_").replace(" ", "_")
     if mode in ("open_to_close", "open_close"):
@@ -223,6 +247,10 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                     opening_15m_volume = int(raw_volume)
                     if opening_15m_volume <= minimum_15m_volume:
                         continue
+                    pattern_enabled = bool(settings.get("bullish_15m_pattern_enabled", True))
+                    pattern_candle = volume_found[0]
+                    if pattern_enabled and not is_bullish_15m_pattern(pattern_candle):
+                        continue
                     if MIN_PRICE <= close <= MAX_PRICE and min_gain_pct <= gain <= max_gain_pct:
                         item = metadata[ticker]
                         results.append({
@@ -235,6 +263,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                             "close": close,
                             "volume": int(candle.get("Volume", 0) or 0),
                             "opening_15m_volume": opening_15m_volume,
+                            "bullish_15m_pattern_enabled": bool(settings.get("bullish_15m_pattern_enabled", True)),
+                            "bullish_15m_pattern_passed": is_bullish_15m_pattern(pattern_candle),
                             "gain_pct": round(gain, 3),
                             "gain_mode": gain_mode,
                             "analysis_timeframe": timeframe,
