@@ -55,6 +55,13 @@ with st.form("global_analysis_settings"):
     with strategy_col2:
         strategy_3_enabled = st.toggle("Strategy 3 · Price Action Bullish Reversal", value=current["strategy_3_enabled"], help="Support rejection, structure shift and retest setup.")
         strategy_4_enabled = st.toggle("Strategy 4 · Box Range Breakout + Retest", value=current["strategy_4_enabled"], help="Consolidation box breakout and retest setup.")
+    st.subheader("Intraday 15-minute gain agent")
+    intraday_15m_gain_agent_enabled = st.toggle(
+        "Enable Intraday 15m Gain Agent",
+        value=bool(current.get("intraday_15m_gain_agent_enabled", True)),
+        help="Scans completed 15-minute candles from 10:30 AM through 3:00 PM using the global gain limits and gain calculation method. Sends Telegram alerts for matching candles.",
+    )
+    st.caption("This agent uses Yahoo Finance and runs independently of Strategies 1–5. It never evaluates an unfinished candle.")
     gain_mode_label = st.selectbox(
         "Gain calculation method",
         options=["Open-to-Close", "Low-to-High"],
@@ -79,6 +86,7 @@ if submitted:
                 },
                 min_opening_15m_volume=min_opening_15m_volume,
                 bullish_15m_pattern_enabled=bullish_15m_pattern_enabled,
+                intraday_15m_gain_agent_enabled=intraday_15m_gain_agent_enabled,
             )
             st.success("Global settings saved. New scans, AI eligibility checks and replay sessions will use these values.")
             st.rerun()
