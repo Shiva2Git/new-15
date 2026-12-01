@@ -147,7 +147,7 @@ def scheduled_opening_candle_breakout_monitor():
 
 def scheduled_opening_15m_close_break_monitor():
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 45) <= now.time() <= time(10, 5)):
+    if now.weekday() >= 5 or not (time(9, 45) <= now.time() <= time(10, 30)):
         return
     try:
         result = monitor_opening_15m_close_break(now.date())
