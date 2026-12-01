@@ -63,7 +63,7 @@ st.divider()
 st.subheader("2. SmartAPI login test")
 st.write("Click below to generate a current TOTP and attempt a real Angel One login.")
 
-if st.button("🔐 Test Angel One Login", type="primary", use_container_width=True):
+if st.button("🔐 Test Angel One Login", type="primary", width="stretch"):
     try:
         client = get_angelone_client()
         st.session_state["angelone_connection_test_passed"] = True
@@ -83,7 +83,7 @@ st.write(
     "15-minute RELIANCE candles. This is a read-only historical-data request."
 )
 
-if st.button("📊 Fetch RELIANCE 15-minute candles", use_container_width=True):
+if st.button("📊 Fetch RELIANCE 15-minute candles", width="stretch"):
     try:
         with st.spinner("Logging in and resolving the NSE instrument token..."):
             client = get_angelone_client()
@@ -108,7 +108,7 @@ if st.button("📊 Fetch RELIANCE 15-minute candles", use_container_width=True):
                     columns=["Time", "Open", "High", "Low", "Close", "Volume"],
                 )
                 st.success(f"Market-data request successful: received {len(frame)} candles.")
-                st.dataframe(frame.tail(20), use_container_width=True, hide_index=True)
+                st.dataframe(frame.tail(20), width="stretch", hide_index=True)
     except Exception as exc:
         st.error(f"Market-data test failed: {type(exc).__name__}: {exc}")
 
