@@ -434,3 +434,25 @@ def send_opening_15m_close_break_alert(alert):
         "⚠️ Research alert only. This is a close-based confirmation, not an order; verify live price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
+def send_intraday_15m_gain_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    payload = alert.get("payload", {})
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(payload.get("company", symbol)))
+    mode = "Open-to-Close" if payload.get("gain_mode") == "open_close" else "Low-to-High"
+    message = (
+        "🟢 <b>INTRADAY 15M GAIN AGENT · BUY WATCH ALERT</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"📈 <b>15m candle gain:</b> <code>{float(payload.get('gain_pct', 0)):.2f}%</code>\n"
+        f"🎚️ <b>Configured range:</b> <code>{float(payload.get('minimum_gain_pct', 0)):.2f}%–{float(payload.get('maximum_gain_pct', 0)):.2f}%</code>\n"
+        f"🧮 <b>Calculation:</b> <code>{mode}</code>\n"
+        f"🕯️ <b>Completed candle:</b> <code>{html.escape(str(payload.get('candle_start', '')))} – {html.escape(str(payload.get('candle_end', '')))}</code> IST\n"
+        f"💹 <b>O / H / L / C:</b> <code>{float(payload.get('open', 0)):.2f} / {float(payload.get('high', 0)):.2f} / {float(payload.get('low', 0)):.2f} / {float(payload.get('close', 0)):.2f}</code>\n"
+        f"📡 <b>Source:</b> <code>{html.escape(str(payload.get('data_source', 'Yahoo Finance')))}</code>\n"
+        f"🕒 <b>Confirmed:</b> <code>{html.escape(str(payload.get('confirmed_at', '')))}</code>\n\n"
+        "⚠️ Research alert only. A gain-range match is not an independently confirmed entry or a guaranteed buy signal; no order is placed."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
