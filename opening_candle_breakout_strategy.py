@@ -83,12 +83,15 @@ def detect_opening_candle_high_breakout(
         if opening is None or float(opening["high"]) <= float(opening["low"]):
             continue
         opening_end = opening_start + timedelta(minutes=timeframe_minutes)
+        # The 15m setup uses its closing price as the breakout level.
+        # Preserve the existing 1h opening-high rule independently.
+        breakout_level = float(opening["close"] if timeframe_minutes == 15 else opening["high"])
         for candle in confirmation_rows:
             close = float(candle["close"])
             candle_open = float(candle["open"])
             if (
                 candle["timestamp"] >= opening_end
-                and close > float(opening["high"])
+                and close > breakout_level
                 and close > candle_open
             ):
                 return {
@@ -98,6 +101,9 @@ def detect_opening_candle_high_breakout(
                     "opening_candle_time": opening_start,
                     "opening_candle_end": opening_end,
                     "opening_high": float(opening["high"]),
+                    "opening_close": float(opening["close"]),
+                    "breakout_level": breakout_level,
+                    "breakout_level_type": "close" if timeframe_minutes == 15 else "high",
                     "opening_low": float(opening["low"]),
                     "breakout_candle_time": candle["timestamp"],
                     "breakout_open": candle_open,
