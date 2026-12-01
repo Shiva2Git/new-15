@@ -146,7 +146,7 @@ def scheduled_opening_candle_breakout_monitor():
 
 def scheduled_opening_15m_close_break_monitor():
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 45) <= now.time() <= time(10, 30)):
+    if now.weekday() >= 5 or not (time(9, 30) <= now.time() <= time(15, 31)):
         return
     try:
         result = monitor_opening_15m_close_break(now.date())
@@ -196,8 +196,8 @@ def start_scheduler():
     )
 
     _scheduler.add_job(
-        scheduled_opening_15m_close_break_monitor, "interval", seconds=60,
-        id="opening_15m_close_break_monitor_60s", **common_options
+        scheduled_opening_15m_close_break_monitor, "interval", seconds=300,
+        id="opening_5m_close_above_15m_close_monitor_300s", **common_options
     )
     _scheduler.add_job(
         scheduled_oxion_reversal_monitor,
