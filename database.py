@@ -15,6 +15,9 @@ def connection():
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        conn.execute("PRAGMA busy_timeout=30000")
         yield conn
         conn.commit()
     finally:
@@ -665,7 +668,7 @@ def run_storage_maintenance(vacuum=False):
         ).rowcount
         old_agent_scan_logs = conn.execute(
             "DELETE FROM intraday_15m_gain_scan_logs WHERE trade_date < ?",
-            ((now.date() - timedelta(days=30)).isoformat(),),
+            ((now.date() - timedelta(days=7)).isoformat(),),
         ).rowcount
         conn.execute("DELETE FROM agent_setup_state WHERE trade_date < ?", ((now.date() - timedelta(days=2)).isoformat(),))
         conn.execute("PRAGMA optimize")
