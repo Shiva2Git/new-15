@@ -102,7 +102,7 @@ def test_dynamic_5m_reference_uses_second_and_third_5m_closes():
 def test_dynamic_1h_reference_waits_for_three_complete_hourly_bars():
     five = five_minute_session(
         12, 15,
-        {"09:15": 100, "10:15": 99, "11:15": 101},
+        {"10:10": 100, "11:10": 99, "12:10": 101},
     )
     pending = simulate_opening_close_break(
         "ABC", "ABC Ltd", five, simulated_now=datetime.combine(DAY, time(11, 15), tzinfo=IST),
