@@ -11,6 +11,7 @@ from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
 from box_range_monitor import monitor_box_range_watchlist
 from opening_candle_breakout_monitor import monitor_opening_candle_breakout_watchlist
+from opening_15m_close_break_monitor import monitor_opening_15m_close_break
 from oxion_reversal_monitor import monitor_oxion_reversals
 from scanner import scan_nifty500
 from global_settings import get_global_settings
@@ -144,6 +145,17 @@ def scheduled_opening_candle_breakout_monitor():
         logger.exception("Scheduled Strategy 5 opening-candle breakout monitor failed")
 
 
+def scheduled_opening_15m_close_break_monitor():
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(9, 45) <= now.time() <= time(10, 5)):
+        return
+    try:
+        result = monitor_opening_15m_close_break(now.date())
+        logger.info("Opening 15m close-break monitor completed: %s", result)
+    except Exception:
+        logger.exception("Scheduled opening 15m close-break monitor failed")
+
+
 def scheduled_oxion_reversal_monitor():
     now = datetime.now(IST)
     settings = get_global_settings()
@@ -184,6 +196,10 @@ def start_scheduler():
         max_instances=1, coalesce=True, misfire_grace_time=600
     )
 
+    _scheduler.add_job(
+        scheduled_opening_15m_close_break_monitor, "interval", seconds=60,
+        id="opening_15m_close_break_monitor_60s", **common_options
+    )
     _scheduler.add_job(
         scheduled_oxion_reversal_monitor,
         "interval", seconds=60,
