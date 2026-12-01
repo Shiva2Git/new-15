@@ -44,7 +44,7 @@ def _replay_ai_state_lock():
     return threading.Lock()
 st.set_page_config(page_title="Market Replay", page_icon="⏪", layout="wide")
 st.title("⏪ Historical Market Replay")
-st.caption(f"Recreate a historical NSE session using the global {ANALYSIS_TIMEFRAME} opening filter. Strategies 1–4 retain their own 15-minute rules; Strategy 5 independently checks the opening 15-minute and 1-hour candle breakouts. Historical replay is sandbox-only and never places broker orders.")
+st.caption(f"Recreate a historical NSE session using the global {ANALYSIS_TIMEFRAME} opening filter. Strategy 5 uses a completed 5-minute close above the first 15-minute candle close; its separate 1-hour setup continues to use the first 1-hour candle high. Historical replay is sandbox-only and never places broker orders.")
 
 universe_path = __import__("pathlib").Path(__file__).resolve().parents[1] / "nifty500.csv"
 universe = []
@@ -507,10 +507,10 @@ def _process_replay_step(state, step_index):
                 rows_1h, 60, now=stamp, trade_date=trade_day, confirmation_candles=rows_5m
             )
             for signal in (signal_15m, signal_1h):
-                if not signal or signal["breakout_candle_time"] + timedelta(minutes=signal["timeframe_minutes"]) > stamp:
+                if not signal or signal["breakout_candle_time"] + timedelta(minutes=5) > stamp:
                     continue
                 _send_replay_signal(
-                    state, symbol, f"Strategy 5 · {signal['timeframe']} Opening High Breakout",
+                    state, symbol, f"Strategy 5 · {signal['timeframe']} Opening Close Breakout" if signal["timeframe"] == "15m" else f"Strategy 5 · {signal['timeframe']} Opening High Breakout",
                     signal["breakout_candle_time"], signal["entry_price"], signal["stop_price"],
                     f"First {signal['timeframe']} candle close breakout level ₹{signal.get('breakout_level', signal['opening_high']):.2f} / low ₹{signal['opening_low']:.2f}; green 5m confirmation candle opened at ₹{signal['breakout_open']:.2f} and closed above the level at ₹{signal['breakout_close']:.2f}.",
                 )
