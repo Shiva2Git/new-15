@@ -52,7 +52,7 @@ with st.form("global_analysis_settings"):
         options=["Open-to-Close", "Low-to-High"],
         index=0 if current["gain_mode"] == "open_close" else 1,
     )
-    submitted = st.form_submit_button("💾 Save Global Settings", type="primary", use_container_width=True)
+    submitted = st.form_submit_button("💾 Save Global Settings", type="primary", width="stretch")
 
 if submitted:
     if minimum > maximum:
