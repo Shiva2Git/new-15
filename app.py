@@ -16,7 +16,7 @@ from stock_chart import build_stock_chart, fetch_selected_stock_candles
 from scanner import MAX_PRICE, MIN_PRICE, scan_nifty500
 from global_settings import get_global_settings
 from scheduler import start_scheduler
-from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
+from reversal_ai import (get_active_reversal_provider, get_provider_models, resolve_provider_model, get_nvidia_analysis_enabled, SUPPORTED_PROVIDERS, PROVIDER_SETTING_KEY)
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -74,6 +74,17 @@ with st.sidebar:
     if selected_provider != get_active_reversal_provider():
         set_app_setting(PROVIDER_SETTING_KEY, selected_provider)
         st.rerun()
+    nvidia_analysis_enabled = st.toggle(
+        "Enable NVIDIA AI analysis",
+        value=get_nvidia_analysis_enabled(),
+        key="nvidia_ai_analysis_enabled",
+        help="OFF stops new NVIDIA analysis and chat requests in Live Detection and Historical Replay. It does not stop scanning, Telegram, or local ML training. Any request already running may finish."
+    )
+    if nvidia_analysis_enabled != get_nvidia_analysis_enabled():
+        set_app_setting("nvidia_ai_analysis_enabled", "1" if nvidia_analysis_enabled else "0")
+    st.caption("NVIDIA analysis: " + ("ON · NVIDIA requests enabled" if nvidia_analysis_enabled else "OFF · NVIDIA requests blocked"))
+    if not nvidia_analysis_enabled and selected_provider == "NVIDIA":
+        st.info("NVIDIA AI is OFF. Stock scanning continues without NVIDIA analysis.")
     if st.button(f"🔌 Test {selected_provider} connection", use_container_width=True):
         try:
             available_models = get_provider_models(selected_provider)
