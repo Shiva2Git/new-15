@@ -135,7 +135,7 @@ elif state is not None:
         "⬇️ Download 6 Months & Train Automatically",
         type="primary",
         disabled=not training_symbols or job_status in ("downloading", "training"),
-        use_container_width=True,
+        width="stretch",
     ):
         try:
             token_map = get_token_map(training_symbols)
