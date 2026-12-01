@@ -195,7 +195,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
         volume_prices = prices
         if timeframe != "15m":
             try:
-                volume_prices = yf.download(tickers=batch, start=start_date, end=end_date, interval="15m", group_by="ticker", auto_adjust=False, prepost=False, progress=False, threads=True, timeout=25)
+                volume_prices = yf.download(tickers=batch, start=start_date, end=end_date, interval="15m", group_by="ticker", auto_adjust=False, prepost=False, progress=False, threads=min(4, len(batch)), timeout=25)
             except Exception:
                 logger.exception("Yahoo Finance 15-minute volume batch failed for %s", target_date)
                 volume_prices = None
