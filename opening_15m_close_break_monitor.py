@@ -18,7 +18,7 @@ def monitor_opening_15m_close_break(trade_date=None):
         trade_date = trade_date.date()
     if trade_date != now.date():
         raise RuntimeError("Opening 15m close-break monitoring only runs for today's dashboard watchlist.")
-    if now.weekday() >= 5 or now.time() < time(9, 45) or now.time() > time(10, 5):
+    if now.weekday() >= 5 or now.time() < time(9, 45) or now.time() > time(10, 30):
         return {"stocks": 0, "checked": 0, "alerts_sent": 0, "removed": 0, "errors": []}
 
     watchlist = get_watchlist(trade_date.isoformat())
