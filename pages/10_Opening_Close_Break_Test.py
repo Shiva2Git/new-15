@@ -114,7 +114,7 @@ with st.container(border=True):
         st.warning(f"{len(missing)} selected stocks need historical 5m candles to build {REFERENCE_TIMEFRAME} reference bars.")
         if selected_day < oldest_day:
             st.info("The selected date is outside Yahoo Finance's recent intraday download window. Only candles already stored in SQLite can be replayed.")
-        elif st.button("⬇️ Download missing 5m + 15m candles", type="primary", use_container_width=True):
+        elif st.button("⬇️ Download missing 5m source candles", type="primary", use_container_width=True):
             progress = st.progress(0, text="Preparing historical candle download...")
             errors = []
             downloaded_count = 0
@@ -219,20 +219,20 @@ for symbol in selected_symbols:
             "High": candle["high"],
             "Low": candle["low"],
             "Close": candle["close"],
-            "Close above reference": candle["close"] > (result.get("first_15m_close") or float("inf")),
+            "Close above reference": result.get("first_reference_close") is not None and candle["close"] > result["first_reference_close"],
             "BUY trigger": bool(result.get("buy_candle_time") == candle["timestamp"]),
         })
 
 if data_errors:
     st.warning("Missing historical candles: " + ", ".join(data_errors))
 if not rows:
-    st.info("No selected stock has both 5m and 15m historical candles cached. Download the missing data above.")
+    st.info(f"No selected stock has cached 5m source candles for the {REFERENCE_TIMEFRAME} replay. Download the missing data above.")
     st.stop()
 
 buy_count = sum(bool(item.get("buy_candle_time")) for item in rows)
 removed_count = sum(item["filter_status"] == "REMOVED" for item in rows)
 retained_count = sum(item["filter_status"] == "RETAINED" for item in rows)
-pending_count = sum(item["filter_status"] in {"PENDING", "WAITING_FOR_FIRST_15M", "INCOMPLETE_DATA"} for item in rows)
+pending_count = sum(item["filter_status"] in {"PENDING", f"WAITING_FOR_FIRST_{REFERENCE_TIMEFRAME.upper()}", "INCOMPLETE_DATA"} for item in rows)
 
 st.markdown("#### 4. Live-style replay dashboard")
 metric_cols = st.columns(5)
@@ -266,7 +266,7 @@ if status_filter == "BUY condition":
 elif status_filter in {"Retained", "Removed"}:
     filtered_frame = filtered_frame[filtered_frame["Reference filter"] == status_filter.upper()]
 elif status_filter == "Waiting":
-    filtered_frame = filtered_frame[filtered_frame["15m filter"].isin(["PENDING", "WAITING_FOR_FIRST_15M", "INCOMPLETE_DATA"])]
+    filtered_frame = filtered_frame[filtered_frame["Reference filter"].isin(["PENDING", f"WAITING_FOR_FIRST_{REFERENCE_TIMEFRAME.upper()}", "INCOMPLETE_DATA"])]
 
 st.dataframe(
     filtered_frame,
