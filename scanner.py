@@ -158,6 +158,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
             found = first_candle(prices, ticker, target_date, timeframe_minutes)
             volume_found = first_candle(volume_prices, ticker, target_date, 15) if volume_prices is not None else None
             scanned += 1
+            if progress_callback and (scanned % 10 == 0 or scanned == len(tickers)):
+                progress_callback(scanned, len(tickers))
             if found:
                 candle, candle_time = found
                 try:
@@ -193,8 +195,6 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                         })
                 except (TypeError, ValueError, KeyError):
                     logger.exception("Invalid candle: %s", ticker)
-            if progress_callback and (scanned % 10 == 0 or scanned == len(tickers)):
-                progress_callback(scanned, len(tickers))
 
     results.sort(key=lambda item: item["gain_pct"], reverse=True)
     return results, scanned
