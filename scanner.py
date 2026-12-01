@@ -170,8 +170,8 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
 
     minimum_15m_volume = int(settings["min_opening_15m_volume"])
 
-    for offset in range(0, len(tickers), 40):
-        batch = tickers[offset:offset + 40]
+    for offset in range(0, len(tickers), 20):
+        batch = tickers[offset:offset + 20]
         try:
             prices = yf.download(
                 tickers=batch,
@@ -182,7 +182,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                 auto_adjust=False,
                 prepost=False,
                 progress=False,
-                threads=True,
+                threads=min(4, len(batch)),
                 timeout=25
             )
         except Exception:
