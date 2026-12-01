@@ -36,8 +36,6 @@ def get_global_settings():
     if min_opening_15m_volume < 0:
         min_opening_15m_volume = DEFAULT_SETTINGS["min_opening_15m_volume"]
     gain_mode = str(get_app_setting("opening_gain_mode", DEFAULT_SETTINGS["gain_mode"])).strip().lower()
-    if min_opening_15m_volume < 0:
-        raise ValueError("Minimum 15-minute candle volume cannot be negative.")
     if gain_mode not in {"open_close", "low_high"}:
         gain_mode = DEFAULT_SETTINGS["gain_mode"]
     if not 0 <= minimum <= 100:
@@ -72,6 +70,8 @@ def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_
         raise ValueError("Gain percentages must be between 0 and 100.")
     if minimum > maximum:
         raise ValueError("Minimum gain cannot exceed maximum gain.")
+    if min_opening_15m_volume < 0:
+        raise ValueError("Minimum 15-minute candle volume cannot be negative.")
     if gain_mode not in {"open_close", "low_high"}:
         raise ValueError("Invalid gain calculation method.")
     set_app_setting("global_analysis_timeframe", timeframe)
