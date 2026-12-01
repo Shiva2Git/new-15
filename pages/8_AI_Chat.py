@@ -49,7 +49,7 @@ left, right = st.columns([2, 1])
 with left:
     st.markdown(f"**Active provider:** {provider}")
 with right:
-    if st.button("Load available model IDs", use_container_width=True):
+    if st.button("Load available model IDs", width="stretch"):
         try:
             available = get_provider_models(provider)
             model_ids = [
