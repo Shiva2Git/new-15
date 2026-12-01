@@ -380,17 +380,17 @@ def send_opening_candle_breakout_alert(alert):
     breakout_time = html.escape(str(payload.get("breakout_candle_time", alert.get("candle_time", ""))))
     opening_end = html.escape(str(payload.get("opening_candle_end", "")))
     message = (
-        f"🟢 <b>STRATEGY 5 · {timeframe} OPENING HIGH BREAKOUT BUY</b>\n\n"
+        f"🟢 <b>STRATEGY 5 · {timeframe} OPENING BREAKOUT BUY</b>\n\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
         f"🕯️ <b>Opening candle:</b> <code>09:15–{opening_end[11:16]}</code> IST\n"
-        f"🔵 <b>Opening high:</b> <code>₹{float(payload.get('opening_high', 0)):.2f}</code>\n"
+        f"🔵 <b>Opening breakout level ({html.escape(str(payload.get('breakout_level_type', 'high')))}):</b> <code>₹{float(payload.get('breakout_level', payload.get('opening_high', 0))):.2f}</code>\n"
         f"🔵 <b>Opening low / invalidation:</b> <code>₹{float(payload.get('opening_low', 0)):.2f}</code>\n"
         f"✅ <b>Breakout candle close:</b> <code>₹{float(payload.get('breakout_close', 0)):.2f}</code>\n"
         f"🕒 <b>Confirmed candle:</b> <code>{breakout_time}</code> IST\n"
         f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\n"
         f"🛑 <b>Stop reference:</b> <code>₹{float(payload.get('stop_price', 0)):.2f}</code>\n\n"
         "BUY condition: a completed 5-minute candle closed strictly above the first 15-minute candle close. "
-        "The 15-minute and 1-hour setups are monitored independently.\n"
+        "The 15-minute setup uses the opening close; the separate 1-hour setup continues to use its opening high.\n"
         "⚠️ Research alert only. No broker order is placed; confirm price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
