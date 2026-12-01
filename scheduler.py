@@ -15,6 +15,7 @@ from oxion_reversal_monitor import monitor_oxion_reversals
 from scanner import scan_nifty500
 from global_settings import get_global_settings
 from intraday_15m_gain_agent import scan_intraday_15m_gain_agent
+from database import run_storage_maintenance
 from agent_coordinator import run_three_agents, collect_watchlist_news
 from telegram_alerts import send_agent_news_digest
 from database import get_watchlist, set_app_setting
@@ -186,6 +187,14 @@ def scheduled_intraday_15m_gain_agent():
         logger.exception("Scheduled intraday 15m gain agent failed")
 
 
+def scheduled_storage_maintenance():
+    try:
+        result = run_storage_maintenance(vacuum=False)
+        logger.info("Daily storage maintenance completed: %s", result)
+    except Exception:
+        logger.exception("Daily storage maintenance failed")
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler and _scheduler.running:
@@ -261,13 +270,19 @@ def start_scheduler():
 
     _scheduler.add_job(
         scheduled_intraday_15m_gain_agent,
-        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="0,15,30,45", timezone=IST),
+        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="1,16,31,46", timezone=IST),
         id="intraday_15m_gain_agent_15m", **common_options
     )
     _scheduler.add_job(
         scheduled_intraday_15m_gain_agent,
         CronTrigger(day_of_week="mon-fri", hour=15, minute=1, timezone=IST),
         id="intraday_15m_gain_agent_final_candle", **common_options
+    )
+
+    _scheduler.add_job(
+        scheduled_storage_maintenance,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute=35, timezone=IST),
+        id="daily_storage_maintenance", **common_options
     )
 
     _scheduler.add_job(
