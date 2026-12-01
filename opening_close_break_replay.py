@@ -121,9 +121,9 @@ def simulate_opening_close_break(
     bars_5m_all = _normalize(candles_5m, trade_date)
     completed_5m = [
         row for row in bars_5m_all
-        if row["timestamp"] >= first_end
-        and row["timestamp"] + timedelta(minutes=5) <= simulated_now
+        if row["timestamp"] + timedelta(minutes=5) <= simulated_now
     ]
+    confirmation_5m = [row for row in completed_5m if row["timestamp"] >= first_end]
     reference_bars = aggregate_5m_candles(
         bars_5m_all, timeframe_minutes, as_of=simulated_now, trade_date=trade_date
     )
@@ -154,7 +154,7 @@ def simulate_opening_close_break(
     second = by_start.get(second_start)
     third = by_start.get(third_start)
     buy_candle = next(
-        (row for row in completed_5m if float(row["close"]) > first_close),
+        (row for row in confirmation_5m if float(row["close"]) > first_close),
         None,
     )
     second_close = float(second["close"]) if second else None
