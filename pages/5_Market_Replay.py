@@ -113,7 +113,7 @@ download_key = "market_replay_download_state"
 if st.button(
     "⬇️ Prepare historical data for all EQ stocks",
     type="primary",
-    use_container_width=True,
+    width="stretch",
     disabled=(not test_mode or selected_day.weekday() >= 5 or (selected_day == now.date() and now.time() < time(15, 31)) or not universe),
 ):
     st.session_state[download_key] = {
@@ -233,7 +233,7 @@ with start_col:
     start_market = st.button(
         "▶️ START MARKET",
         type="primary",
-        use_container_width=True,
+        width="stretch",
         disabled=(
             not test_mode
             or selected_day.weekday() >= 5
@@ -814,7 +814,7 @@ if state and state.get("date") == selected_day.isoformat():
                 "candle_time": "Candle start",
             })
             eligible_frame["09:15 candle gain %"] = eligible_frame["09:15 candle gain %"].map(lambda value: f"{value:.2f}%")
-            st.dataframe(eligible_frame, use_container_width=True, hide_index=True, height=220)
+            st.dataframe(eligible_frame, width="stretch", hide_index=True, height=220)
         elif current["index"] >= 0:
             st.info("No stocks have passed the mandatory ₹100–₹3,000 price, configured opening-gain, and minimum-volume filters yet.")
         st.caption(f"Eligibility checked: {len(current['eligibility_checked'])}/{len(current['symbols'])} · Passed both filters: {len(current['eligible_symbols'])} · Excluded: {len(current['excluded_symbols'])}")
@@ -827,7 +827,7 @@ if state and state.get("date") == selected_day.isoformat():
                     "volume": "09:15 candle volume",
                     "reason": "Exclusion reason",
                 })
-                st.dataframe(excluded_frame, use_container_width=True, hide_index=True, height=240)
+                st.dataframe(excluded_frame, width="stretch", hide_index=True, height=240)
 
         controls = st.columns(3)
         if current["status"] == "running":
@@ -869,7 +869,7 @@ if state and state.get("date") == selected_day.isoformat():
         st.markdown(f"#### Selected stocks · passed {current.get('min_gain_pct', 3):.1f}%–{current.get('max_gain_pct', 9):.1f}% filter only")
         if visible_rows:
             market_frame = pd.DataFrame(visible_rows).sort_values("Symbol")
-            st.dataframe(market_frame, use_container_width=True, hide_index=True, height=360)
+            st.dataframe(market_frame, width="stretch", hide_index=True, height=360)
             selected_chart_symbol = st.selectbox("Chart symbol · eligible stocks only", eligible_symbols, key="market_replay_chart_symbol")
             chart_rows = [row for row in current["candles_by_symbol"][selected_chart_symbol] if idx >= 0 and row["timestamp"] <= current["timestamps"][idx]]
             if chart_rows:
@@ -888,7 +888,7 @@ if state and state.get("date") == selected_day.isoformat():
                 )
                 st.plotly_chart(
                     chart_figure,
-                    use_container_width=True,
+                    width="stretch",
                     config={
                         "scrollZoom": True,
                         "displaylogo": False,
@@ -915,7 +915,7 @@ if state and state.get("date") == selected_day.isoformat():
                 "2R target reference": item["target"],
                 "Telegram": item["telegram_status"],
             } for item in current["alerts"]])
-            st.dataframe(alert_frame, use_container_width=True, hide_index=True)
+            st.dataframe(alert_frame, width="stretch", hide_index=True)
             for alert_index, alert in enumerate(current["alerts"]):
                 with st.expander(f"{alert['symbol']} · {alert['strategy']} · {alert['signal_time']} · {alert['telegram_status']}"):
                     st.write(alert["details"])
@@ -945,7 +945,7 @@ if state and state.get("date") == selected_day.isoformat():
                 "Trigger": item.get("trigger_evidence"),
                 "Reason": item.get("reason"),
             } for item in display_oxion_rows[-200:]])
-            st.dataframe(oxion_frame, use_container_width=True, hide_index=True, height=280)
+            st.dataframe(oxion_frame, width="stretch", hide_index=True, height=280)
         elif current.get("oxion_enabled"):
             pending_count = len(current.get("oxion_pending", []))
             if pending_count:
