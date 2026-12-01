@@ -11,14 +11,11 @@ from database import (
     get_historical_5m_candles,
     get_historical_5m_symbols,
     save_historical_5m_candles,
-    get_historical_15m_candles,
-    get_historical_15m_symbols,
-    save_historical_15m_candles,
     save_scan,
 )
 from global_settings import get_global_settings
 from opening_close_break_replay import simulate_opening_close_break
-from yfinance_backtest_data import download_yfinance_5m_batch, download_yfinance_15m_batch
+from yfinance_backtest_data import download_yfinance_5m_batch
 from stock_chart import build_stock_chart
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -103,7 +100,6 @@ with st.container(border=True):
         help="All saved dashboard stocks are selected by default.",
     )
     cached_5m = set(get_historical_5m_symbols(selected_day, SOURCE))
-    cached_15m = set(get_historical_15m_symbols(selected_day, SOURCE))
     missing = [symbol for symbol in selected_symbols if symbol not in cached_5m]
     data_cols = st.columns(4)
     data_cols[0].metric("Watchlist stocks", len(available_symbols))
@@ -121,13 +117,9 @@ with st.container(border=True):
             for offset in range(0, len(missing), BATCH_SIZE):
                 batch = missing[offset:offset + BATCH_SIZE]
                 try:
-                    data_15m = download_yfinance_15m_batch(batch, selected_day)
                     data_5m = download_yfinance_5m_batch(batch, selected_day)
                     for symbol in batch:
-                        rows_15m = data_15m.get(symbol, [])
                         rows_5m = data_5m.get(symbol, [])
-                        if rows_15m:
-                            save_historical_15m_candles(symbol, rows_15m, SOURCE)
                         if rows_5m:
                             save_historical_5m_candles(symbol, rows_5m, SOURCE)
                         if rows_5m:
@@ -197,7 +189,6 @@ candle_audit = []
 data_errors = []
 for symbol in selected_symbols:
     candles_5m = get_historical_5m_candles(symbol, selected_day, SOURCE)
-    candles_15m = get_historical_15m_candles(symbol, selected_day, SOURCE)
     if not candles_5m:
         data_errors.append(symbol)
         continue
@@ -205,7 +196,6 @@ for symbol in selected_symbols:
         symbol=symbol,
         company=str(company_lookup.get(symbol, symbol)),
         candles_5m=candles_5m,
-        candles_15m=candles_15m,
         simulated_now=simulated_now,
         reference_timeframe_minutes=REFERENCE_MINUTES,
     )
