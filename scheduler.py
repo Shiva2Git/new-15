@@ -14,6 +14,7 @@ from opening_candle_breakout_monitor import monitor_opening_candle_breakout_watc
 from oxion_reversal_monitor import monitor_oxion_reversals
 from scanner import scan_nifty500
 from global_settings import get_global_settings
+from intraday_15m_gain_agent import scan_intraday_15m_gain_agent
 from agent_coordinator import run_three_agents, collect_watchlist_news
 from telegram_alerts import send_agent_news_digest
 from database import get_watchlist, set_app_setting
@@ -171,6 +172,20 @@ def scheduled_oxion_reversal_monitor():
         logger.exception("Scheduled OxionAI reversal analysis failed")
 
 
+def scheduled_intraday_15m_gain_agent():
+    settings = get_global_settings()
+    if not settings.get("intraday_15m_gain_agent_enabled", True):
+        return
+    now = datetime.now(IST)
+    if now.weekday() >= 5 or not (time(10, 45) <= now.time() <= time(15, 0)):
+        return
+    try:
+        result = scan_intraday_15m_gain_agent(now)
+        logger.info("Intraday 15m gain agent completed: %s", result)
+    except Exception:
+        logger.exception("Scheduled intraday 15m gain agent failed")
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler and _scheduler.running:
@@ -242,6 +257,17 @@ def start_scheduler():
         scheduled_box_range_monitor,
         CronTrigger(day_of_week="mon-fri", hour=15, minute="1,16", timezone=IST),
         id="box_range_strategy_4_close", **common_options
+    )
+
+    _scheduler.add_job(
+        scheduled_intraday_15m_gain_agent,
+        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="0,15,30,45", timezone=IST),
+        id="intraday_15m_gain_agent_15m", **common_options
+    )
+    _scheduler.add_job(
+        scheduled_intraday_15m_gain_agent,
+        CronTrigger(day_of_week="mon-fri", hour=15, minute=0, timezone=IST),
+        id="intraday_15m_gain_agent_final_candle", **common_options
     )
 
     _scheduler.add_job(
