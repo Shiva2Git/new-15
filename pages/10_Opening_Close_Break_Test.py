@@ -19,6 +19,7 @@ from database import (
 from global_settings import get_global_settings
 from opening_close_break_replay import simulate_opening_close_break
 from yfinance_backtest_data import download_yfinance_5m_batch, download_yfinance_15m_batch
+from stock_chart import build_stock_chart
 
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE = "Yahoo Finance"
@@ -329,65 +330,94 @@ buy_close = selected_result.get("buy_candle_close")
 if chart_frame.empty:
     st.info("No completed candles are visible for this stock at the selected replay time. Advance the simulated clock.")
 else:
-    first_close = selected_result.get("first_15m_close")
-    first_start = pd.Timestamp(datetime.combine(selected_day, time(9, 15), tzinfo=IST))
     chart_frame["timestamp"] = pd.to_datetime(chart_frame["timestamp"])
     if chart_frame["timestamp"].dt.tz is None:
         chart_frame["timestamp"] = chart_frame["timestamp"].dt.tz_localize(IST)
     else:
         chart_frame["timestamp"] = chart_frame["timestamp"].dt.tz_convert(IST)
-    volume_colors = ["#16a34a" if close >= open_price else "#ef4444" for open_price, close in zip(chart_frame["open"], chart_frame["close"])]
-    figure = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.025, row_heights=[0.80, 0.20])
-    figure.add_trace(go.Candlestick(
-        x=chart_frame["timestamp"], open=chart_frame["open"], high=chart_frame["high"],
-        low=chart_frame["low"], close=chart_frame["close"], name=f"{chart_timeframe} candles",
-        increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
-        increasing_fillcolor="#16a34a", decreasing_fillcolor="#ef4444",
-        hovertemplate="<b>%{x|%d %b %H:%M} IST</b><br>O ₹%{open:.2f}<br>H ₹%{high:.2f}<br>L ₹%{low:.2f}<br>C ₹%{close:.2f}<extra></extra>",
-    ), row=1, col=1)
-    figure.add_trace(go.Bar(
-        x=chart_frame["timestamp"], y=chart_frame.get("volume", pd.Series([0] * len(chart_frame))),
-        marker_color=volume_colors, name="Volume", opacity=0.65,
-        hovertemplate="%{x|%H:%M} IST<br>Volume %{y:,.0f}<extra></extra>",
-    ), row=2, col=1)
-    if first_close is not None:
-        figure.add_hline(
-            y=float(first_close), line={"color": "#f59e0b", "width": 2, "dash": "dash"},
-            annotation_text=f"FIRST 15M CLOSE · ₹{float(first_close):.2f}",
-            annotation_position="top left", annotation_font={"color": "#fbbf24", "size": 11},
-            row=1, col=1,
+
+    first_reference = None
+    for candle in raw_15m:
+        stamp = pd.Timestamp(candle.get("timestamp"))
+        stamp = stamp.tz_localize(IST) if stamp.tzinfo is None else stamp.tz_convert(IST)
+        if stamp.date() == selected_day and stamp.strftime("%H:%M") == "09:15":
+            if stamp + pd.Timedelta(minutes=15) <= pd.Timestamp(simulated_now):
+                first_reference = {
+                    "timestamp": stamp,
+                    "open": float(candle["open"]),
+                    "high": float(candle["high"]),
+                    "low": float(candle["low"]),
+                    "close": float(candle["close"]),
+                    "volume": int(float(candle.get("volume", 0) or 0)),
+                }
+            break
+
+    if first_reference is None:
+        st.info("The first 15-minute reference candle is not complete yet.")
+        chart_figure = None
+    else:
+        opening_ranges = [{
+            "label": "FIRST 15M",
+            "high": first_reference["high"],
+            "low": first_reference["low"],
+        }]
+        chart_figure = build_stock_chart(
+            chart_frame,
+            chart_symbol,
+            selected_day,
+            first_reference["low"],
+            first_reference["high"],
+            chart_timeframe,
+            opening_ranges=opening_ranges,
         )
-        figure.add_vrect(
-            x0=first_start, x1=first_start + pd.Timedelta(minutes=15),
-            fillcolor="#3b82f6", opacity=0.12, line_width=0,
-            annotation_text="Reference 15m", annotation_position="top left",
-            annotation_font={"color": "#93c5fd", "size": 10}, row=1, col=1,
+        chart_figure.add_hline(
+            y=float(first_reference["close"]),
+            line={"color": "#f59e0b", "width": 2.5, "dash": "dash"},
+            annotation_text=f"FIRST 15M CLOSE · ₹{float(first_reference['close']):,.2f}",
+            annotation_position="bottom left",
+            annotation_font={"color": "#fbbf24", "size": 12},
+            row=1,
+            col=1,
         )
-    if buy_time is not None and buy_close is not None:
-        figure.add_trace(go.Scatter(
-            x=[buy_time], y=[buy_close], mode="markers+text",
-            marker={"symbol": "triangle-up", "size": 16, "color": "#22c55e", "line": {"color": "#dcfce7", "width": 1}},
-            text=["5m BUY"], textposition="top center",
-            textfont={"color": "#86efac", "size": 11}, name="5m close confirmation",
-            hovertemplate="BUY confirmation<br>%{x|%H:%M} IST<br>Close ₹%{y:.2f}<extra></extra>",
-        ), row=1, col=1)
-    figure.update_layout(
-        height=650, template="plotly_dark", paper_bgcolor="#0b1220", plot_bgcolor="#0f172a",
-        margin={"l": 12, "r": 22, "t": 42, "b": 18}, hovermode="x unified",
-        legend={"orientation": "h", "y": 1.02, "x": 0.01},
-        xaxis_rangeslider_visible=False, dragmode="pan",
-        uirevision=f"{chart_symbol}-{selected_day}-{chart_timeframe}-{simulated_minute}",
-    )
-    figure.update_xaxes(showgrid=True, gridcolor="rgba(148,163,184,0.10)", tickformat="%H:%M", rangeslider_visible=False)
-    figure.update_xaxes(title_text="Time (IST)", row=2, col=1)
-    figure.update_yaxes(title_text="Price (₹)", side="right", showgrid=True, gridcolor="rgba(148,163,184,0.12)", tickformat=",.2f", row=1, col=1)
-    figure.update_yaxes(title_text="Volume", side="right", showgrid=True, gridcolor="rgba(148,163,184,0.10)", row=2, col=1)
-    st.plotly_chart(figure, use_container_width=True, config={
-        "scrollZoom": True, "displaylogo": False, "displayModeBar": True,
-        "responsive": True, "doubleClick": "reset",
-        "modeBarButtonsToRemove": ["select2d", "lasso2d"],
-        "modeBarButtonsToAdd": ["drawline", "drawrect", "eraseshape"],
-    })
+        if buy_time is not None and buy_close is not None:
+            chart_figure.add_trace(go.Scatter(
+                x=[buy_time],
+                y=[buy_close],
+                mode="markers+text",
+                marker={"symbol": "triangle-up", "size": 17, "color": "#22c55e", "line": {"color": "#dcfce7", "width": 1}},
+                text=["5m BUY"],
+                textposition="top center",
+                textfont={"color": "#86efac", "size": 12},
+                name="5m close confirmation",
+                hovertemplate="BUY confirmation<br>%{x|%H:%M} IST<br>Close ₹%{y:,.2f}<extra></extra>",
+            ), row=1, col=1)
+        chart_figure.update_layout(
+            title={
+                "text": f"<b>{chart_symbol}</b> · {chart_timeframe} candles · {selected_day:%d %b %Y} · Replay {simulated_now:%H:%M} IST",
+                "x": 0.01,
+                "xanchor": "left",
+                "font": {"size": 19, "color": "#f8fafc"},
+            },
+            height=720,
+            uirevision=f"{chart_symbol}-{selected_day}-{chart_timeframe}-{simulated_minute}",
+        )
+        st.caption(
+            f"Historical candles · {len(chart_frame)} completed {chart_timeframe} bars · "
+            f"first 15m close ₹{first_reference['close']:,.2f}"
+        )
+        st.plotly_chart(
+            chart_figure,
+            use_container_width=True,
+            config={
+                "scrollZoom": True,
+                "displaylogo": False,
+                "displayModeBar": True,
+                "responsive": True,
+                "doubleClick": "reset",
+                "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+                "modeBarButtonsToAdd": ["drawline", "drawrect", "eraseshape"],
+            },
+        )
 
 detail_cols = st.columns(4)
 detail_cols[0].metric("First 15m close", f"₹{selected_result['first_15m_close']:.2f}" if selected_result.get("first_15m_close") is not None else "Waiting")
