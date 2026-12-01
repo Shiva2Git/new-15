@@ -27,9 +27,11 @@ BATCH_SIZE = 20
 
 st.set_page_config(page_title="Opening Close-Break Test", page_icon="⏪", layout="wide")
 st.title("⏪ Opening Close-Break Replay")
-st.caption("Replay a past NSE session candle by candle, using the same opening 15m reference and completed 5m close confirmation as the live monitor. Test mode only — no broker orders or Telegram alerts.")
+st.caption("Replay a past NSE session candle by candle, using the selected Global Settings reference timeframe and completed 5m close confirmation. Test mode only — no broker orders or Telegram alerts.")
 
 settings = get_global_settings()
+REFERENCE_TIMEFRAME = settings["timeframe"]
+REFERENCE_MINUTES = settings["timeframe_minutes"]
 today = datetime.now(IST).date()
 oldest_day = today - timedelta(days=59)
 
@@ -102,14 +104,14 @@ with st.container(border=True):
     )
     cached_5m = set(get_historical_5m_symbols(selected_day, SOURCE))
     cached_15m = set(get_historical_15m_symbols(selected_day, SOURCE))
-    missing = [symbol for symbol in selected_symbols if symbol not in cached_5m or symbol not in cached_15m]
+    missing = [symbol for symbol in selected_symbols if symbol not in cached_5m]
     data_cols = st.columns(4)
     data_cols[0].metric("Watchlist stocks", len(available_symbols))
     data_cols[1].metric("Selected stocks", len(selected_symbols))
     data_cols[2].metric("5m data ready", sum(symbol in cached_5m for symbol in selected_symbols))
-    data_cols[3].metric("15m data ready", sum(symbol in cached_15m for symbol in selected_symbols))
+    data_cols[3].metric(f"{REFERENCE_TIMEFRAME} reference ready", sum(symbol in cached_5m for symbol in selected_symbols))
     if missing:
-        st.warning(f"{len(missing)} selected stocks need historical 5m / 15m candles.")
+        st.warning(f"{len(missing)} selected stocks need historical 5m candles to build {REFERENCE_TIMEFRAME} reference bars.")
         if selected_day < oldest_day:
             st.info("The selected date is outside Yahoo Finance's recent intraday download window. Only candles already stored in SQLite can be replayed.")
         elif st.button("⬇️ Download missing 5m + 15m candles", type="primary", use_container_width=True):
@@ -128,12 +130,10 @@ with st.container(border=True):
                             save_historical_15m_candles(symbol, rows_15m, SOURCE)
                         if rows_5m:
                             save_historical_5m_candles(symbol, rows_5m, SOURCE)
-                        if rows_15m and rows_5m:
+                        if rows_5m:
                             downloaded_count += 1
                         else:
                             absent = []
-                            if not rows_15m:
-                                absent.append("15m")
                             if not rows_5m:
                                 absent.append("5m")
                             errors.append(f"{symbol}: missing {'/'.join(absent)} data")
@@ -145,7 +145,7 @@ with st.container(border=True):
             st.rerun()
     report = st.session_state.get(f"opening_close_test_download_{selected_day.isoformat()}")
     if report:
-        st.caption(f"Last download: {report['downloaded']} stocks received both timeframes.")
+        st.caption(f"Last download: {report['downloaded']} stocks received 5m source candles.")
         if report["errors"]:
             with st.expander("Historical data warnings"):
                 st.write("\n".join(report["errors"][:100]))
@@ -185,10 +185,10 @@ with st.container(border=True):
 
 st.markdown("#### Strategy rules")
 rule_cols = st.columns(3)
-rule_cols[0].metric("Reference", "First 15m close", "09:15–09:30")
+rule_cols[0].metric("Reference", f"First {REFERENCE_TIMEFRAME} close", "09:15 opening candle")
 rule_cols[1].metric("BUY confirmation", "5m candle CLOSE", "Strictly above reference")
-rule_cols[2].metric("Dashboard filter", "2nd OR 3rd 15m", "Both fail → remove at 10:00")
-st.caption("A wick above the reference does not trigger a BUY. Only a completed 5-minute candle close above the first 15-minute candle close qualifies. At 10:00, the stock fails the retention filter only when both the 09:30 and 09:45 15-minute candles have closed at or below the reference.")
+rule_cols[2].metric("Dashboard filter", f"2nd OR 3rd {REFERENCE_TIMEFRAME}", "Both fail → remove after 3rd closes")
+st.caption(f"A wick above the reference does not trigger a BUY. Only a completed 5-minute candle close above the first {REFERENCE_TIMEFRAME} candle close qualifies. The stock fails retention only when both the second and third completed {REFERENCE_TIMEFRAME} candles close at or below the reference.")
 
 company_lookup = dict(zip(watch_frame["symbol"], watch_frame["company"]))
 rows = []
@@ -198,7 +198,7 @@ data_errors = []
 for symbol in selected_symbols:
     candles_5m = get_historical_5m_candles(symbol, selected_day, SOURCE)
     candles_15m = get_historical_15m_candles(symbol, selected_day, SOURCE)
-    if not candles_5m or not candles_15m:
+    if not candles_5m:
         data_errors.append(symbol)
         continue
     result = simulate_opening_close_break(
@@ -207,6 +207,7 @@ for symbol in selected_symbols:
         candles_5m=candles_5m,
         candles_15m=candles_15m,
         simulated_now=simulated_now,
+        reference_timeframe_minutes=REFERENCE_MINUTES,
     )
     rows.append(result)
     results_by_symbol[symbol] = result
@@ -244,12 +245,12 @@ metric_cols[4].metric("Waiting / data", pending_count)
 result_frame = pd.DataFrame([{
     "Symbol": item["symbol"],
     "Company": item["company"],
-    "First 15m close": item.get("first_15m_close"),
-    "2nd 15m close": item.get("second_15m_close"),
-    "3rd 15m close": item.get("third_15m_close"),
+    "First reference close": item.get("first_reference_close"),
+    "2nd reference close": item.get("second_reference_close"),
+    "3rd reference close": item.get("third_reference_close"),
     "5m BUY time": item.get("buy_candle_time").strftime("%H:%M") if item.get("buy_candle_time") else "—",
     "5m BUY close": item.get("buy_candle_close"),
-    "15m filter": item["filter_status"],
+    "Reference filter": item["filter_status"],
     "Replay status": item["status"],
 } for item in rows])
 
@@ -263,7 +264,7 @@ filtered_frame = result_frame.copy()
 if status_filter == "BUY condition":
     filtered_frame = filtered_frame[filtered_frame["Replay status"] == "BUY CONDITION MET"]
 elif status_filter in {"Retained", "Removed"}:
-    filtered_frame = filtered_frame[filtered_frame["15m filter"] == status_filter.upper()]
+    filtered_frame = filtered_frame[filtered_frame["Reference filter"] == status_filter.upper()]
 elif status_filter == "Waiting":
     filtered_frame = filtered_frame[filtered_frame["15m filter"].isin(["PENDING", "WAITING_FOR_FIRST_15M", "INCOMPLETE_DATA"])]
 
@@ -273,9 +274,9 @@ st.dataframe(
     hide_index=True,
     height=310,
     column_config={
-        "First 15m close": st.column_config.NumberColumn(format="₹%.2f"),
-        "2nd 15m close": st.column_config.NumberColumn(format="₹%.2f"),
-        "3rd 15m close": st.column_config.NumberColumn(format="₹%.2f"),
+        "First reference close": st.column_config.NumberColumn(format="₹%.2f"),
+        "2nd reference close": st.column_config.NumberColumn(format="₹%.2f"),
+        "3rd reference close": st.column_config.NumberColumn(format="₹%.2f"),
         "5m BUY close": st.column_config.NumberColumn(format="₹%.2f"),
     },
 )
@@ -299,29 +300,15 @@ with chart_col:
 with timeframe_col:
     chart_timeframe = st.segmented_control(
         "Chart timeframe",
-        options=["5m", "15m"],
+        options=list(dict.fromkeys(["5m", REFERENCE_TIMEFRAME])),
         default="5m",
         key=f"opening_close_chart_tf_{selected_day.isoformat()}",
     )
 
 selected_result = results_by_symbol[chart_symbol]
 chart_5m = selected_result["completed_5m_candles"]
-raw_15m = get_historical_15m_candles(chart_symbol, selected_day, SOURCE)
-chart_15m = []
-for item in raw_15m:
-    stamp = item.get("timestamp")
-    stamp = pd.Timestamp(stamp)
-    stamp = stamp.tz_localize(IST) if stamp.tzinfo is None else stamp.tz_convert(IST)
-    if stamp.date() == selected_day and stamp + pd.Timedelta(minutes=15) <= pd.Timestamp(simulated_now):
-        chart_15m.append({
-            "timestamp": stamp,
-            "open": float(item["open"]),
-            "high": float(item["high"]),
-            "low": float(item["low"]),
-            "close": float(item["close"]),
-            "volume": int(float(item.get("volume", 0) or 0)),
-        })
-chart_rows = chart_5m if chart_timeframe == "5m" else chart_15m
+reference_rows = selected_result.get("completed_reference_candles", [])
+chart_rows = chart_5m if chart_timeframe == "5m" else reference_rows
 chart_frame = pd.DataFrame(chart_rows)
 # Define confirmation values before chart rendering so the detail metrics also work
 # when the selected timeframe has no completed candles at the simulated time.
@@ -336,28 +323,18 @@ else:
     else:
         chart_frame["timestamp"] = chart_frame["timestamp"].dt.tz_convert(IST)
 
-    first_reference = None
-    for candle in raw_15m:
-        stamp = pd.Timestamp(candle.get("timestamp"))
-        stamp = stamp.tz_localize(IST) if stamp.tzinfo is None else stamp.tz_convert(IST)
-        if stamp.date() == selected_day and stamp.strftime("%H:%M") == "09:15":
-            if stamp + pd.Timedelta(minutes=15) <= pd.Timestamp(simulated_now):
-                first_reference = {
-                    "timestamp": stamp,
-                    "open": float(candle["open"]),
-                    "high": float(candle["high"]),
-                    "low": float(candle["low"]),
-                    "close": float(candle["close"]),
-                    "volume": int(float(candle.get("volume", 0) or 0)),
-                }
-            break
+    first_reference = next(
+        (dict(candle) for candle in reference_rows
+         if pd.Timestamp(candle["timestamp"]).strftime("%H:%M") == "09:15"),
+        None,
+    )
 
     if first_reference is None:
-        st.info("The first 15-minute reference candle is not complete yet.")
+        st.info(f"The first {REFERENCE_TIMEFRAME} reference candle is not complete yet.")
         chart_figure = None
     else:
         opening_ranges = [{
-            "label": "FIRST 15M",
+            "label": f"FIRST {REFERENCE_TIMEFRAME.upper()}",
             "high": first_reference["high"],
             "low": first_reference["low"],
         }]
@@ -373,7 +350,7 @@ else:
         chart_figure.add_hline(
             y=float(first_reference["close"]),
             line={"color": "#f59e0b", "width": 2.5, "dash": "dash"},
-            annotation_text=f"FIRST 15M CLOSE · ₹{float(first_reference['close']):,.2f}",
+            annotation_text=f"FIRST {REFERENCE_TIMEFRAME.upper()} CLOSE · ₹{float(first_reference['close']):,.2f}",
             annotation_position="bottom left",
             annotation_font={"color": "#fbbf24", "size": 12},
             row=1,
@@ -403,7 +380,7 @@ else:
         )
         st.caption(
             f"Historical candles · {len(chart_frame)} completed {chart_timeframe} bars · "
-            f"first 15m close ₹{first_reference['close']:,.2f}"
+            f"first {REFERENCE_TIMEFRAME} close ₹{first_reference['close']:,.2f}"
         )
         st.plotly_chart(
             chart_figure,
@@ -420,9 +397,9 @@ else:
         )
 
 detail_cols = st.columns(4)
-detail_cols[0].metric("First 15m close", f"₹{selected_result['first_15m_close']:.2f}" if selected_result.get("first_15m_close") is not None else "Waiting")
-detail_cols[1].metric("2nd 15m close", f"₹{selected_result['second_15m_close']:.2f}" if selected_result.get("second_15m_close") is not None else "Pending")
-detail_cols[2].metric("3rd 15m close", f"₹{selected_result['third_15m_close']:.2f}" if selected_result.get("third_15m_close") is not None else "Pending")
+detail_cols[0].metric(f"First {REFERENCE_TIMEFRAME} close", f"₹{selected_result['first_15m_close']:.2f}" if selected_result.get("first_15m_close") is not None else "Waiting")
+detail_cols[1].metric(f"2nd {REFERENCE_TIMEFRAME} close", f"₹{selected_result['second_15m_close']:.2f}" if selected_result.get("second_15m_close") is not None else "Pending")
+detail_cols[2].metric(f"3rd {REFERENCE_TIMEFRAME} close", f"₹{selected_result['third_15m_close']:.2f}" if selected_result.get("third_15m_close") is not None else "Pending")
 detail_cols[3].metric("5m confirmation", f"₹{buy_close:.2f}" if buy_close is not None else "Not triggered")
 
 with st.expander("Completed 5-minute candle audit", expanded=False):
