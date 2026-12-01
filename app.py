@@ -85,7 +85,7 @@ with st.sidebar:
     st.caption("NVIDIA analysis: " + ("ON · NVIDIA requests enabled" if nvidia_analysis_enabled else "OFF · NVIDIA requests blocked"))
     if not nvidia_analysis_enabled and selected_provider == "NVIDIA":
         st.info("NVIDIA AI is OFF. Stock scanning continues without NVIDIA analysis.")
-    if st.button(f"🔌 Test {selected_provider} connection", use_container_width=True):
+    if st.button(f"🔌 Test {selected_provider} connection", width="stretch"):
         try:
             available_models = get_provider_models(selected_provider)
             active_model = resolve_provider_model(selected_provider)
@@ -115,7 +115,7 @@ with st.sidebar:
                 "as root-level Streamlit Secrets. The token may be Base64-encoded. "
                 "Alternatively use [telegram].bot_token_base64 and [telegram].chat_id."
             )
-    if st.button("📨 Send Telegram Test", use_container_width=True):
+    if st.button("📨 Send Telegram Test", width="stretch"):
         try:
             send_telegram_test_message()
             test_chart = create_telegram_test_chart()
@@ -159,7 +159,7 @@ with date_col:
 with action_col:
     st.write("")
     st.write("")
-    fetch = st.button("⚡ Fetch Selected Date",type="primary",use_container_width=True)
+    fetch = st.button("⚡ Fetch Selected Date",type="primary",width="stretch")
 
 saved_dates = get_available_dates()
 selected_rows = get_watchlist(selected_date.isoformat())
@@ -303,7 +303,7 @@ if selected_rows:
             )
             st.plotly_chart(
                 chart_figure,
-                use_container_width=True,
+                width="stretch",
                 config={
                     "scrollZoom": True,
                     "displaylogo": False,
@@ -355,7 +355,7 @@ if selected_rows:
     st.caption(f"Showing {len(selector_view)} of {len(frame)} qualifying stocks.")
     selection_event = st.dataframe(
         selector_view,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         height=min(420, 38 + 36 * max(1, len(selector_view))),
         on_select="rerun",
@@ -400,7 +400,7 @@ st.markdown("### Strategy 1 · 15-minute opening-range breakout")
 st.caption("First 15m candle bullish → second 15m candle closes inside the first range with a lower wick → buy alert when a completed 5m candle in the 09:45–10:00 third candle trades above the second candle high.")
 opening_col, opening_help = st.columns([1, 2])
 with opening_col:
-    run_opening_monitor = st.button("🚀 Check Opening-Range Breakout", use_container_width=True)
+    run_opening_monitor = st.button("🚀 Check Opening-Range Breakout", width="stretch")
 with opening_help:
     st.info("Automatic checks run every 60 seconds from 9:46 to 10:05 AM IST. One alert per stock per day. Alert-only; no orders are placed.")
 
@@ -433,7 +433,7 @@ st.markdown("### Fibonacci sweep monitor")
 st.caption("A Fibonacci touch alone is not a BUY. The previous 15m candle must not sweep a level; the next candle must sweep and reclaim a Fib level; the third must close above the first candle's high; and the fourth must close bullish above the third.")
 monitor_col, monitor_help = st.columns([1,2])
 with monitor_col:
-    run_monitor = st.button("🔎 Run Fibonacci Check Now", use_container_width=True)
+    run_monitor = st.button("🔎 Run Fibonacci Check Now", width="stretch")
 with monitor_help:
     st.info("Automatic checks: 09:46, then every 15 minutes through 15:31 IST. BUY confirmation follows the exact A/B/C/D sequence on completed 15m candles: A no Fib sweep, B Fib sweep and reclaim, C closes above A's high, D closes bullish above C's close. Entry is D's close; stop reference is B's low.")
 
@@ -479,7 +479,7 @@ if alert_rows:
         "D candle close (₹)","Telegram status","Telegram message ID",
         "Delivered chat ID","Delivery error"
     ]
-    st.dataframe(alert_view,use_container_width=True,hide_index=True)
+    st.dataframe(alert_view,width="stretch",hide_index=True)
     st.download_button(
         "⬇️ Download Fibonacci alert audit CSV",
         alert_view.to_csv(index=False).encode("utf-8"),
@@ -495,7 +495,7 @@ st.markdown("### Strategy 3 · Bullish reversal")
 st.caption("Independent bullish-only reversal: after the first three completed 15-minute candles, keep watching the session. The first later bullish candle that closes above the 09:15 candle high triggers one BUY alert. No Fibonacci sweep is required.")
 s3_col, s3_help = st.columns([1, 2])
 with s3_col:
-    run_s3_monitor = st.button("🟢 Check Bullish Reversal (Strategy 3)", use_container_width=True)
+    run_s3_monitor = st.button("🟢 Check Bullish Reversal (Strategy 3)", width="stretch")
 with s3_help:
     st.info("Uses today's saved opening watchlist and the same 3%–9% first-candle gain filter. Checks completed 15-minute candles from the third candle onward; one alert per stock per day.")
 if run_s3_monitor:
@@ -526,7 +526,7 @@ st.markdown("### Strategy 4 · Box Range breakout + retest")
 st.caption("Only stocks passing the 09:15–09:30 3%–9% eligibility gate are evaluated. Strategy 4 requires a 3–6 candle consolidation with at least two upper and two lower boundary touches, a bullish close above the box high, then a bullish retest that holds and closes back above the box high. Breakout-only signals are ignored.")
 s4_col, s4_help = st.columns([1, 2])
 with s4_col:
-    run_s4_monitor = st.button("📦 Check Box Range (Strategy 4)", use_container_width=True)
+    run_s4_monitor = st.button("📦 Check Box Range (Strategy 4)", width="stretch")
 with s4_help:
     st.info("Automatic checks run on completed 15-minute candles through the session. One Strategy 4 alert per stock per day. Telegram alert-only; no orders are placed.")
 if run_s4_monitor:
@@ -561,7 +561,7 @@ if runs:
     activity = pd.DataFrame([dict(row) for row in runs])
     activity = activity[["trade_date","started_at","source","scanned_count","selected_count","status","message"]]
     activity.columns = ["Trading date","Scan time","Trigger","Scanned","Selected","Status","Details"]
-    st.dataframe(activity,use_container_width=True,hide_index=True)
+    st.dataframe(activity,width="stretch",hide_index=True)
 else:
     st.caption("No scan attempts recorded yet.")
 
