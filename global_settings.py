@@ -16,6 +16,8 @@ DEFAULT_SETTINGS = {
     "strategy_4_enabled": True,
     "strategy_5_enabled": True,
     "intraday_15m_gain_agent_enabled": True,
+    "intraday_15m_gain_agent_min_pct": 3.0,
+    "intraday_15m_gain_agent_max_pct": 9.0,
 }
 
 
@@ -62,11 +64,13 @@ def get_global_settings():
         "min_opening_15m_volume": min_opening_15m_volume,
         "bullish_15m_pattern_enabled": bullish_15m_pattern_enabled,
         "intraday_15m_gain_agent_enabled": intraday_15m_gain_agent_enabled,
+        "intraday_15m_gain_agent_min_pct": agent_minimum,
+        "intraday_15m_gain_agent_max_pct": agent_maximum,
         "gain_mode": gain_mode,
     }
 
 
-def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None, min_opening_15m_volume=10000, bullish_15m_pattern_enabled=True, intraday_15m_gain_agent_enabled=True):
+def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None, min_opening_15m_volume=10000, bullish_15m_pattern_enabled=True, intraday_15m_gain_agent_enabled=True, intraday_15m_gain_agent_min_pct=3.0, intraday_15m_gain_agent_max_pct=9.0):
     timeframe = str(timeframe).strip().lower()
     minimum = float(min_gain_pct)
     maximum = float(max_gain_pct)
@@ -88,7 +92,15 @@ def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_
     set_app_setting("opening_gain_mode", gain_mode)
     set_app_setting("global_min_opening_15m_volume", str(min_opening_15m_volume))
     set_app_setting("bullish_15m_pattern_enabled", "1" if bool(bullish_15m_pattern_enabled) else "0")
+    agent_minimum = float(intraday_15m_gain_agent_min_pct)
+    agent_maximum = float(intraday_15m_gain_agent_max_pct)
+    if not 0 <= agent_minimum <= 100 or not 0 <= agent_maximum <= 100:
+        raise ValueError("Intraday agent gain percentages must be between 0 and 100.")
+    if agent_minimum > agent_maximum:
+        raise ValueError("Intraday agent minimum gain cannot exceed its maximum gain.")
     set_app_setting("intraday_15m_gain_agent_enabled", "1" if bool(intraday_15m_gain_agent_enabled) else "0")
+    set_app_setting("intraday_15m_gain_agent_min_pct", f"{agent_minimum:.4f}")
+    set_app_setting("intraday_15m_gain_agent_max_pct", f"{agent_maximum:.4f}")
     if strategy_flags is not None:
         for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled"):
             if key in strategy_flags:
