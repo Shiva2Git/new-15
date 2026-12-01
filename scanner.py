@@ -64,8 +64,8 @@ def first_candle(data, ticker, target_date, timeframe_minutes=15):
     data = data[(data.index.time >= time(9, 15)) & (data.index.time < end_time)]
     return (data.iloc[0], data.index[0]) if not data.empty else None
 
-def third_15m_candle_confirms(data, ticker, target_date):
-    """Require the 09:45–10:00 candle to close above the 09:15–09:30 close."""
+def opening_15m_close_break_confirms(data, ticker, target_date):
+    """Accept a completed second OR third 15m close above the first 15m close."""
     if data is None or data.empty:
         return False
     if isinstance(data.columns, pd.MultiIndex):
@@ -85,14 +85,20 @@ def third_15m_candle_confirms(data, ticker, target_date):
     frame.index = index
     frame = frame[frame.index.date == target_date]
     first_start = datetime.combine(target_date, time(9, 15), tzinfo=IST)
-    third_start = datetime.combine(target_date, time(9, 45), tzinfo=IST)
-    if first_start not in frame.index or third_start not in frame.index:
+    second_start = first_start + timedelta(minutes=15)
+    third_start = first_start + timedelta(minutes=30)
+    if first_start not in frame.index:
         return False
     first_close = pd.to_numeric(frame.loc[first_start, "Close"], errors="coerce")
-    third_close = pd.to_numeric(frame.loc[third_start, "Close"], errors="coerce")
-    if pd.isna(first_close) or pd.isna(third_close):
+    if pd.isna(first_close):
         return False
-    return float(third_close) > float(first_close)
+    for confirmation_start in (second_start, third_start):
+        if confirmation_start not in frame.index:
+            continue
+        confirmation_close = pd.to_numeric(frame.loc[confirmation_start, "Close"], errors="coerce")
+        if pd.notna(confirmation_close) and float(confirmation_close) > float(first_close):
+            return True
+    return False
 
 
 def calculate_candle_gain(candle, gain_mode="open_close"):
@@ -199,7 +205,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                     gain = calculate_candle_gain(candle, gain_mode)
                     if not volume_found:
                         continue
-                    if not third_15m_candle_confirms(volume_prices, ticker, target_date):
+                    if not opening_15m_close_break_confirms(volume_prices, ticker, target_date):
                         continue
                     volume_candle, _ = volume_found
                     raw_volume = volume_candle.get("Volume")
