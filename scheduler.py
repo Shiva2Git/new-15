@@ -177,7 +177,7 @@ def scheduled_intraday_15m_gain_agent():
     if not settings.get("intraday_15m_gain_agent_enabled", True):
         return
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(10, 45) <= now.time() <= time(15, 0)):
+    if now.weekday() >= 5 or not (time(10, 46) <= now.time() <= time(15, 1)):
         return
     try:
         result = scan_intraday_15m_gain_agent(now)
@@ -239,7 +239,7 @@ def start_scheduler():
 
     _scheduler.add_job(
         scheduled_bullish_reversal_monitor,
-        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="0,15,30,45", timezone=IST),
+        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="1,16,31,46", timezone=IST),
         id="bullish_reversal_strategy_3_15m", **common_options
     )
     _scheduler.add_job(
@@ -266,7 +266,7 @@ def start_scheduler():
     )
     _scheduler.add_job(
         scheduled_intraday_15m_gain_agent,
-        CronTrigger(day_of_week="mon-fri", hour=15, minute=0, timezone=IST),
+        CronTrigger(day_of_week="mon-fri", hour=15, minute=1, timezone=IST),
         id="intraday_15m_gain_agent_final_candle", **common_options
     )
 
