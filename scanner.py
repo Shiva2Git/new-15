@@ -147,8 +147,12 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
     opening_end = time(opening_end_minutes // 60, opening_end_minutes % 60)
     if target_date == now.date() and now.time() < opening_end:
         raise RuntimeError(f"The first {timeframe} candle is not complete. Scan after {opening_end.strftime('%H:%M')} IST.")
-    if target_date == now.date() and now.time() < time(10, 0):
-        raise RuntimeError("The third 15-minute candle is not complete. Scan after 10:00 IST.")
+    retention_end_minutes = 9 * 60 + 15 + (3 * timeframe_minutes)
+    retention_end = time(retention_end_minutes // 60, retention_end_minutes % 60)
+    if target_date == now.date() and now.time() < retention_end:
+        raise RuntimeError(
+            f"The third {timeframe} candle is not complete. Scan after {retention_end.strftime('%H:%M')} IST."
+        )
     oldest_allowed = now.date() - timedelta(days=MAX_INTRADAY_LOOKBACK_DAYS - 1)
     if target_date < oldest_allowed:
         raise RuntimeError(
