@@ -64,8 +64,8 @@ def first_candle(data, ticker, target_date, timeframe_minutes=15):
     data = data[(data.index.time >= time(9, 15)) & (data.index.time < end_time)]
     return (data.iloc[0], data.index[0]) if not data.empty else None
 
-def opening_15m_close_break_confirms(data, ticker, target_date):
-    """Accept a completed second OR third 15m close above the first 15m close."""
+def opening_timeframe_close_break_confirms(data, ticker, target_date, timeframe_minutes=15):
+    """Require the 2nd or 3rd completed selected-timeframe close above the first close."""
     if data is None or data.empty:
         return False
     if isinstance(data.columns, pd.MultiIndex):
@@ -85,8 +85,8 @@ def opening_15m_close_break_confirms(data, ticker, target_date):
     frame.index = index
     frame = frame[frame.index.date == target_date]
     first_start = datetime.combine(target_date, time(9, 15), tzinfo=IST)
-    second_start = first_start + timedelta(minutes=15)
-    third_start = first_start + timedelta(minutes=30)
+    second_start = first_start + timedelta(minutes=int(timeframe_minutes))
+    third_start = second_start + timedelta(minutes=int(timeframe_minutes))
     if first_start not in frame.index:
         return False
     first_close = pd.to_numeric(frame.loc[first_start, "Close"], errors="coerce")
@@ -99,6 +99,11 @@ def opening_15m_close_break_confirms(data, ticker, target_date):
         if pd.notna(confirmation_close) and float(confirmation_close) > float(first_close):
             return True
     return False
+
+
+def opening_15m_close_break_confirms(data, ticker, target_date):
+    """Backward-compatible wrapper for the original 15-minute rule."""
+    return opening_timeframe_close_break_confirms(data, ticker, target_date, 15)
 
 
 def calculate_candle_gain(candle, gain_mode="open_close"):
@@ -205,7 +210,7 @@ def scan_nifty500(target_date=None, progress_callback=None, min_gain_pct=None, m
                     gain = calculate_candle_gain(candle, gain_mode)
                     if not volume_found:
                         continue
-                    if not opening_15m_close_break_confirms(volume_prices, ticker, target_date):
+                    if not opening_timeframe_close_break_confirms(prices, ticker, target_date, timeframe_minutes):
                         continue
                     volume_candle, _ = volume_found
                     raw_volume = volume_candle.get("Volume")
