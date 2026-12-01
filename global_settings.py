@@ -51,6 +51,24 @@ def get_global_settings():
         for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled")
     }
     intraday_15m_gain_agent_enabled = str(get_app_setting("intraday_15m_gain_agent_enabled", "1")).strip().lower() not in {"0", "false", "off", "no"}
+    try:
+        agent_minimum = float(get_app_setting(
+            "intraday_15m_gain_agent_min_pct",
+            DEFAULT_SETTINGS["intraday_15m_gain_agent_min_pct"],
+        ))
+    except (TypeError, ValueError):
+        agent_minimum = DEFAULT_SETTINGS["intraday_15m_gain_agent_min_pct"]
+    try:
+        agent_maximum = float(get_app_setting(
+            "intraday_15m_gain_agent_max_pct",
+            DEFAULT_SETTINGS["intraday_15m_gain_agent_max_pct"],
+        ))
+    except (TypeError, ValueError):
+        agent_maximum = DEFAULT_SETTINGS["intraday_15m_gain_agent_max_pct"]
+    if not 0 <= agent_minimum <= 100:
+        agent_minimum = DEFAULT_SETTINGS["intraday_15m_gain_agent_min_pct"]
+    if not 0 <= agent_maximum <= 100 or agent_maximum < agent_minimum:
+        agent_maximum = max(DEFAULT_SETTINGS["intraday_15m_gain_agent_max_pct"], agent_minimum)
     bullish_15m_pattern_enabled = str(
         get_app_setting("bullish_15m_pattern_enabled", "1")
     ).strip().lower() not in {"0", "false", "off", "no"}
