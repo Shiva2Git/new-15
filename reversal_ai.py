@@ -31,6 +31,21 @@ def get_active_reversal_provider():
     return value if value in SUPPORTED_PROVIDERS else "NVIDIA"
 
 
+def get_nvidia_analysis_enabled():
+    value = str(get_app_setting("nvidia_ai_analysis_enabled", "1") or "1").strip().lower()
+    return value not in {"0", "false", "no", "off", ""}
+
+
+def _nvidia_disabled_result():
+    return {
+        "candidates": [],
+        "market_summary": "NVIDIA analysis is disabled in app settings.",
+        "limitations": ["NVIDIA analysis toggle is OFF; no NVIDIA request was sent."],
+        "provider": "NVIDIA (disabled)",
+        "disabled": True,
+    }
+
+
 def _nvidia_api_key():
     key = _secret("NVIDIA_API_KEY")
     if not key:
@@ -43,6 +58,8 @@ def _nvidia_model():
 
 
 def _nvidia_completion(messages, model_name=None, timeout=90, stream=False, max_tokens=16384, enable_thinking=True):
+    if not get_nvidia_analysis_enabled():
+        raise RuntimeError("NVIDIA analysis is disabled in app settings.")
     api_key = _nvidia_api_key()
     model = str(model_name or _nvidia_model()).strip()
     if not model:
@@ -209,6 +226,8 @@ def _complete(provider, messages, timeout=55, priority=10):
 
 def chat_with_selected_model(messages, model_name=None, timeout=90):
     provider = get_active_reversal_provider()
+    if provider == "NVIDIA" and not get_nvidia_analysis_enabled():
+        raise RuntimeError("NVIDIA AI chat is disabled. Turn ON NVIDIA AI analysis in the sidebar to use it.")
     return run_ai_request(
         provider,
         lambda: _chat_with_selected_model_unqueued(
@@ -255,6 +274,8 @@ def analyze_reversal_candidates(stocks):
     stocks = _price_action_payload(stocks)
     from oxion_client import analyze_reversal_candidates as oxion_analysis
     provider = get_active_reversal_provider()
+    if provider == "NVIDIA" and not get_nvidia_analysis_enabled():
+        return _nvidia_disabled_result()
     if provider == "OxionAI":
         return run_ai_request(provider, lambda: oxion_analysis(stocks), priority=0)
     try:
@@ -325,6 +346,8 @@ def analyze_replay_reversal_candidates(stocks, replay_timestamp):
     stocks = _price_action_payload(stocks)
     from oxion_client import analyze_replay_reversal_candidates as oxion_replay
     provider = get_active_reversal_provider()
+    if provider == "NVIDIA" and not get_nvidia_analysis_enabled():
+        return _nvidia_disabled_result()
     if provider == "OxionAI":
         return run_ai_request(provider, lambda: oxion_replay(stocks, replay_timestamp), priority=20)
     try:
