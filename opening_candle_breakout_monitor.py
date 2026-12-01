@@ -146,7 +146,11 @@ def monitor_opening_15m_close_break(trade_date=None):
                 if float(candle["close"]) <= first_close:
                     continue
                 candle_time = candle["timestamp"]
-                alert_key = f"opening_5m_close_above_reference:{timeframe}:{trade_date.isoformat()}:{symbol}"
+                alert_key = (
+                    f"opening_5m_close_above_15m_close:{trade_date.isoformat()}:{symbol}"
+                    if timeframe == "15m"
+                    else f"opening_5m_close_above_reference:{timeframe}:{trade_date.isoformat()}:{symbol}"
+                )
                 alert = {
                     "alert_key": alert_key,
                     "symbol": symbol,
