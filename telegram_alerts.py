@@ -264,19 +264,19 @@ def send_bullish_reversal_alert(alert):
     volume_text = f"{float(relative_volume):.2f}x" if relative_volume is not None else "Unavailable"
     factors = payload.get("quality_factors", {})
     message = (
-        "🟢 <b>STRATEGY 3 · PRICE ACTION REVERSAL BUY</b>\\n\\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        f"📈 <b>09:15–09:30 gain:</b> <code>{float(payload['eligibility_candle_gain_pct']):.2f}%</code>\\n"
-        f"📉 <b>Support rejection:</b> <code>₹{float(payload['support_level']):.2f}</code> · low ₹{float(payload['rejection_low']):.2f}\\n"
-        f"🔄 <b>Structure shift:</b> close ₹{float(payload['structure_shift_close']):.2f} above prior swing ₹{float(payload['breakout_level']):.2f}\\n"
-        f"🔁 <b>Retest hold:</b> low ₹{float(payload['retest_low']):.2f} · close ₹{float(payload['retest_close']):.2f}\\n"
-        f"⭐ <b>Price-action quality:</b> <code>{int(payload.get('quality_score', 0))}/{int(payload.get('quality_max_score', 6))} · {html.escape(str(payload.get('quality_label', 'EARLY')))}</code>\\n"
-        f"🧭 <b>Confirmed:</b> bearish structure {('✓' if factors.get('bearish_structure') else '—')} · support rejection {('✓' if factors.get('support_rejection') else '—')} · bullish structure shift {('✓' if factors.get('bullish_structure_shift') else '—')} · retest hold {('✓' if factors.get('breakout_retest_hold') else '—')}\\n"
-        f"📦 <b>Retest relative volume:</b> <code>{volume_text}</code>\\n"
-        f"💰 <b>BUY reference:</b> <code>₹{float(payload['entry_level']):.2f}</code>\\n"
-        f"🛑 <b>Invalidation reference:</b> <code>₹{float(payload['invalidation_level']):.2f}</code>\\n"
-        f"🎯 <b>Illustrative 2R target:</b> <code>₹{float(payload['target_2r_reference']):.2f}</code>\\n"
-        f"🕒 <b>Retest confirmation:</b> <code>{html.escape(str(payload['confirmation_candle_time']))}</code>\\n\\n"
+        "🟢 <b>STRATEGY 3 · PRICE ACTION REVERSAL BUY</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"📈 <b>09:15–09:30 gain:</b> <code>{float(payload['eligibility_candle_gain_pct']):.2f}%</code>\n"
+        f"📉 <b>Support rejection:</b> <code>₹{float(payload['support_level']):.2f}</code> · low ₹{float(payload['rejection_low']):.2f}\n"
+        f"🔄 <b>Structure shift:</b> close ₹{float(payload['structure_shift_close']):.2f} above prior swing ₹{float(payload['breakout_level']):.2f}\n"
+        f"🔁 <b>Retest hold:</b> low ₹{float(payload['retest_low']):.2f} · close ₹{float(payload['retest_close']):.2f}\n"
+        f"⭐ <b>Price-action quality:</b> <code>{int(payload.get('quality_score', 0))}/{int(payload.get('quality_max_score', 6))} · {html.escape(str(payload.get('quality_label', 'EARLY')))}</code>\n"
+        f"🧭 <b>Confirmed:</b> bearish structure {('✓' if factors.get('bearish_structure') else '—')} · support rejection {('✓' if factors.get('support_rejection') else '—')} · bullish structure shift {('✓' if factors.get('bullish_structure_shift') else '—')} · retest hold {('✓' if factors.get('breakout_retest_hold') else '—')}\n"
+        f"📦 <b>Retest relative volume:</b> <code>{volume_text}</code>\n"
+        f"💰 <b>BUY reference:</b> <code>₹{float(payload['entry_level']):.2f}</code>\n"
+        f"🛑 <b>Invalidation reference:</b> <code>₹{float(payload['invalidation_level']):.2f}</code>\n"
+        f"🎯 <b>Illustrative 2R target:</b> <code>₹{float(payload['target_2r_reference']):.2f}</code>\n"
+        f"🕒 <b>Retest confirmation:</b> <code>{html.escape(str(payload['confirmation_candle_time']))}</code>\n\n"
         "⚠️ <b>Research alert only:</b> no order is placed. Confirm price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
@@ -405,13 +405,13 @@ def send_opening_5m_close_break_alert(alert):
     reference_tf = html.escape(str(payload.get("reference_timeframe", "15m")))
     first_close = payload.get("first_reference_close", payload.get("first_15m_close", 0))
     message = (
-        f"🟢 <b>5M CLOSE ABOVE FIRST {reference_tf.upper()} CLOSE · BUY ALERT</b>\\n\\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {html.escape(str(payload.get('company', symbol)))}\\n"
-        f"🕯️ <b>First {reference_tf} candle close:</b> <code>₹{float(first_close or 0):.2f}</code>\\n"
-        f"✅ <b>Completed 5m candle close:</b> <code>₹{float(payload.get('confirmation_close') or 0):.2f}</code>\\n"
-        f"🕒 <b>Confirmation candle:</b> <code>{candle_time}</code> IST\\n\\n"
+        f"🟢 <b>5M CLOSE ABOVE FIRST {reference_tf.upper()} CLOSE · BUY ALERT</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {html.escape(str(payload.get('company', symbol)))}\n"
+        f"🕯️ <b>First {reference_tf} candle close:</b> <code>₹{float(first_close or 0):.2f}</code>\n"
+        f"✅ <b>Completed 5m candle close:</b> <code>₹{float(payload.get('confirmation_close') or 0):.2f}</code>\n"
+        f"🕒 <b>Confirmation candle:</b> <code>{candle_time}</code> IST\n\n"
         f"BUY condition: a completed 5-minute candle closed strictly above the first {reference_tf} candle close. "
-        "A wick crossing without a 5-minute close above the level does not qualify.\\n"
+        "A wick crossing without a 5-minute close above the level does not qualify.\n"
         "⚠️ Research alert only. No broker order is placed; verify live price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
