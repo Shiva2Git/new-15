@@ -573,7 +573,7 @@ def save_intraday_15m_gain_scan_log(stats, started_at, finished_at, status="succ
     started = started_at.isoformat(timespec="seconds") if hasattr(started_at, "isoformat") else str(started_at)
     finished = finished_at.isoformat(timespec="seconds") if hasattr(finished_at, "isoformat") else str(finished_at)
     trade_date = str(started[:10])
-    matches = list(stats.get("matched_candles", []))[:250]
+    matches = list(stats.get("scanned_rows", []))[:600]
     errors = [str(item)[:500] for item in stats.get("errors", [])[:50]]
     with connection() as conn:
         conn.execute("""
@@ -588,7 +588,7 @@ def save_intraday_15m_gain_scan_log(stats, started_at, finished_at, status="succ
             int(stats.get("checked", 0)), int(stats.get("matches", 0)),
             int(stats.get("alerts_sent", 0)), len(stats.get("errors", [])),
             str(message)[:1000],
-            json.dumps(matches, ensure_ascii=False, default=str),
+            json.dumps(matches, ensure_ascii=False, default=str, separators=(",", ":")),
             json.dumps(errors, ensure_ascii=False),
         ))
 
@@ -616,6 +616,37 @@ def get_intraday_15m_gain_scan_logs(trade_date=None, limit=200):
     return result
 
 
+
+def get_storage_report():
+    init_db()
+    with sqlite3.connect(DB_PATH, timeout=30) as conn:
+        page_count = conn.execute("PRAGMA page_count").fetchone()[0]
+        page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+        free_pages = conn.execute("PRAGMA freelist_count").fetchone()[0]
+        tables = conn.execute("""
+            SELECT name FROM sqlite_master
+            WHERE type='table' AND name NOT LIKE 'sqlite_%'
+            ORDER BY name
+        """).fetchall()
+        counts = {}
+        for (table_name,) in tables:
+            safe_name = str(table_name).replace('"', '""')
+            counts[table_name] = int(conn.execute(f'SELECT COUNT(*) FROM "{safe_name}"').fetchone()[0])
+    files = {}
+    for suffix, path in (("database", DB_PATH), ("wal", Path(str(DB_PATH) + "-wal")), ("shared_memory", Path(str(DB_PATH) + "-shm"))):
+        files[suffix] = path.stat().st_size if path.exists() else 0
+    return {
+        "database_path": str(DB_PATH),
+        "file_sizes": files,
+        "total_bytes": sum(files.values()),
+        "page_count": int(page_count),
+        "page_size": int(page_size),
+        "free_pages": int(free_pages),
+        "reclaimable_bytes": int(free_pages * page_size),
+        "table_rows": counts,
+    }
+
+
 def run_storage_maintenance(vacuum=False):
     """Trim only transient operational history; preserve all candle/backtest and trade records."""
     now = datetime.now(IST)
@@ -634,8 +665,9 @@ def run_storage_maintenance(vacuum=False):
         ).rowcount
         old_agent_scan_logs = conn.execute(
             "DELETE FROM intraday_15m_gain_scan_logs WHERE trade_date < ?",
-            ((now.date() - timedelta(days=90)).isoformat(),),
+            ((now.date() - timedelta(days=30)).isoformat(),),
         ).rowcount
+        conn.execute("DELETE FROM agent_setup_state WHERE trade_date < ?", ((now.date() - timedelta(days=2)).isoformat(),))
         conn.execute("PRAGMA optimize")
     checkpoint = None
     if vacuum:
