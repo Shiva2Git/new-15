@@ -307,6 +307,20 @@ def get_watchlist(trade_date=None):
         compatible_rows.append(item)
     return compatible_rows
 
+def remove_watchlist_symbols(trade_date, symbols):
+    """Remove failed opening-confirmation symbols so downstream AI jobs skip them."""
+    unique = list(dict.fromkeys(str(symbol).strip().upper() for symbol in (symbols or []) if str(symbol).strip()))
+    if not unique:
+        return 0
+    placeholders = ",".join("?" for _ in unique)
+    with connection() as conn:
+        cursor = conn.execute(
+            f"DELETE FROM daily_watchlist WHERE trade_date = ? AND UPPER(symbol) IN ({placeholders})",
+            [str(trade_date), *unique],
+        )
+        return int(cursor.rowcount)
+
+
 def get_scan_history(limit=20):
     with connection() as conn:
         return conn.execute("SELECT * FROM scan_runs ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
