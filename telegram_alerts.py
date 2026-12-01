@@ -389,7 +389,7 @@ def send_opening_candle_breakout_alert(alert):
         f"🕒 <b>Confirmed candle:</b> <code>{breakout_time}</code> IST\n"
         f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\n"
         f"🛑 <b>Stop reference:</b> <code>₹{float(payload.get('stop_price', 0)):.2f}</code>\n\n"
-        "BUY condition: a completed candle closed strictly above the first opening candle high. "
+        "BUY condition: a completed 5-minute candle closed strictly above the first 15-minute candle close. "
         "The 15-minute and 1-hour setups are monitored independently.\n"
         "⚠️ Research alert only. No broker order is placed; confirm price, liquidity and risk manually."
     )
