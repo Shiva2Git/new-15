@@ -84,27 +84,36 @@ def monitor_opening_candle_breakout_watchlist(trade_date=None):
 
 
 def monitor_opening_15m_close_break(trade_date=None):
-    """Monitor completed 5m closes above the first 15m close and prune failed watchlist stocks."""
+    """Monitor the selected reference timeframe using completed 5m candles."""
+    from opening_close_break_replay import aggregate_5m_candles
+
+    settings = get_global_settings()
+    timeframe = str(settings.get("timeframe", "15m")).lower()
+    timeframe_minutes = {"5m": 5, "15m": 15, "1h": 60}.get(timeframe)
+    if timeframe_minutes is None:
+        raise ValueError(f"Unsupported opening reference timeframe: {timeframe}")
+
     now = datetime.now(IST)
     trade_date = trade_date or now.date()
     if isinstance(trade_date, datetime):
         trade_date = trade_date.date()
     if trade_date != now.date():
-        raise RuntimeError("Opening 15m close-break monitoring only runs for today's dashboard watchlist.")
-    if now.weekday() >= 5 or now.time() < time(9, 30) or now.time() > time(15, 31):
-        return {"stocks": 0, "checked": 0, "alerts_sent": 0, "removed": 0, "errors": []}
+        raise RuntimeError("Opening close-break monitoring only runs for today's dashboard watchlist.")
+    first_start = datetime.combine(trade_date, time(9, 15), tzinfo=IST)
+    first_end = first_start + timedelta(minutes=timeframe_minutes)
+    if now.weekday() >= 5 or now < first_end or now.time() > time(15, 31):
+        return {"timeframe": timeframe, "stocks": 0, "checked": 0, "alerts_sent": 0, "removed": 0, "errors": []}
 
     watchlist = get_watchlist(trade_date.isoformat())
-    stats = {"stocks": len(watchlist), "checked": 0, "alerts_sent": 0, "removed": 0, "errors": [], "missing_tokens": []}
+    stats = {
+        "timeframe": timeframe, "stocks": len(watchlist), "checked": 0,
+        "alerts_sent": 0, "removed": 0, "errors": [], "missing_tokens": [],
+    }
     if not watchlist:
         return stats
 
     symbols = [str(stock["symbol"]).upper() for stock in watchlist]
     token_map = get_nse_eq_token_map(symbols)
-    first_start = datetime.combine(trade_date, time(9, 15), tzinfo=IST)
-    second_start = first_start + timedelta(minutes=15)
-    third_start = first_start + timedelta(minutes=30)
-    first_end = first_start + timedelta(minutes=15)
     remove_symbols = []
 
     for stock in watchlist:
@@ -114,41 +123,41 @@ def monitor_opening_15m_close_break(trade_date=None):
             stats["missing_tokens"].append(symbol)
             continue
         try:
-            rows_15m = normalize_candle_rows(get_15m_candles(symbol, token, trade_date, now), IST)
             rows_5m = normalize_candle_rows(get_5m_candles(symbol, token, now), IST)
-            completed_15m = {
-                row["timestamp"]: row for row in rows_15m
-                if row["timestamp"].date() == trade_date
-                and row["timestamp"] + timedelta(minutes=15) <= now
-            }
             completed_5m = [
                 row for row in rows_5m
                 if row["timestamp"].date() == trade_date
                 and row["timestamp"] >= first_end
                 and row["timestamp"] + timedelta(minutes=5) <= now
             ]
-            first = completed_15m.get(first_start)
+            reference_bars = aggregate_5m_candles(
+                rows_5m, timeframe_minutes, as_of=now, trade_date=trade_date
+            )
+            by_start = {row["timestamp"]: row for row in reference_bars}
+            first = by_start.get(first_start)
             if first is None:
                 continue
             stats["checked"] += 1
             first_close = float(first["close"])
 
-            # The buy condition is strictly a completed 5-minute candle close above
-            # the first 15-minute candle close. A wick/high crossing is not sufficient.
+            # BUY confirmation always remains a completed 5m close above the
+            # selected opening reference candle's close.
             for candle in completed_5m:
                 if float(candle["close"]) <= first_close:
                     continue
                 candle_time = candle["timestamp"]
-                alert_key = f"opening_5m_close_above_15m_close:{trade_date.isoformat()}:{symbol}"
+                alert_key = f"opening_5m_close_above_reference:{timeframe}:{trade_date.isoformat()}:{symbol}"
                 alert = {
                     "alert_key": alert_key,
                     "symbol": symbol,
-                    "alert_type": "OPENING_5M_CLOSE_ABOVE_15M_CLOSE",
-                    "timeframe": "5m",
+                    "alert_type": "OPENING_5M_CLOSE_ABOVE_REFERENCE_CLOSE",
+                    "timeframe": timeframe,
                     "candle_time": candle_time.isoformat(),
                     "payload": {
                         "company": str(stock.get("company") or symbol),
-                        "first_15m_close": first_close,
+                        "reference_timeframe": timeframe,
+                        "reference_timeframe_minutes": timeframe_minutes,
+                        "first_reference_close": first_close,
                         "confirmation_close": float(candle["close"]),
                         "confirmation_candle": candle_time.isoformat(timespec="minutes"),
                         "confirmation_timeframe": "5m",
@@ -166,19 +175,19 @@ def monitor_opening_15m_close_break(trade_date=None):
                         stats["errors"].append(f"{symbol}: Telegram alert failed: {exc}")
                 break
 
-            # Independently retain the stock only if candle 2 OR candle 3
-            # closes above the first 15-minute candle close.
-            second = completed_15m.get(second_start)
-            third = completed_15m.get(third_start)
+            second_start = first_end
+            third_start = first_end + timedelta(minutes=timeframe_minutes)
+            second = by_start.get(second_start)
+            third = by_start.get(third_start)
+            third_end = third_start + timedelta(minutes=timeframe_minutes)
             if (
-                now >= third_start + timedelta(minutes=15)
-                and second is not None and third is not None
+                now >= third_end and second is not None and third is not None
                 and float(second["close"]) <= first_close
                 and float(third["close"]) <= first_close
             ):
                 remove_symbols.append(symbol)
         except Exception as exc:
-            logger.exception("Opening 15m/5m close-break monitor failed for %s", symbol)
+            logger.exception("Opening %s close-break monitor failed for %s", timeframe, symbol)
             stats["errors"].append(f"{symbol}: {exc}")
 
     if remove_symbols:
