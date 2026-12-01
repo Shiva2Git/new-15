@@ -231,6 +231,26 @@ def init_db():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS intraday_15m_gain_scan_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                trade_date TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL,
+                status TEXT NOT NULL,
+                universe_count INTEGER NOT NULL DEFAULT 0,
+                downloaded_symbols INTEGER NOT NULL DEFAULT 0,
+                candles_checked INTEGER NOT NULL DEFAULT 0,
+                matches_count INTEGER NOT NULL DEFAULT 0,
+                alerts_sent INTEGER NOT NULL DEFAULT 0,
+                errors_count INTEGER NOT NULL DEFAULT 0,
+                message TEXT NOT NULL DEFAULT '',
+                matches_json TEXT NOT NULL DEFAULT '[]',
+                errors_json TEXT NOT NULL DEFAULT '[]'
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_intraday_gain_logs_date ON intraday_15m_gain_scan_logs(trade_date, started_at)")
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -545,6 +565,91 @@ def get_agent_alerts(limit=100):
             item["payload"] = {}
         result.append(item)
     return result
+
+
+
+def save_intraday_15m_gain_scan_log(stats, started_at, finished_at, status="success", message=""):
+    import json
+    started = started_at.isoformat(timespec="seconds") if hasattr(started_at, "isoformat") else str(started_at)
+    finished = finished_at.isoformat(timespec="seconds") if hasattr(finished_at, "isoformat") else str(finished_at)
+    trade_date = str(started[:10])
+    matches = list(stats.get("matched_candles", []))[:250]
+    errors = [str(item)[:500] for item in stats.get("errors", [])[:50]]
+    with connection() as conn:
+        conn.execute("""
+            INSERT INTO intraday_15m_gain_scan_logs
+            (trade_date, started_at, finished_at, status, universe_count,
+             downloaded_symbols, candles_checked, matches_count, alerts_sent,
+             errors_count, message, matches_json, errors_json)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (
+            trade_date, started, finished, str(status),
+            int(stats.get("universe", 0)), int(stats.get("downloaded", 0)),
+            int(stats.get("checked", 0)), int(stats.get("matches", 0)),
+            int(stats.get("alerts_sent", 0)), len(stats.get("errors", [])),
+            str(message)[:1000],
+            json.dumps(matches, ensure_ascii=False, default=str),
+            json.dumps(errors, ensure_ascii=False),
+        ))
+
+
+def get_intraday_15m_gain_scan_logs(trade_date=None, limit=200):
+    import json
+    query = "SELECT * FROM intraday_15m_gain_scan_logs"
+    params = []
+    if trade_date:
+        query += " WHERE trade_date=?"
+        params.append(str(trade_date))
+    query += " ORDER BY id DESC LIMIT ?"
+    params.append(max(1, min(int(limit), 1000)))
+    with connection() as conn:
+        rows = conn.execute(query, params).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        for source, target in (("matches_json", "matches"), ("errors_json", "errors")):
+            try:
+                item[target] = json.loads(item.pop(source) or "[]")
+            except (TypeError, ValueError):
+                item[target] = []
+        result.append(item)
+    return result
+
+
+def run_storage_maintenance(vacuum=False):
+    """Trim only transient operational history; preserve all candle/backtest and trade records."""
+    now = datetime.now(IST)
+    with connection() as conn:
+        snapshots = conn.execute(
+            "DELETE FROM orderbook_snapshots WHERE observed_at < ?",
+            ((now - timedelta(days=2)).isoformat(timespec="seconds"),),
+        ).rowcount
+        old_orderbook_alerts = conn.execute(
+            "DELETE FROM orderbook_alerts WHERE created_at < ?",
+            ((now - timedelta(days=90)).isoformat(timespec="seconds"),),
+        ).rowcount
+        old_scan_runs = conn.execute(
+            "DELETE FROM scan_runs WHERE trade_date < ?",
+            ((now.date() - timedelta(days=30)).isoformat(),),
+        ).rowcount
+        old_agent_scan_logs = conn.execute(
+            "DELETE FROM intraday_15m_gain_scan_logs WHERE trade_date < ?",
+            ((now.date() - timedelta(days=90)).isoformat(),),
+        ).rowcount
+        conn.execute("PRAGMA optimize")
+    checkpoint = None
+    if vacuum:
+        with sqlite3.connect(DB_PATH, timeout=30) as conn:
+            checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            conn.execute("VACUUM")
+    return {
+        "orderbook_snapshots_removed": int(snapshots),
+        "orderbook_alerts_removed": int(old_orderbook_alerts),
+        "scan_runs_removed": int(old_scan_runs),
+        "agent_scan_logs_removed": int(old_agent_scan_logs),
+        "vacuumed": bool(vacuum),
+        "wal_checkpoint": list(checkpoint) if checkpoint else None,
+    }
 
 
 def save_ai_reversal_review(review):
