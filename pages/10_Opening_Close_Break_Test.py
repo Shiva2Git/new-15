@@ -56,7 +56,7 @@ with date_col:
     )
 with watch_col:
     st.write("")
-    st.caption("The test starts with the saved dashboard watchlist for this exact date. It never edits that watchlist.")
+    st.caption("The test starts with the saved dashboard watchlist for this exact date. If that date has no saved list, you can build a separate historical list using the normal opening scanner.")
 
 if selected_day.weekday() >= 5:
     st.warning("This date is a weekend. Select an NSE trading day.")
@@ -281,6 +281,6 @@ else:
     st.caption("No completed 5-minute candles are available yet for this replay time.")
 
 st.warning(
-    "TEST MODE ONLY · No Telegram messages are sent, no broker orders are placed, "
-    "and the saved dashboard watchlist is never changed by this page."
+    "TEST MODE ONLY · No Telegram messages are sent and no broker orders are placed. "
+    "Replay itself never removes or edits dashboard stocks; the optional build action only creates a missing historical-date watchlist."
 )
