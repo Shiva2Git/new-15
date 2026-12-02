@@ -31,8 +31,7 @@ def scheduled_scan():
     try:
         settings = get_global_settings()
         opening_end = datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"])
-        retention_end = opening_end + timedelta(minutes=2 * settings["timeframe_minutes"])
-        if now < retention_end:
+        if now < opening_end:
             return
         scan_key = (
             f"global_scan_done:{now.date().isoformat()}:{settings['timeframe']}:"
@@ -223,8 +222,8 @@ def start_scheduler():
     )
 
     _scheduler.add_job(
-        scheduled_opening_15m_close_break_monitor, "interval", seconds=300,
-        id="opening_5m_close_above_15m_close_monitor_300s", **common_options
+        scheduled_opening_15m_close_break_monitor, "interval", seconds=60,
+        id="opening_5m_close_above_15m_close_monitor_60s", **common_options
     )
     _scheduler.add_job(
         scheduled_oxion_reversal_monitor,
