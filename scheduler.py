@@ -175,18 +175,27 @@ def scheduled_oxion_reversal_monitor():
         logger.exception("Scheduled OxionAI reversal analysis failed")
 
 
-def scheduled_intraday_15m_gain_agent():
+def scheduled_intraday_gain_agent():
     settings = get_global_settings()
     if not settings.get("intraday_15m_gain_agent_enabled", True):
         return
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(10, 46) <= now.time() <= time(15, 1)):
+    timeframe = settings.get("intraday_gain_agent_timeframe", "15m")
+    if now.weekday() >= 5:
+        return
+    if timeframe == "15m":
+        due = now.minute in {1, 16, 31, 46} and time(10, 46) <= now.time() <= time(15, 1)
+    elif timeframe == "1h":
+        due = now.minute == 16 and time(11, 16) <= now.time() <= time(15, 16)
+    else:
+        due = False
+    if not due:
         return
     try:
         result = scan_intraday_15m_gain_agent(now)
-        logger.info("Intraday 15m gain agent completed: %s", result)
+        logger.info("Intraday %s gain agent completed: %s", timeframe, result)
     except Exception:
-        logger.exception("Scheduled intraday 15m gain agent failed")
+        logger.exception("Scheduled Intraday Gain Agent failed")
 
 
 def scheduled_storage_maintenance():
@@ -267,14 +276,9 @@ def start_scheduler():
     )
 
     _scheduler.add_job(
-        scheduled_intraday_15m_gain_agent,
-        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="1,16,31,46", timezone=IST),
-        id="intraday_15m_gain_agent_15m", **common_options
-    )
-    _scheduler.add_job(
-        scheduled_intraday_15m_gain_agent,
-        CronTrigger(day_of_week="mon-fri", hour=15, minute=1, timezone=IST),
-        id="intraday_15m_gain_agent_final_candle", **common_options
+        scheduled_intraday_gain_agent,
+        CronTrigger(day_of_week="mon-fri", hour="10-15", minute="1,16,31,46", timezone=IST),
+        id="intraday_gain_agent_selected_timeframe", **common_options
     )
 
     _scheduler.add_job(
