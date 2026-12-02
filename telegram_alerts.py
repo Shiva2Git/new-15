@@ -442,11 +442,12 @@ def send_intraday_15m_gain_alert(alert):
     payload = alert.get("payload", {})
     symbol = html.escape(str(alert.get("symbol", "")))
     company = html.escape(str(payload.get("company", symbol)))
+    timeframe = html.escape(str(alert.get("timeframe") or payload.get("timeframe") or "15m").upper())
     mode = "Open-to-Close" if payload.get("gain_mode") == "open_close" else "Low-to-High"
     message = (
-        "🟢 <b>INTRADAY 15M GAIN AGENT · BUY WATCH ALERT</b>\n\n"
+        f"🟢 <b>INTRADAY {timeframe} GAIN AGENT · BUY WATCH ALERT</b>\n\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
-        f"📈 <b>15m candle gain:</b> <code>{float(payload.get('gain_pct', 0)):.2f}%</code>\n"
+        f"📈 <b>{timeframe} candle gain:</b> <code>{float(payload.get('gain_pct', 0)):.2f}%</code>\n"
         f"🎚️ <b>Configured range:</b> <code>{float(payload.get('minimum_gain_pct', 0)):.2f}%–{float(payload.get('maximum_gain_pct', 0)):.2f}%</code>\n"
         f"🧮 <b>Calculation:</b> <code>{mode}</code>\n"
         f"🕯️ <b>Completed candle:</b> <code>{html.escape(str(payload.get('candle_start', '')))} – {html.escape(str(payload.get('candle_end', '')))}</code> IST\n"
