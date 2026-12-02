@@ -1,6 +1,7 @@
 from database import get_app_setting, set_app_setting
 
 TIMEFRAME_OPTIONS = ("5m", "15m", "1h")
+AGENT_TIMEFRAME_OPTIONS = ("15m", "1h")
 TIMEFRAME_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
 YFINANCE_INTERVALS = {"5m": "5m", "15m": "15m", "1h": "60m"}
 DEFAULT_SETTINGS = {
@@ -16,6 +17,7 @@ DEFAULT_SETTINGS = {
     "strategy_4_enabled": True,
     "strategy_5_enabled": True,
     "intraday_15m_gain_agent_enabled": True,
+    "intraday_gain_agent_timeframe": "15m",
     "intraday_15m_gain_agent_min_pct": 3.0,
     "intraday_15m_gain_agent_max_pct": 9.0,
 }
@@ -51,6 +53,9 @@ def get_global_settings():
         for key in ("strategy_1_enabled", "strategy_2_enabled", "strategy_3_enabled", "strategy_4_enabled", "strategy_5_enabled")
     }
     intraday_15m_gain_agent_enabled = str(get_app_setting("intraday_15m_gain_agent_enabled", "1")).strip().lower() not in {"0", "false", "off", "no"}
+    intraday_gain_agent_timeframe = str(get_app_setting("intraday_gain_agent_timeframe", DEFAULT_SETTINGS["intraday_gain_agent_timeframe"])).strip().lower()
+    if intraday_gain_agent_timeframe not in AGENT_TIMEFRAME_OPTIONS:
+        intraday_gain_agent_timeframe = DEFAULT_SETTINGS["intraday_gain_agent_timeframe"]
     try:
         agent_minimum = float(get_app_setting(
             "intraday_15m_gain_agent_min_pct",
@@ -82,13 +87,14 @@ def get_global_settings():
         "min_opening_15m_volume": min_opening_15m_volume,
         "bullish_15m_pattern_enabled": bullish_15m_pattern_enabled,
         "intraday_15m_gain_agent_enabled": intraday_15m_gain_agent_enabled,
+        "intraday_gain_agent_timeframe": intraday_gain_agent_timeframe,
         "intraday_15m_gain_agent_min_pct": agent_minimum,
         "intraday_15m_gain_agent_max_pct": agent_maximum,
         "gain_mode": gain_mode,
     }
 
 
-def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None, min_opening_15m_volume=10000, bullish_15m_pattern_enabled=True, intraday_15m_gain_agent_enabled=True, intraday_15m_gain_agent_min_pct=3.0, intraday_15m_gain_agent_max_pct=9.0):
+def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_close", strategy_flags=None, min_opening_15m_volume=10000, bullish_15m_pattern_enabled=True, intraday_15m_gain_agent_enabled=True, intraday_15m_gain_agent_min_pct=3.0, intraday_15m_gain_agent_max_pct=9.0, intraday_gain_agent_timeframe="15m"):
     timeframe = str(timeframe).strip().lower()
     minimum = float(min_gain_pct)
     maximum = float(max_gain_pct)
@@ -116,6 +122,10 @@ def save_global_settings(timeframe, min_gain_pct, max_gain_pct, gain_mode="open_
         raise ValueError("Intraday agent gain percentages must be between 0 and 100.")
     if agent_minimum > agent_maximum:
         raise ValueError("Intraday agent minimum gain cannot exceed its maximum gain.")
+    intraday_gain_agent_timeframe = str(intraday_gain_agent_timeframe).strip().lower()
+    if intraday_gain_agent_timeframe not in AGENT_TIMEFRAME_OPTIONS:
+        raise ValueError("Agent timeframe must be 15m or 1h.")
+    set_app_setting("intraday_gain_agent_timeframe", intraday_gain_agent_timeframe)
     set_app_setting("intraday_15m_gain_agent_enabled", "1" if bool(intraday_15m_gain_agent_enabled) else "0")
     set_app_setting("intraday_15m_gain_agent_min_pct", f"{agent_minimum:.4f}")
     set_app_setting("intraday_15m_gain_agent_max_pct", f"{agent_maximum:.4f}")
