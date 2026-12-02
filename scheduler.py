@@ -148,9 +148,11 @@ def scheduled_opening_candle_breakout_monitor():
 
 
 def scheduled_opening_15m_close_break_monitor():
-    now = datetime.now(IST)
     settings = get_global_settings()
-    opening_end = (datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"])).time()
+    if not settings.get("strategy_5_enabled", True):
+        return
+    now = datetime.now(IST)
+    opening_end = time(9, 30)
     if now.weekday() >= 5 or not (opening_end <= now.time() <= time(15, 31)):
         return
     try:
