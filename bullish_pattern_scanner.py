@@ -1,18 +1,17 @@
-import html
 import logging
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
 
 from database import get_app_setting, set_app_setting
-from scanner import load_nifty500, MIN_PRICE, MAX_PRICE
+from scanner import load_nifty500
 from telegram_alerts import send_pattern_breakout_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 TIMEFRAMES = {"5m": ("5m", 5), "15m": ("15m", 15), "1h": ("60m", 60)}
-MIN_VOLUME = 10000
+MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 150.0, 3000.0, 10000, 40
 logger = logging.getLogger(__name__)
 
 
@@ -20,15 +19,16 @@ def _extract_symbol_frame(data, ticker):
     if data is None or data.empty:
         return None
     if isinstance(data.columns, pd.MultiIndex):
-        level = next((i for i in range(data.columns.nlevels)
-                      if ticker in data.columns.get_level_values(i)), None)
-        if level is None:
+        for level in range(data.columns.nlevels):
+            if ticker in data.columns.get_level_values(level):
+                data = data.xs(ticker, axis=1, level=level)
+                break
+        else:
             return None
-        data = data.xs(ticker, axis=1, level=level)
-    required = ["Open", "High", "Low", "Close", "Volume"]
-    if any(col not in data.columns for col in required):
+    columns = ["Open", "High", "Low", "Close", "Volume"]
+    if any(col not in data.columns for col in columns):
         return None
-    frame = data[required].dropna().copy()
+    frame = data[columns].dropna().copy()
     if frame.empty:
         return None
     index = pd.to_datetime(frame.index)
@@ -37,49 +37,39 @@ def _extract_symbol_frame(data, ticker):
 
 
 def detect_bullish_continuation(frame):
-    """Impulse, 1-3 small pullback/consolidation candles, then confirmed bullish close breakout."""
+    """Bullish impulse + 1-3 compact pullback bars + bullish close above pullback highs."""
     if frame is None or len(frame) < 3:
         return None
     rows = frame.iloc[-5:].reset_index()
-    if len(rows) < 3:
-        return None
     signal = rows.iloc[-1]
     op, high, low, close, volume = (float(signal[k]) for k in ("Open", "High", "Low", "Close", "Volume"))
-    if close <= op or close <= 0 or volume <= MIN_VOLUME:
+    if close <= op or volume <= MIN_VOLUME:
         return None
-    for consolidation_count in (1, 2, 3):
-        impulse_index = len(rows) - consolidation_count - 2
+    for count in (1, 2, 3):
+        impulse_index = len(rows) - count - 2
         if impulse_index < 0:
             continue
-        impulse = rows.iloc[impulse_index]
-        consolidation = rows.iloc[impulse_index + 1: -1]
-        impulse_body = float(impulse["Close"]) - float(impulse["Open"])
-        if impulse_body <= 0:
+        impulse, pullback = rows.iloc[impulse_index], rows.iloc[impulse_index + 1:-1]
+        body = float(impulse["Close"]) - float(impulse["Open"])
+        candle_range = max(float(impulse["High"]) - float(impulse["Low"]), 0.01)
+        if body <= 0 or body < candle_range * 0.45:
             continue
-        impulse_range = max(float(impulse["High"]) - float(impulse["Low"]), 0.01)
-        if impulse_body < impulse_range * 0.45:
+        if any(float(c["High"]) - float(c["Low"]) > body * 0.75 for _, c in pullback.iterrows()):
             continue
-        body_limit = impulse_body * 0.75
-        small_candles = True
-        for _, candle in consolidation.iterrows():
-            candle_range = float(candle["High"]) - float(candle["Low"])
-            if candle_range > body_limit:
-                small_candles = False
-                break
-        if not small_candles:
+        breakout = float(pullback["High"].max())
+        if close <= breakout:
             continue
-        breakout_level = float(consolidation["High"].max())
-        if close > breakout_level and high >= close:
-            return {
-                "pattern": f"Bullish impulse + {consolidation_count}-candle consolidation breakout",
-                "breakout_level": breakout_level,
-                "entry_reference": close,
-                "volume": int(volume),
-                "signal_time": signal["Datetime"].to_pydatetime() if hasattr(signal["Datetime"], "to_pydatetime") else signal["Datetime"],
-                "impulse_time": rows.iloc[impulse_index]["Datetime"],
-                "consolidation_high": breakout_level,
-                "stop_reference": float(consolidation["Low"].min()),
-            }
+        stamp = signal["Datetime"]
+        if hasattr(stamp, "to_pydatetime"):
+            stamp = stamp.to_pydatetime()
+        return {
+            "pattern": f"Bullish impulse + {count}-candle pullback breakout",
+            "breakout_level": breakout, "entry_reference": close,
+            "volume": int(volume), "signal_time": stamp,
+            "impulse_time": impulse["Datetime"],
+            "stop_reference": float(pullback["Low"].min()),
+            "open": op, "high": high, "low": low, "close": close,
+        }
     return None
 
 
@@ -88,65 +78,71 @@ def _download_batch(tickers, interval, start, end):
         return yf.download(
             tickers=tickers, start=start, end=end, interval=interval,
             group_by="ticker", auto_adjust=False, prepost=False,
-            progress=False, threads=min(4, len(tickers)), timeout=25,
+            progress=False, threads=True, timeout=25,
         )
     except Exception:
-        logger.exception("Pattern scan download failed for %s", interval)
+        logger.exception("Yahoo Finance download failed: %s", interval)
         return None
 
 
-def scan_bullish_patterns():
+def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False):
+    """Scan Nifty 500 EQ on all three timeframes and return every confirmed match."""
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 15) <= now.time() <= time(15, 31)):
-        return {"scanned": 0, "alerts": 0}
+    if trade_date is None:
+        selected_day = now.date()
+    elif isinstance(trade_date, date):
+        selected_day = trade_date
+    else:
+        selected_day = date.fromisoformat(str(trade_date))
+    if selected_day.weekday() >= 5:
+        raise ValueError("Selected date is a weekend; choose an NSE trading day.")
+    if selected_day > now.date():
+        raise ValueError("Future dates cannot be scanned.")
+
     universe = load_nifty500()
-    sent = 0
-    scanned = 0
-    start = now.date().isoformat()
-    end = (now.date() + timedelta(days=1)).isoformat()
+    if not universe:
+        raise RuntimeError("Nifty 500 EQ universe is unavailable.")
+    metadata = {row["ticker"]: row for row in universe}
+    tickers = list(metadata)
+    total, done, alerts, matches = len(tickers) * len(TIMEFRAMES), 0, 0, []
+    start, end = selected_day.isoformat(), (selected_day + timedelta(days=1)).isoformat()
+    is_today = selected_day == now.date()
+
     for timeframe, (interval, minutes) in TIMEFRAMES.items():
-        tickers = [item["ticker"] for item in universe]
-        metadata = {item["ticker"]: item for item in universe}
-        for offset in range(0, len(tickers), 20):
-            batch = tickers[offset:offset + 20]
+        for offset in range(0, len(tickers), BATCH_SIZE):
+            batch = tickers[offset:offset + BATCH_SIZE]
             prices = _download_batch(batch, interval, start, end)
-            if prices is None or prices.empty:
-                scanned += len(batch)
-                continue
             for ticker in batch:
-                scanned += 1
+                done += 1
+                if progress_callback:
+                    progress_callback(done, total)
                 frame = _extract_symbol_frame(prices, ticker)
                 if frame is None:
                     continue
-                # Yahoo timestamps are candle starts; only inspect fully closed bars.
-                frame = frame[frame.index + pd.to_timedelta(minutes, unit="m") <= now]
-                frame = frame[frame.index.date == now.date()]
+                frame = frame[frame.index.date == selected_day]
+                if is_today:
+                    frame = frame[frame.index + pd.to_timedelta(minutes, unit="m") <= now]
                 if frame.empty:
                     continue
-                latest = frame.iloc[-1]
-                price = float(latest["Close"])
+                price = float(frame.iloc[-1]["Close"])
                 if not MIN_PRICE <= price <= MAX_PRICE:
                     continue
                 signal = detect_bullish_continuation(frame)
                 if not signal:
                     continue
-                symbol = metadata[ticker]["symbol"]
-                signal_time = signal["signal_time"]
-                stamp = signal_time.isoformat() if hasattr(signal_time, "isoformat") else str(signal_time)
-                dedupe_key = f"pattern_breakout_sent:{now.date()}:{symbol}:{timeframe}:{stamp}"
-                if get_app_setting(dedupe_key, "0") == "1":
-                    continue
-                alert = {
-                    "symbol": symbol,
-                    "company": metadata[ticker]["company"],
-                    "timeframe": timeframe,
-                    "price": price,
-                    **signal,
-                }
-                try:
-                    send_pattern_breakout_alert(alert)
-                    set_app_setting(dedupe_key, "1")
-                    sent += 1
-                except Exception:
-                    logger.exception("Telegram pattern alert failed for %s %s", symbol, timeframe)
-    return {"scanned": scanned, "alerts": sent}
+                info = metadata[ticker]
+                row = {"symbol": info["symbol"], "company": info.get("company", ""),
+                       "timeframe": timeframe, "price": price, **signal}
+                matches.append(row)
+                if send_alerts:
+                    stamp = signal["signal_time"].isoformat()
+                    key = f"pattern_breakout_sent:{selected_day}:{row['symbol']}:{timeframe}:{stamp}"
+                    if get_app_setting(key, "0") != "1":
+                        try:
+                            send_pattern_breakout_alert(row)
+                            set_app_setting(key, "1")
+                            alerts += 1
+                        except Exception:
+                            logger.exception("Telegram alert failed: %s %s", row["symbol"], timeframe)
+    matches.sort(key=lambda x: (x["timeframe"], x["symbol"]))
+    return {"scanned": done, "alerts": alerts, "results": matches}
