@@ -277,7 +277,7 @@ def start_scheduler():
 
     _scheduler.add_job(
         scheduled_intraday_gain_agent,
-        CronTrigger(day_of_week="mon-fri", hour="10-15", minute="1,16,31,46", timezone=IST),
+        CronTrigger(day_of_week="mon-fri", hour="10-14", minute="1,16,31,46", timezone=IST),
         id="intraday_gain_agent_selected_timeframe", **common_options
     )
 
