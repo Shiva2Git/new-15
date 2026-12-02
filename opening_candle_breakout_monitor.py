@@ -87,11 +87,10 @@ def monitor_opening_15m_close_break(trade_date=None):
     """Monitor the selected reference timeframe using completed 5m candles."""
     from opening_close_break_replay import aggregate_5m_candles
 
-    settings = get_global_settings()
-    timeframe = str(settings.get("timeframe", "15m")).lower()
-    timeframe_minutes = {"5m": 5, "15m": 15, "1h": 60}.get(timeframe)
-    if timeframe_minutes is None:
-        raise ValueError(f"Unsupported opening reference timeframe: {timeframe}")
+    # Strategy 5 always uses the first 15-minute candle, regardless of the
+    # dashboard's separately selected analysis timeframe.
+    timeframe = "15m"
+    timeframe_minutes = 15
 
     now = datetime.now(IST)
     trade_date = trade_date or now.date()
@@ -114,7 +113,6 @@ def monitor_opening_15m_close_break(trade_date=None):
 
     symbols = [str(stock["symbol"]).upper() for stock in watchlist]
     token_map = get_nse_eq_token_map(symbols)
-    remove_symbols = []
 
     for stock in watchlist:
         symbol = str(stock["symbol"]).upper()
@@ -179,21 +177,8 @@ def monitor_opening_15m_close_break(trade_date=None):
                         stats["errors"].append(f"{symbol}: Telegram alert failed: {exc}")
                 break
 
-            second_start = first_end
-            third_start = first_end + timedelta(minutes=timeframe_minutes)
-            second = by_start.get(second_start)
-            third = by_start.get(third_start)
-            third_end = third_start + timedelta(minutes=timeframe_minutes)
-            if (
-                now >= third_end and second is not None and third is not None
-                and float(second["close"]) <= first_close
-                and float(third["close"]) <= first_close
-            ):
-                remove_symbols.append(symbol)
         except Exception as exc:
             logger.exception("Opening %s close-break monitor failed for %s", timeframe, symbol)
             stats["errors"].append(f"{symbol}: {exc}")
 
-    if remove_symbols:
-        stats["removed"] = remove_watchlist_symbols(trade_date.isoformat(), remove_symbols)
     return stats
