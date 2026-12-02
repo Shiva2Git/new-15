@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -7,7 +7,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from database import get_app_setting, init_db, save_scan, run_storage_maintenance
 from global_settings import get_global_settings
 from scanner import scan_nifty500
-from bullish_pattern_scanner import scan_bullish_patterns
+from bullish_pattern_scanner import scan_bullish_patterns, get_active_pattern_timeframes
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
@@ -25,9 +25,6 @@ def scheduled_scan():
         return
     try:
         settings = get_global_settings()
-        opening_end = (datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"]))
-        if now < opening_end:
-            return
         scan_key = (
             f"global_scan_done:{now.date().isoformat()}:{settings['timeframe']}:"
             f"{settings['min_gain_pct']:.4f}:{settings['max_gain_pct']:.4f}:{settings['gain_mode']}"
@@ -35,15 +32,11 @@ def scheduled_scan():
         if get_app_setting(scan_key, "0") == "1":
             return
         rows, scanned = scan_nifty500(
-            min_gain_pct=settings["min_gain_pct"],
-            max_gain_pct=settings["max_gain_pct"],
-            gain_mode=settings["gain_mode"],
-            timeframe=settings["timeframe"],
+            min_gain_pct=settings["min_gain_pct"], max_gain_pct=settings["max_gain_pct"],
+            gain_mode=settings["gain_mode"], timeframe=settings["timeframe"],
         )
-        save_scan(
-            rows, scanned, "scheduler",
-            message=f"Scheduled opening scan · {settings['timeframe']} · gain {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}%",
-        )
+        save_scan(rows, scanned, "scheduler",
+                  message=f"Scheduled opening scan · {settings['timeframe']} · gain {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}%")
         from database import set_app_setting
         set_app_setting(scan_key, "1")
         logger.info("Scheduled opening scan: %s scanned, %s selected", scanned, len(rows))
@@ -57,10 +50,8 @@ def scheduled_fibonacci_monitor():
         return
     now = datetime.now(IST)
     if now.weekday() < 5 and time(9, 46) <= now.time() <= time(15, 31):
-        try:
-            monitor_fibonacci_watchlist(now.date())
-        except Exception:
-            logger.exception("Fibonacci monitor failed")
+        try: monitor_fibonacci_watchlist(now.date())
+        except Exception: logger.exception("Fibonacci monitor failed")
 
 
 def scheduled_opening_range_monitor():
@@ -68,10 +59,8 @@ def scheduled_opening_range_monitor():
         return
     now = datetime.now(IST)
     if now.weekday() < 5 and time(9, 46) <= now.time() <= time(10, 5):
-        try:
-            monitor_opening_range_watchlist(now.date())
-        except Exception:
-            logger.exception("Opening-range monitor failed")
+        try: monitor_opening_range_watchlist(now.date())
+        except Exception: logger.exception("Opening-range monitor failed")
 
 
 def scheduled_bullish_reversal_monitor():
@@ -79,10 +68,8 @@ def scheduled_bullish_reversal_monitor():
         return
     now = datetime.now(IST)
     if now.weekday() < 5 and time(10, 0) <= now.time() <= time(15, 31):
-        try:
-            monitor_bullish_reversal_watchlist(now.date())
-        except Exception:
-            logger.exception("Bullish-reversal monitor failed")
+        try: monitor_bullish_reversal_watchlist(now.date())
+        except Exception: logger.exception("Bullish-reversal monitor failed")
 
 
 def scheduled_box_range_monitor():
@@ -90,10 +77,8 @@ def scheduled_box_range_monitor():
         return
     now = datetime.now(IST)
     if now.weekday() < 5 and time(9, 46) <= now.time() <= time(15, 31):
-        try:
-            monitor_box_range_watchlist(now.date())
-        except Exception:
-            logger.exception("Box-range monitor failed")
+        try: monitor_box_range_watchlist(now.date())
+        except Exception: logger.exception("Box-range monitor failed")
 
 
 def scheduled_opening_breakout_monitor():
@@ -111,22 +96,20 @@ def scheduled_opening_breakout_monitor():
 
 def scheduled_bullish_pattern_scan():
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 15) <= now.time() <= time(15, 31)):
+    if now.weekday() >= 5 or not get_active_pattern_timeframes(now):
         return
     try:
-        result = scan_bullish_patterns()
+        result = scan_bullish_patterns(timeframes=get_active_pattern_timeframes(now), send_alerts=True)
         if result.get("alerts"):
-            logger.info("Bullish pattern scanner: %s symbols checked, %s Telegram alerts sent",
-                        result.get("scanned", 0), result.get("alerts", 0))
+            logger.info("Bullish pattern scan %s: %s checked, %s Telegram alerts",
+                        ",".join(result["timeframes"]), result["scanned"], result["alerts"])
     except Exception:
         logger.exception("Bullish candle pattern scan failed")
 
 
 def scheduled_storage_maintenance():
-    try:
-        run_storage_maintenance(vacuum=False)
-    except Exception:
-        logger.exception("Storage maintenance failed")
+    try: run_storage_maintenance(vacuum=False)
+    except Exception: logger.exception("Storage maintenance failed")
 
 
 def start_scheduler():
@@ -137,16 +120,15 @@ def start_scheduler():
     _scheduler = BackgroundScheduler(timezone=IST, daemon=True)
     common = {"replace_existing": True, "max_instances": 1, "coalesce": True, "misfire_grace_time": 60}
     _scheduler.add_job(scheduled_scan, "interval", minutes=1, id="nifty500_opening_scan", **common)
-    _scheduler.add_job(scheduled_bullish_pattern_scan, "interval", minutes=1, id="bullish_pattern_scanner", **common)
+    # Run pattern scan on 5-minute boundaries to avoid repeated downloads of unchanged candles.
+    _scheduler.add_job(scheduled_bullish_pattern_scan, "cron", day_of_week="mon-fri", minute="*/5", second=10,
+                       id="bullish_pattern_scanner", **common)
     _scheduler.add_job(scheduled_opening_range_monitor, "interval", seconds=60, id="strategy_1_opening_range", **common)
     _scheduler.add_job(scheduled_fibonacci_monitor, "interval", seconds=60, id="strategy_2_fibonacci", **common)
     _scheduler.add_job(scheduled_bullish_reversal_monitor, "interval", seconds=60, id="strategy_3_bullish_reversal", **common)
     _scheduler.add_job(scheduled_box_range_monitor, "interval", seconds=60, id="strategy_4_box_range", **common)
     _scheduler.add_job(scheduled_opening_breakout_monitor, "interval", seconds=60, id="strategy_5_opening_breakout", **common)
-    _scheduler.add_job(
-        scheduled_storage_maintenance,
-        "cron", day_of_week="mon-fri", hour=15, minute=35,
-        id="daily_storage_maintenance", **common,
-    )
+    _scheduler.add_job(scheduled_storage_maintenance, "cron", day_of_week="mon-fri", hour=15, minute=35,
+                       id="daily_storage_maintenance", **common)
     _scheduler.start()
     return _scheduler

@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -13,6 +13,17 @@ IST = ZoneInfo("Asia/Kolkata")
 TIMEFRAMES = {"5m": ("5m", 5), "15m": ("15m", 15), "1h": ("60m", 60)}
 MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 150.0, 3000.0, 10000, 40
 logger = logging.getLogger(__name__)
+
+
+def get_active_pattern_timeframes(moment=None):
+    """Use only 5m before 10:00; switch to 15m + 1h from 10:01 onward."""
+    moment = moment or datetime.now(IST)
+    current = moment.astimezone(IST).time() if moment.tzinfo else moment.time()
+    if time(9, 15) <= current <= time(10, 0):
+        return {"5m": TIMEFRAMES["5m"]}
+    if current >= time(10, 1) and current <= time(15, 31):
+        return {"15m": TIMEFRAMES["15m"], "1h": TIMEFRAMES["1h"]}
+    return {}
 
 
 def _extract_symbol_frame(data, ticker):
@@ -85,30 +96,31 @@ def _download_batch(tickers, interval, start, end):
         return None
 
 
-def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False):
-    """Scan Nifty 500 EQ on all three timeframes and return every confirmed match."""
+def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
+    """Scan only the timeframes active in the India market session."""
     now = datetime.now(IST)
-    if trade_date is None:
-        selected_day = now.date()
-    elif isinstance(trade_date, date):
-        selected_day = trade_date
-    else:
-        selected_day = date.fromisoformat(str(trade_date))
+    selected_day = now.date() if trade_date is None else (
+        trade_date if isinstance(trade_date, date) else date.fromisoformat(str(trade_date))
+    )
     if selected_day.weekday() >= 5:
         raise ValueError("Selected date is a weekend; choose an NSE trading day.")
     if selected_day > now.date():
         raise ValueError("Future dates cannot be scanned.")
 
+    active = timeframes if timeframes is not None else get_active_pattern_timeframes(now)
+    active = {key: TIMEFRAMES[key] for key in active if key in TIMEFRAMES}
+    if not active:
+        raise ValueError("Pattern scanning runs from 9:15–10:00 (5m), then 10:01–15:31 (15m + 1h), India time.")
     universe = load_nifty500()
     if not universe:
         raise RuntimeError("Nifty 500 EQ universe is unavailable.")
     metadata = {row["ticker"]: row for row in universe}
     tickers = list(metadata)
-    total, done, alerts, matches = len(tickers) * len(TIMEFRAMES), 0, 0, []
+    total, done, alerts, matches = len(tickers) * len(active), 0, 0, []
     start, end = selected_day.isoformat(), (selected_day + timedelta(days=1)).isoformat()
     is_today = selected_day == now.date()
 
-    for timeframe, (interval, minutes) in TIMEFRAMES.items():
+    for timeframe, (interval, minutes) in active.items():
         for offset in range(0, len(tickers), BATCH_SIZE):
             batch = tickers[offset:offset + BATCH_SIZE]
             prices = _download_batch(batch, interval, start, end)
@@ -145,4 +157,5 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
                         except Exception:
                             logger.exception("Telegram alert failed: %s %s", row["symbol"], timeframe)
     matches.sort(key=lambda x: (x["timeframe"], x["symbol"]))
-    return {"scanned": done, "alerts": alerts, "results": matches}
+    return {"scanned": done, "alerts": alerts, "results": matches,
+            "timeframes": list(active)}
