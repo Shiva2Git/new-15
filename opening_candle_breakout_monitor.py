@@ -141,7 +141,13 @@ def monitor_opening_15m_close_break(trade_date=None):
             # BUY confirmation always remains a completed 5m close above the
             # selected opening reference candle's close.
             for candle in completed_5m:
-                if float(candle["close"]) <= first_close:
+                candle_open = float(candle["open"])
+                candle_high = float(candle["high"])
+                candle_close = float(candle["close"])
+                # The 5m candle must cross the reference from at/below it
+                # and finish above it; a candle already trading above the
+                # level at its open is not treated as a fresh breakout.
+                if not (candle_open <= first_close < candle_high and candle_close > first_close):
                     continue
                 candle_time = candle["timestamp"]
                 alert_key = (
@@ -160,7 +166,9 @@ def monitor_opening_15m_close_break(trade_date=None):
                         "reference_timeframe": timeframe,
                         "reference_timeframe_minutes": timeframe_minutes,
                         "first_reference_close": first_close,
-                        "confirmation_close": float(candle["close"]),
+                        "confirmation_open": candle_open,
+                        "confirmation_high": candle_high,
+                        "confirmation_close": candle_close,
                         "confirmation_candle": candle_time.isoformat(timespec="minutes"),
                         "confirmation_timeframe": "5m",
                         "confirmed_at": now.isoformat(timespec="seconds"),
