@@ -14,11 +14,11 @@ from database import (
 from global_settings import get_global_settings
 
 IST = ZoneInfo("Asia/Kolkata")
-st.set_page_config(page_title="15m Gain Agent Logs", page_icon="📋", layout="wide")
+st.set_page_config(page_title="Intraday Gain Agent Logs", page_icon="📋", layout="wide")
 init_db()
 
-st.title("📋 Intraday 15m Gain Agent Logs")
-st.caption("Per-run audit of the latest fully completed 15-minute candle across the NSE EQ universe.")
+st.title("📋 Intraday Gain Agent Logs")
+st.caption("Per-run audit of the latest fully completed 15m or 1h candle selected in Global Settings.")
 
 left, right = st.columns([1, 4])
 with left:
@@ -28,7 +28,8 @@ with right:
     settings = get_global_settings()
     st.info(
         f"Agent: {'ON' if settings.get('intraday_15m_gain_agent_enabled', True) else 'OFF'} · "
-        f"Gain range: {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}% · "
+        f"Timeframe: {settings.get('intraday_gain_agent_timeframe', '15m')} · "
+        f"Gain range: {settings['intraday_15m_gain_agent_min_pct']:.2f}%–{settings['intraday_15m_gain_agent_max_pct']:.2f}% · "
         f"Method: {settings['gain_mode']} · Source: Yahoo Finance"
     )
 
@@ -95,7 +96,7 @@ if selected_log:
         st.download_button(
             "Download this scan as CSV",
             data=display.to_csv(index=False).encode("utf-8"),
-            file_name=f"intraday_15m_gain_scan_{selected_log['trade_date']}_{selected_log['id']}.csv",
+            file_name=f"intraday_gain_agent_scan_{selected_log['trade_date']}_{selected_log['id']}.csv",
             mime="text/csv",
         )
     else:
