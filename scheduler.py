@@ -234,10 +234,6 @@ def start_scheduler():
         id="oxion_reversal_monitor_global_timeframe", **common_options
     )
     _scheduler.add_job(
-        scheduled_opening_candle_breakout_monitor, "interval", seconds=60,
-        id="opening_candle_breakout_strategy_5_60s", **common_options
-    )
-    _scheduler.add_job(
         scheduled_fibonacci_monitor, "interval", seconds=60,
         id="fib_monitor_every_60s", replace_existing=True,
         max_instances=1, coalesce=True, misfire_grace_time=30,
