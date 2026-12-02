@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 BATCH_SIZE = 40
 MARKET_OPEN = time(9, 15)
 SESSION_START = time(10, 30)
-SESSION_END_BY_TIMEFRAME = {"15m": time(15, 0), "1h": time(15, 15)}
+SESSION_END_BY_TIMEFRAME = {"15m": time(15, 0), "1h": time(14, 15)}
 TIMEFRAME_MINUTES = {"15m": 15, "1h": 60}
 DOWNLOADERS = {
     "15m": download_yfinance_15m_batch,
@@ -65,7 +65,7 @@ def scan_intraday_15m_gain_agent(now=None):
     if timeframe == "15m":
         allowed_now = time(10, 46) <= now.time() <= time(15, 1)
     else:
-        allowed_now = time(11, 16) <= now.time() <= time(15, 16)
+        allowed_now = time(11, 16) <= now.time() <= time(14, 16)
     if now.weekday() >= 5 or not allowed_now:
         stats["status"] = "outside_schedule"
         return stats
