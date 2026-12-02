@@ -3,11 +3,13 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from database import init_db
 from scheduler import start_scheduler
 from bullish_pattern_scanner import scan_bullish_patterns, MIN_PRICE, MAX_PRICE, MIN_VOLUME
+from stock_chart import fetch_selected_stock_candles
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -33,10 +35,11 @@ st.markdown("""
 with st.sidebar:
     st.markdown("### Scan rules")
     st.write("• Universe: Nifty 500 · EQ")
-    st.write("• Timeframes: 5m · 15m · 1h")
+    st.write("• Live: 5m until 10:00; 15m + 1h after 10:01")
+    st.write("• After market: review all 3 timeframes")
     st.write(f"• Price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
     st.write(f"• Signal candle volume: > {MIN_VOLUME:,}")
-    st.write("• Confirmation: bullish candle closes above 1–3 small pullback candles")
+    st.write("• Confirmed close above 1–3 small pullback candles")
     st.divider()
     st.caption("Data: Yahoo Finance intraday OHLCV")
     st.caption("Scheduler: running" if scheduler.running else "Scheduler: stopped")
@@ -55,12 +58,13 @@ if st.button("⚡ Fetch Bullish Pattern Stocks", type="primary", width="stretch"
             bar.progress(pct, text=f"Scanning stock/timeframe combinations: {done}/{total}")
             status.caption(f"{pct}% complete")
         try:
-            with st.spinner(f"Scanning 5m, 15m and 1h candles for {selected_date:%d %b %Y}…"):
+            with st.spinner(f"Reviewing completed candles for {selected_date:%d %b %Y}…"):
                 result = scan_bullish_patterns(selected_date, update, send_alerts=False)
             st.session_state["pattern_scan_date"] = selected_date.isoformat()
             st.session_state["pattern_scan_results"] = result["results"]
             st.session_state["pattern_scan_count"] = result["scanned"]
-            st.success(f"Checked {result['scanned']:,} stock/timeframe combinations; found {len(result['results'])} signals.")
+            st.session_state["pattern_scan_timeframes"] = result["timeframes"]
+            st.success(f"Checked {result['scanned']:,} stock/timeframe combinations; found {len(result['results'])} signals across {', '.join(result['timeframes'])}.")
         except Exception as exc:
             logging.exception("Manual pattern scan failed")
             st.error(f"Scan failed: {exc}")
@@ -69,7 +73,7 @@ result_date = st.session_state.get("pattern_scan_date")
 results = st.session_state.get("pattern_scan_results", [])
 if result_date:
     st.markdown(f"### Results · {date.fromisoformat(result_date):%A, %d %B %Y}")
-    st.caption(f"{st.session_state.get('pattern_scan_count', 0):,} stock/timeframe combinations checked.")
+    st.caption(f"{st.session_state.get('pattern_scan_count', 0):,} stock/timeframe combinations checked · Timeframes: {', '.join(st.session_state.get('pattern_scan_timeframes', []))}")
     if results:
         frame = pd.DataFrame(results)
         metrics = st.columns(4)
@@ -86,9 +90,55 @@ if result_date:
         })
         st.download_button("⬇️ Download results", frame.to_csv(index=False).encode("utf-8"),
                            f"bullish_patterns_{result_date}.csv", "text/csv")
+
+        st.markdown("### Stock chart")
+        choices = {
+            f"{row['symbol']} · {row['timeframe']} · {row['signal_time']}": idx
+            for idx, row in enumerate(results)
+        }
+        selected_label = st.selectbox("Choose a matching stock and timeframe", list(choices))
+        selected_signal = results[choices[selected_label]]
+        if st.button("📊 Load selected stock chart"):
+            with st.spinner(f"Loading {selected_signal['symbol']} chart…"):
+                try:
+                    candles, source = fetch_selected_stock_candles(
+                        selected_signal["symbol"], date.fromisoformat(result_date),
+                        timeframe=selected_signal["timeframe"],
+                    )
+                    if candles.empty:
+                        st.warning("No chart candles were returned for this stock and timeframe.")
+                    else:
+                        st.session_state["pattern_chart_data"] = candles
+                        st.session_state["pattern_chart_symbol"] = selected_signal["symbol"]
+                        st.session_state["pattern_chart_timeframe"] = selected_signal["timeframe"]
+                        st.session_state["pattern_chart_source"] = source
+                        st.session_state["pattern_chart_signal"] = selected_signal
+                except Exception as exc:
+                    logging.exception("Pattern stock chart load failed")
+                    st.error(f"Chart load failed: {exc}")
+
+        candles = st.session_state.get("pattern_chart_data")
+        if candles is not None and not candles.empty:
+            chart_symbol = st.session_state["pattern_chart_symbol"]
+            chart_tf = st.session_state["pattern_chart_timeframe"]
+            chart_signal = st.session_state["pattern_chart_signal"]
+            fig = go.Figure(data=[go.Candlestick(
+                x=candles["timestamp"], open=candles["open"], high=candles["high"],
+                low=candles["low"], close=candles["close"], name=f"{chart_tf} candles",
+                increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
+            )])
+            fig.add_hline(y=float(chart_signal["breakout_level"]), line_dash="dash",
+                          line_color="#f59e0b", annotation_text="Breakout level")
+            fig.update_layout(
+                title=f"{chart_symbol} · {chart_tf} · {result_date}",
+                template="plotly_dark", height=620, xaxis_rangeslider_visible=False,
+                paper_bgcolor="#0b1220", plot_bgcolor="#0f172a",
+            )
+            st.plotly_chart(fig, width="stretch")
+            st.caption(f"Chart source: {st.session_state.get('pattern_chart_source', 'Unknown')}")
     else:
         st.info("No confirmed bullish pullback breakout matched the filters on this date.")
 else:
-    st.info("Press Fetch to scan the Nifty 500 EQ universe across all three timeframes. The old 15-minute opening gain filter is removed.")
+    st.info("Press Fetch to scan the current session's active timeframes. After market close, Fetch reviews the whole day on 5m, 15m and 1h.")
 
 st.caption("Yahoo Finance intraday history is limited: 5m/15m data has a shorter retention window than 1h data.")
