@@ -81,12 +81,12 @@ if selected_log:
         if chosen_status != "All":
             view = view[view["status"].astype(str) == chosen_status]
         columns = [
-            "symbol", "company", "candle_start", "candle_end",
+            "symbol", "company", "timeframe", "candle_start", "candle_end",
             "open", "high", "low", "close", "gain_pct",
             "minimum_gain_pct", "maximum_gain_pct", "status", "detail",
         ]
         display = view[[col for col in columns if col in view.columns]].rename(columns={
-            "symbol": "Stock", "company": "Company",
+            "symbol": "Stock", "company": "Company", "timeframe": "Timeframe",
             "candle_start": "Candle start", "candle_end": "Candle close",
             "open": "Open", "high": "High", "low": "Low", "close": "Close",
             "gain_pct": "Gain %", "minimum_gain_pct": "Min %", "maximum_gain_pct": "Max %",
