@@ -123,6 +123,15 @@ def scan_intraday_15m_gain_agent(now=None):
                 "minimum_gain_pct": minimum,
                 "maximum_gain_pct": maximum,
             }
+            close_price = float(candle["close"])
+            if not 150.0 <= close_price <= 3000.0:
+                row.update({
+                    "status": "outside_price_range",
+                    "detail": "Completed 15-minute candle close is outside the ₹150–₹3,000 price range.",
+                })
+                stats["scanned_rows"].append(row)
+                continue
+
             if not minimum <= gain <= maximum:
                 row.update({"status": "outside_gain_range", "detail": "Completed candle gain is outside the configured range."})
                 stats["scanned_rows"].append(row)
