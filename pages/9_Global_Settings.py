@@ -1,6 +1,6 @@
 import streamlit as st
 
-from global_settings import TIMEFRAME_OPTIONS, get_global_settings, save_global_settings
+from global_settings import TIMEFRAME_OPTIONS, AGENT_TIMEFRAME_OPTIONS, get_global_settings, save_global_settings
 
 st.set_page_config(page_title="Global Settings", page_icon="⚙️", layout="wide")
 st.title("⚙️ Global Settings")
@@ -55,25 +55,32 @@ with st.form("global_analysis_settings"):
     with strategy_col2:
         strategy_3_enabled = st.toggle("Strategy 3 · Price Action Bullish Reversal", value=current["strategy_3_enabled"], help="Support rejection, structure shift and retest setup.")
         strategy_4_enabled = st.toggle("Strategy 4 · Box Range Breakout + Retest", value=current["strategy_4_enabled"], help="Consolidation box breakout and retest setup.")
-    st.subheader("Intraday 15-minute gain agent")
+    st.subheader("Intraday Gain Agent")
     intraday_15m_gain_agent_enabled = st.toggle(
-        "Enable Intraday 15m Gain Agent",
+        "Enable Intraday Gain Agent",
         value=bool(current.get("intraday_15m_gain_agent_enabled", True)),
-        help="Scans completed 15-minute candles from 10:30 AM through 3:00 PM using the global gain limits and gain calculation method. Sends Telegram alerts for matching candles.",
+        help="Scans only fully completed candles on the agent timeframe selected below and sends Telegram alerts for gain-range matches.",
     )
-    st.caption("This agent uses Yahoo Finance and runs independently of Strategies 1–5. It never evaluates an unfinished candle.")
+    intraday_agent_timeframe = st.radio(
+        "Agent timeframe (independent of the project analysis timeframe)",
+        options=list(AGENT_TIMEFRAME_OPTIONS),
+        index=list(AGENT_TIMEFRAME_OPTIONS).index(current.get("intraday_gain_agent_timeframe", "15m")),
+        horizontal=True,
+        format_func=lambda value: {"15m": "15 Minutes", "1h": "1 Hour"}[value],
+    )
+    st.caption("This agent uses Yahoo Finance and runs independently of the project core scanner and Strategies 1–5. Unfinished candles are never evaluated.")
     agent_gain_col1, agent_gain_col2 = st.columns(2)
     with agent_gain_col1:
         intraday_agent_min_gain = st.number_input(
-            "Agent minimum 15m gain (%)", min_value=0.0, max_value=100.0,
+            "Agent minimum gain (%)", min_value=0.0, max_value=100.0,
             value=float(current.get("intraday_15m_gain_agent_min_pct", 3.0)), step=0.5,
-            help="Dedicated lower gain threshold used only by the Intraday 15m Gain Agent.",
+            help="Dedicated lower gain threshold used only by the Intraday Gain Agent.",
         )
     with agent_gain_col2:
         intraday_agent_max_gain = st.number_input(
-            "Agent maximum 15m gain (%)", min_value=0.0, max_value=100.0,
+            "Agent maximum gain (%)", min_value=0.0, max_value=100.0,
             value=float(current.get("intraday_15m_gain_agent_max_pct", 9.0)), step=0.5,
-            help="Dedicated upper gain threshold used only by the Intraday 15m Gain Agent.",
+            help="Dedicated upper gain threshold used only by the Intraday Gain Agent.",
         )
     gain_mode_label = st.selectbox(
         "Gain calculation method",
@@ -102,8 +109,9 @@ if submitted:
                 intraday_15m_gain_agent_enabled=intraday_15m_gain_agent_enabled,
                 intraday_15m_gain_agent_min_pct=intraday_agent_min_gain,
                 intraday_15m_gain_agent_max_pct=intraday_agent_max_gain,
+                intraday_gain_agent_timeframe=intraday_agent_timeframe,
             )
-            st.success("Global settings saved. New scans, AI eligibility checks and replay sessions will use these values.")
+            st.success("Global settings saved. The selected agent timeframe applies only to the Intraday Gain Agent; project core analysis settings remain separate.")
             st.rerun()
         except Exception as exc:
             st.error(f"Could not save settings: {exc}")
@@ -123,4 +131,4 @@ for column, key, label in zip(
     ("Opening Range", "Fibonacci Reversal", "Price Action Reversal", "Box Range", "Opening High/Low Breakout"),
 ):
     column.metric(label, "ON" if current[key] else "OFF")
-st.caption("The Intraday 15m Gain Agent uses its own dedicated gain range, separate from the opening candle gain filter. The selected analysis candle starts at 09:15 IST. The optional bullish pattern filter always evaluates the first 15-minute candle (09:15–09:30), regardless of the main analysis timeframe.")
+st.caption(f"The Intraday Gain Agent is set to {current.get('intraday_gain_agent_timeframe', '15m')} and uses its own dedicated gain range. This setting does not change the project analysis timeframe or Strategies 1–5.")
