@@ -30,11 +30,12 @@ def scheduled_scan():
         return
     try:
         settings = get_global_settings()
-        opening_end = datetime.combine(now.date(), time(9, 15), tzinfo=IST) + timedelta(minutes=settings["timeframe_minutes"])
+        opening_end = datetime.combine(now.date(), time(9, 30), tzinfo=IST)
         if now < opening_end:
             return
+        scan_timeframe = "15m"
         scan_key = (
-            f"global_scan_done:{now.date().isoformat()}:{settings['timeframe']}:"
+            f"global_scan_done:{now.date().isoformat()}:{scan_timeframe}:"
             f"{settings['min_gain_pct']:.4f}:{settings['max_gain_pct']:.4f}:{settings['gain_mode']}"
         )
         if get_app_setting(scan_key, "0") == "1":
@@ -43,18 +44,18 @@ def scheduled_scan():
             min_gain_pct=settings["min_gain_pct"],
             max_gain_pct=settings["max_gain_pct"],
             gain_mode=settings["gain_mode"],
-            timeframe=settings["timeframe"],
+            timeframe=scan_timeframe,
         )
         save_scan(
             rows, scanned, "scheduler",
             message=(
-                f"Scheduled opening scan completed · timeframe: {settings['timeframe']} · "
+                f"Scheduled opening scan completed · timeframe: {scan_timeframe} · "
                 f"gain: {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}% · "
                 f"method: {settings['gain_mode']}."
             ),
         )
         set_app_setting(scan_key, "1")
-        logger.info("Scheduled %s opening scan: %s scanned, %s selected", settings["timeframe"], scanned, len(rows))
+        logger.info("Scheduled %s opening scan: %s scanned, %s selected", scan_timeframe, scanned, len(rows))
     except Exception as exc:
         logger.exception("Scheduled opening scan failed")
         save_scan([], 0, "scheduler", status="error", message=str(exc))
@@ -203,7 +204,7 @@ def start_scheduler():
 
     _scheduler.add_job(
         scheduled_scan,
-        "interval", seconds=300,
+        CronTrigger(day_of_week="mon-fri", hour=9, minute=31, timezone=IST),
         id="nifty500_opening_momentum_scan", replace_existing=True,
         max_instances=1, coalesce=True, misfire_grace_time=300
     )
