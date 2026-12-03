@@ -28,7 +28,7 @@ st.markdown("""
 </style>
 <div class="hero">
 <h1>📈 Gap-up 5-Minute Pattern Scanner</h1>
-<p>Nifty 500 EQ · Opening gap-up · Two bullish impulse candles · Third-candle lower-wick rejection</p>
+<p>Nifty 500 EQ · Opening gap-up · Two bullish 5-minute candles · No lower wick</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -59,7 +59,7 @@ fetch_col, info_col = st.columns([1, 3])
 with fetch_col:
     fetch_clicked = st.button("⚡ Scan selected date", type="primary", width="stretch")
 with info_col:
-    st.caption("The dashboard scan uses the same three-candle detector as the live Telegram scanner. Historical scans do not send Telegram alerts.")
+    st.caption("The dashboard scan uses the same two-candle detector as the live Telegram scanner. Historical scans do not send Telegram alerts.")
 
 if fetch_clicked:
     if selected_date.weekday() >= 5:
@@ -91,7 +91,7 @@ if fetch_clicked:
                     f"Stocks checked: {done:,}/{total:,} ({pct}%)"
                 )
         try:
-            with st.spinner(f"Checking the first three 5-minute candles for {selected_date:%d %b %Y}…"):
+            with st.spinner(f"Checking the first two 5-minute candles for {selected_date:%d %b %Y}…"):
                 result = scan_gapup_5m_patterns(
                     trade_date=selected_date,
                     progress_callback=update,
@@ -117,17 +117,17 @@ if result_date:
         frame = pd.DataFrame(results)
         metrics = st.columns(4)
         metrics[0].metric("Matching stocks", len(frame))
-        metrics[1].metric("Low-sweep rejection", int((frame["pattern_type"] == "LOW_SWEEP_REJECTION").sum()))
-        metrics[2].metric("Wick rejection", int((frame["pattern_type"] == "LOWER_WICK_REJECTION").sum()))
-        metrics[3].metric("Average opening gap", f"{frame['gap_pct'].mean():.2f}%")
-        view = frame[["symbol", "company", "pattern_type", "gap_pct", "previous_close", "gap_open", "third_lower_wick", "third_close_location_pct", "signal_time"]].copy()
-        view.columns = ["Symbol", "Company", "Pattern", "Gap %", "Previous close", "Opening price", "3rd lower wick", "3rd close location %", "Signal time"]
+        metrics[1].metric("Two-candle bullish setups", len(frame))
+        metrics[2].metric("Average first-candle gap", f"{frame["gap_pct"].mean():.2f}%")
+        metrics[3].metric("Confirmed by", "09:25 AM")
+        view = frame[["symbol", "company", "pattern_type", "gap_pct", "previous_close", "gap_open", "first_lower_wick", "second_lower_wick", "signal_time"]].copy()
+        view.columns = ["Symbol", "Company", "Pattern", "Gap %", "Previous close", "Opening price", "1st lower wick", "2nd lower wick", "Signal time"]
         st.dataframe(view, width="stretch", hide_index=True, column_config={
             "Gap %": st.column_config.NumberColumn(format="%.2f%%"),
             "Previous close": st.column_config.NumberColumn(format="₹%.2f"),
             "Opening price": st.column_config.NumberColumn(format="₹%.2f"),
-            "3rd lower wick": st.column_config.NumberColumn(format="%.2f"),
-            "3rd close location %": st.column_config.NumberColumn(format="%.1f%%"),
+            "1st lower wick": st.column_config.NumberColumn(format="%.2f"),
+            "2nd lower wick": st.column_config.NumberColumn(format="%.2f"),
         })
         st.download_button(
             "⬇️ Download results",
@@ -176,7 +176,7 @@ if result_date:
                           annotation_text="Previous close")
             fig.add_vrect(
                 x0=pd.Timestamp(f"{result_date} 09:15:00", tz=IST),
-                x1=pd.Timestamp(f"{result_date} 09:30:00", tz=IST),
+                x1=pd.Timestamp(f"{result_date} 09:25:00", tz=IST),
                 fillcolor="#2563eb", opacity=0.10, line_width=0,
                 annotation_text="Pattern candles", annotation_position="top left",
             )
@@ -189,9 +189,9 @@ if result_date:
                 legend={"orientation":"h", "y":1.02},
             )
             st.plotly_chart(fig, width="stretch")
-            st.caption(f"Chart source: {st.session_state.get('gapup_chart_source', 'Yahoo Finance')} · Blue region highlights the three candles used by the detector.")
+            st.caption(f"Chart source: {st.session_state.get('gapup_chart_source', 'Yahoo Finance')} · Blue region highlights the two candles used by the detector.")
             st.markdown("#### Pattern candle values")
-            candle_rows = pd.DataFrame(signal["candles"], index=["09:15–09:20", "09:20–09:25", "09:25–09:30"])
+            candle_rows = pd.DataFrame(signal["candles"], index=["09:15–09:20", "09:20–09:25"])
             st.dataframe(candle_rows, width="stretch")
     else:
         st.info("No matching gap-up three-candle patterns were found on this date.")

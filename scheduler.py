@@ -38,7 +38,7 @@ def start_scheduler():
         "cron",
         day_of_week="mon-fri",
         hour=9,
-        minute="32,35,38",
+        minute="26,28",
         id="gapup_5m_pattern_scan",
         **common,
     )

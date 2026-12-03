@@ -13,8 +13,10 @@ IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 20
 MAX_INTRADAY_LOOKBACK_DAYS = 60
-SCAN_START = time(9, 32)
-SCAN_END = time(9, 40)
+PATTERN_START = time(9, 15)
+PATTERN_END = time(9, 25)
+SCAN_START = time(9, 25)
+SCAN_END = time(9, 30)
 
 
 def _ticker_frame(data, ticker):
@@ -50,40 +52,35 @@ def _ohlc(row):
     }
 
 
-def detect_gapup_three_candle_pattern(candles, previous_close):
-    """Match the opening gap-up, two bullish impulse candles, then lower-wick rejection."""
-    if len(candles) != 3 or float(previous_close) <= 0:
+def detect_gapup_two_candle_pattern(candles, previous_close):
+    """Opening gap-up followed by two bullish 5m candles with no meaningful lower wick."""
+    if len(candles) != 2 or float(previous_close) <= 0:
         return None
-    c1, c2, c3 = candles
+    c1, c2 = candles
     try:
-        if float(c1["open"]) <= float(previous_close):
+        if c1["open"] <= float(previous_close):
             return None
-        if not (c1["close"] > c1["open"] and c2["close"] > c2["open"]):
-            return None
+        for candle in (c1, c2):
+            if candle["close"] <= candle["open"]:
+                return None
+            lower_wick = candle["open"] - candle["low"]
+            tolerance = max(0.01, abs(candle["open"]) * 0.00005)
+            if lower_wick < -tolerance or lower_wick > tolerance:
+                return None
         if c2["close"] <= c1["close"]:
             return None
-
-        body = abs(c3["close"] - c3["open"])
-        candle_range = c3["high"] - c3["low"]
-        lower_wick = min(c3["open"], c3["close"]) - c3["low"]
-        close_location = (c3["close"] - c3["low"]) / candle_range if candle_range > 0 else 0
-        if candle_range <= 0 or lower_wick <= 0:
-            return None
-        if lower_wick < max(body * 1.25, candle_range * 0.25):
-            return None
-        if close_location < 0.65:
-            return None
-
-        swept_second_low = c3["low"] <= c2["low"]
         return {
-            "pattern_type": "LOW_SWEEP_REJECTION" if swept_second_low else "LOWER_WICK_REJECTION",
+            "pattern_type": "TWO_BULLISH_NO_LOWER_WICK",
             "gap_pct": round((c1["open"] / float(previous_close) - 1) * 100, 3),
-            "third_lower_wick": round(lower_wick, 4),
-            "third_close_location_pct": round(close_location * 100, 1),
-            "swept_second_low": bool(swept_second_low),
+            "first_lower_wick": round(max(0.0, c1["open"] - c1["low"]), 4),
+            "second_lower_wick": round(max(0.0, c2["open"] - c2["low"]), 4),
         }
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return None
+
+
+# Backwards-compatible name for any existing imports.
+detect_gapup_three_candle_pattern = detect_gapup_two_candle_pattern
 
 
 def _previous_close(daily_data, ticker, trade_date):
@@ -96,13 +93,13 @@ def _previous_close(daily_data, ticker, trade_date):
     return float(previous.iloc[-1]["Close"])
 
 
-def _first_three_completed_5m(intraday_data, ticker, trade_date, now):
+def _first_two_completed_5m(intraday_data, ticker, trade_date, now):
     frame = _ticker_frame(intraday_data, ticker)
     if frame is None or frame.empty:
         return None
     start = datetime.combine(trade_date, time(9, 15), tzinfo=IST)
-    expected = [start + timedelta(minutes=5 * i) for i in range(3)]
-    if now < start + timedelta(minutes=15):
+    expected = [start, start + timedelta(minutes=5)]
+    if now < start + timedelta(minutes=10):
         return None
     rows = []
     for stamp in expected:
@@ -159,13 +156,16 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, se
         if trade_date != now.date():
             raise RuntimeError("The live scanner only scans today's market session.")
         if now.time() < SCAN_START or now.time() > SCAN_END:
-            raise RuntimeError("The live opening pattern scan runs from 9:32 AM to 9:40 AM IST.")
+            raise RuntimeError("The live two-candle opening pattern scan runs from 9:25 AM until 9:30 AM IST only.")
     universe = load_nifty500()
     matches, errors, scanned = [], [], 0
     total_batches = (len(universe) + BATCH_SIZE - 1) // BATCH_SIZE
     if progress_callback:
         progress_callback("download", 0, total_batches)
     for offset in range(0, len(universe), BATCH_SIZE):
+        if not historical and datetime.now(IST).time() > SCAN_END:
+            errors.append("Live scan stopped at the 9:30 AM IST cutoff.")
+            break
         batch = universe[offset:offset + BATCH_SIZE]
         tickers = [item["ticker"] for item in batch]
         try:
@@ -201,17 +201,17 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, se
             scanned += 1
             try:
                 previous_close = _previous_close(daily, ticker, trade_date)
-                candles = _first_three_completed_5m(intraday, ticker, trade_date, now)
+                candles = _first_two_completed_5m(intraday, ticker, trade_date, now)
                 if previous_close is None or candles is None:
                     continue
-                detected = detect_gapup_three_candle_pattern(candles, previous_close)
+                detected = detect_gapup_two_candle_pattern(candles, previous_close)
                 if not detected:
                     continue
                 matches.append({
                     "trade_date": trade_date.isoformat(),
                     "symbol": item["symbol"],
                     "company": item.get("company", ""),
-                    "signal_time": datetime.combine(trade_date, time(9, 30), tzinfo=IST).isoformat(),
+                    "signal_time": datetime.combine(trade_date, time(9, 25), tzinfo=IST).isoformat(),
                     "previous_close": previous_close,
                     "gap_open": candles[0]["open"],
                     "candles": candles,
@@ -229,11 +229,14 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, se
     for match in matches:
         if not send_alerts or historical:
             continue
+        if datetime.now(IST).time() > SCAN_END:
+            errors.append("Telegram alert sending stopped at the 9:30 AM IST cutoff.")
+            break
         stored = {
             **match,
             "candle1_json": json.dumps(match["candles"][0], separators=(",", ":")),
             "candle2_json": json.dumps(match["candles"][1], separators=(",", ":")),
-            "candle3_json": json.dumps(match["candles"][2], separators=(",", ":")),
+            "candle3_json": "{}",
         }
         if not claim_gapup_5m_pattern_alert(stored):
             continue

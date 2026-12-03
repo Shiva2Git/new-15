@@ -1,49 +1,47 @@
-from gapup_5m_pattern import detect_gapup_three_candle_pattern
+from gapup_5m_pattern import detect_gapup_two_candle_pattern
 
 
 def candle(open_, high, low, close):
     return {"open": open_, "high": high, "low": low, "close": close, "volume": 1000}
 
 
-def base_candles(third):
+def valid_pair():
     return [
-        candle(110, 114, 109, 113),
-        candle(113, 118, 112, 117),
-        third,
+        candle(110, 115, 110, 114.5),
+        candle(114.5, 120, 114.5, 119.5),
     ]
 
 
-def test_accepts_gapup_and_two_bullish_impulse_candles_with_low_sweep():
-    result = detect_gapup_three_candle_pattern(
-        base_candles(candle(117, 119, 111, 118.5)), 109
-    )
+def test_accepts_gapup_two_bullish_candles_without_lower_wicks():
+    result = detect_gapup_two_candle_pattern(valid_pair(), 109)
     assert result is not None
-    assert result["pattern_type"] == "LOW_SWEEP_REJECTION"
-    assert result["swept_second_low"] is True
+    assert result["pattern_type"] == "TWO_BULLISH_NO_LOWER_WICK"
+    assert result["gap_pct"] > 0
 
 
-def test_accepts_lower_wick_rejection_without_sweeping_second_low():
-    result = detect_gapup_three_candle_pattern(
-        base_candles(candle(117, 119, 115, 118.5)), 109
-    )
-    assert result is not None
-    assert result["pattern_type"] == "LOWER_WICK_REJECTION"
-    assert result["swept_second_low"] is False
+def test_rejects_first_candle_with_lower_wick():
+    candles = valid_pair()
+    candles[0]["low"] = 109.5
+    assert detect_gapup_two_candle_pattern(candles, 109) is None
+
+
+def test_rejects_second_candle_with_lower_wick():
+    candles = valid_pair()
+    candles[1]["low"] = 114.0
+    assert detect_gapup_two_candle_pattern(candles, 109) is None
 
 
 def test_rejects_non_gapup_open():
-    assert detect_gapup_three_candle_pattern(
-        base_candles(candle(117, 119, 115, 118.5)), 110
-    ) is None
+    assert detect_gapup_two_candle_pattern(valid_pair(), 110) is None
 
 
-def test_rejects_non_bullish_first_two_candles():
-    candles = base_candles(candle(117, 119, 115, 118.5))
-    candles[1] = candle(113, 118, 112, 112.5)
-    assert detect_gapup_three_candle_pattern(candles, 109) is None
+def test_rejects_non_bullish_first_or_second_candle():
+    candles = valid_pair()
+    candles[1]["close"] = candles[1]["open"]
+    assert detect_gapup_two_candle_pattern(candles, 109) is None
 
 
-def test_rejects_third_candle_without_long_lower_wick_or_close_near_high():
-    assert detect_gapup_three_candle_pattern(
-        base_candles(candle(117, 119, 116, 117.5)), 109
-    ) is None
+def test_rejects_second_candle_that_does_not_close_above_first():
+    candles = valid_pair()
+    candles[1]["close"] = candles[0]["close"]
+    assert detect_gapup_two_candle_pattern(candles, 109) is None
