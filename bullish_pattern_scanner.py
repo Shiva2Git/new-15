@@ -131,7 +131,7 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
     metadata = {row["ticker"]: row for row in universe}
     tickers = list(metadata)
     need_5m = "5m" in active or any(tf in active for tf in ("15m","1h"))
-    total = len(tickers) * (1 + sum(1 for tf in active if tf != "5m")) if need_5m else len(tickers)
+    total = len(tickers) * len(active)
     done, alerts, matches = 0, 0, []
     start, end = selected_day.isoformat(), (selected_day + timedelta(days=1)).isoformat()
     is_today = selected_day == now.date()

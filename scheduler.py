@@ -6,7 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from database import init_db, run_storage_maintenance
 from global_settings import get_global_settings
-from bullish_pattern_scanner import scan_bullish_patterns, get_active_pattern_timeframes
+from bullish_pattern_scanner import scan_bullish_patterns
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
@@ -69,11 +69,15 @@ def scheduled_opening_breakout_monitor():
 
 
 def scheduled_bullish_pattern_scan():
+    from global_settings import get_selected_timeframes
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not get_active_pattern_timeframes(now):
+    if now.weekday() >= 5 or not (time(9, 15) <= now.time() <= time(15, 31)):
+        return
+    selected = get_selected_timeframes()
+    if not selected:
         return
     try:
-        result = scan_bullish_patterns(timeframes=get_active_pattern_timeframes(now), send_alerts=True)
+        result = scan_bullish_patterns(timeframes=selected, send_alerts=True)
         if result.get("alerts"):
             logger.info("Bullish pattern scan %s: %s checked, %s Telegram alerts",
                         ",".join(result["timeframes"]), result["scanned"], result["alerts"])

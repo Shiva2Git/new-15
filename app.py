@@ -9,6 +9,7 @@ import streamlit as st
 from database import init_db
 from scheduler import start_scheduler
 from bullish_pattern_scanner import scan_bullish_patterns, MIN_PRICE, MAX_PRICE, MIN_VOLUME
+from global_settings import get_selected_timeframes
 from stock_chart import fetch_selected_stock_candles
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -35,8 +36,10 @@ st.markdown("""
 with st.sidebar:
     st.markdown("### Scan rules")
     st.write("• Universe: Nifty 500 · EQ")
-    st.write("• Live: 5m until 10:00; 15m + 1h after 10:01")
-    st.write("• After market: review all 3 timeframes")
+    selected_timeframes = get_selected_timeframes()
+    st.write("• Selected: " + ", ".join(selected_timeframes))
+    st.write("• 5m: bullish pullback breakout pattern")
+    st.write("• 15m / 1h: completed close level + 5m close breakout")
     st.write(f"• Price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
     st.write(f"• Signal candle volume: > {MIN_VOLUME:,}")
     st.write("• Confirmed close above 1–3 small pullback candles")
@@ -139,6 +142,6 @@ if result_date:
     else:
         st.info("No confirmed bullish pullback breakout matched the filters on this date.")
 else:
-    st.info("Press Fetch to scan the current session's active timeframes. After market close, Fetch reviews the whole day on 5m, 15m and 1h.")
+    st.info("Press Fetch to scan the selected timeframes from Global Settings. The live scheduler uses the same selection.")
 
 st.caption("Yahoo Finance intraday history is limited: 5m/15m data has a shorter retention window than 1h data.")
