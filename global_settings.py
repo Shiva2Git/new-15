@@ -8,9 +8,9 @@ YFINANCE_INTERVALS = {"5m": "5m", "15m": "15m", "1h": "60m"}
 TIMEFRAME_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
 
 def get_selected_timeframes():
-    raw = get_app_setting("pattern_selected_timeframes", ",".join(DEFAULT_SELECTED_TIMEFRAMES))
+    raw = get_app_setting("pattern_selected_timeframes", "15m")
     selected = tuple(x.strip() for x in str(raw).split(",") if x.strip() in TIMEFRAME_OPTIONS)
-    return tuple(tf for tf in TIMEFRAME_OPTIONS if tf in selected) or DEFAULT_SELECTED_TIMEFRAMES
+    return tuple(tf for tf in TIMEFRAME_OPTIONS if tf in selected) or ("15m",)
 
 def get_global_settings():
     selected = get_selected_timeframes()
@@ -36,20 +36,10 @@ def get_global_settings():
         "intraday_15m_gain_agent_max_pct": 9.0,
     }
 
-def save_global_settings(selected_timeframes, min_gain_pct=None, max_gain_pct=None, *args, **kwargs):
+def save_global_settings(selected_timeframes, *args, **kwargs):
     selected = [selected_timeframes] if isinstance(selected_timeframes, str) else list(selected_timeframes or [])
     selected = [tf for tf in TIMEFRAME_OPTIONS if tf in selected]
-    if not selected:
-        raise ValueError("Select at least one timeframe.")
-    current = get_global_settings()
-    minimum = current["min_gain_pct"] if min_gain_pct is None else float(min_gain_pct)
-    maximum = current["max_gain_pct"] if max_gain_pct is None else float(max_gain_pct)
-    if minimum < 0 or maximum < 0:
-        raise ValueError("Gain values cannot be negative.")
-    if minimum > maximum:
-        raise ValueError("Minimum gain cannot be greater than maximum gain.")
-    set_app_setting("pattern_selected_timeframes", ",".join(selected))
-    set_app_setting("global_min_gain_pct", minimum)
-    set_app_setting("global_max_gain_pct", maximum)
-    set_app_setting("opening_gain_mode", "open_close")
+    if len(selected) != 1:
+        raise ValueError("Select exactly one candle timeframe.")
+    set_app_setting("pattern_selected_timeframes", selected[0])
     return get_global_settings()

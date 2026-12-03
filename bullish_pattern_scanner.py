@@ -10,19 +10,19 @@ from scanner import load_nifty500
 # Telegram alert function is imported lazily after a valid three-candle setup is found.
 
 IST = ZoneInfo("Asia/Kolkata")
-TIMEFRAMES = {"15m": ("15m", 15)}
+TIMEFRAMES = {"5m": ("5m", 5), "15m": ("15m", 15), "1h": ("60m", 60)}
 MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 100.0, 3000.0, 10000, 40
 logger = logging.getLogger(__name__)
 
 
 def get_active_pattern_timeframes(moment=None):
-    """The three-candle setup is evaluated only on completed 15-minute candles."""
+    """Return configured pattern timeframe(s) during NSE market hours."""
+    from global_settings import get_selected_timeframes
     moment = moment or datetime.now(IST)
-    current = moment.astimezone(IST).time() if moment.tzinfo else moment.time()
-    if time(9, 31) <= current <= time(15, 31):
-        return {"15m": TIMEFRAMES["15m"]}
+    local = moment.astimezone(IST) if moment.tzinfo else moment.replace(tzinfo=IST)
+    if local.weekday() < 5 and time(9, 15) <= local.time() <= time(15, 30):
+        return {tf: TIMEFRAMES[tf] for tf in get_selected_timeframes()}
     return {}
-
 
 def _extract_symbol_frame(data, ticker):
     if data is None or data.empty:
@@ -167,8 +167,8 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """Gain-prefilter Nifty500 EQ stocks, then match the latest three completed 15m candles."""
-    from global_settings import get_global_settings
+    """Scan every Nifty500 EQ stock for the three-candle pattern on selected timeframe(s)."""
+    from global_settings import get_selected_timeframes, TIMEFRAME_MINUTES, YFINANCE_INTERVALS
 
     now = datetime.now(IST)
     selected_day = now.date() if trade_date is None else (
@@ -180,9 +180,11 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
     if selected_day > now.date():
         raise ValueError("Future dates cannot be scanned.")
 
-    settings = get_global_settings()
-    minimum = float(settings["min_gain_pct"])
-    maximum = float(settings["max_gain_pct"])
+    selected = list(timeframes or get_selected_timeframes())
+    selected = [tf for tf in selected if tf in TIMEFRAMES]
+    if not selected:
+        raise ValueError("Select at least one supported timeframe: 5m, 15m or 1h.")
+
     universe = load_nifty500()
     if not universe:
         raise RuntimeError("Nifty 500 EQ universe is unavailable.")
@@ -190,95 +192,64 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
     tickers = list(metadata)
     start, end = selected_day.isoformat(), (selected_day + timedelta(days=1)).isoformat()
     is_today = selected_day == now.date()
-    gain_scan_after = datetime.combine(selected_day, time(9, 31), tzinfo=IST)
-    if is_today and now < gain_scan_after:
-        return {
-            "scanned": 0, "gain_checked": 0, "shortlisted": 0, "alerts": 0,
-            "results": [], "shortlisted_stocks": [], "timeframes": ["15m"],
-            "status": "waiting_for_first_completed_15m_candle",
-        }
 
-    def only_completed(frame):
-        if frame is None or frame.empty:
-            return None
-        frame = frame[frame.index.date == selected_day]
-        if is_today:
-            frame = frame[frame.index + pd.Timedelta(minutes=15) <= now]
-        return frame
+    total = len(tickers) * len(selected)
+    done = alerts = 0
+    matches = []
 
-    total = len(tickers)
-    done = gain_checked = alerts = 0
-    matches, shortlisted = [], []
+    for tf in selected:
+        interval = YFINANCE_INTERVALS[tf]
+        minutes = TIMEFRAME_MINUTES[tf]
+        for offset in range(0, len(tickers), BATCH_SIZE):
+            batch = tickers[offset:offset + BATCH_SIZE]
+            data = _download_batch(batch, interval, start, end)
+            for ticker in batch:
+                frame = _extract_symbol_frame(data, ticker)
+                done += 1
+                if progress_callback:
+                    progress_callback(done, total)
+                if frame is None or frame.empty:
+                    continue
+                frame = frame[frame.index.date == selected_day]
+                session_start = datetime.combine(selected_day, time(9, 15), tzinfo=IST)
+                frame = frame[frame.index >= session_start]
+                if is_today:
+                    frame = frame[frame.index + pd.Timedelta(minutes=minutes) <= now]
+                if frame is None or len(frame) < 3:
+                    continue
 
-    for offset in range(0, len(tickers), BATCH_SIZE):
-        batch = tickers[offset:offset + BATCH_SIZE]
-        # One 15m download serves both the gain filter and the three-candle pattern check.
-        data = _download_batch(batch, "15m", start, end)
-        for ticker in batch:
-            frame = only_completed(_extract_symbol_frame(data, ticker))
-            gain_checked += 1
-            done += 1
-            if progress_callback:
-                progress_callback(done, total)
-            if frame is None or len(frame) < 3:
-                continue
+                setup = detect_three_candle_pattern(frame)
+                if not setup:
+                    continue
+                signal_end = setup["signal_time"] + timedelta(minutes=minutes)
+                if is_today and signal_end > now:
+                    continue
 
-            session_start = datetime.combine(selected_day, time(9, 15), tzinfo=IST)
-            frame = frame[frame.index >= session_start]
-            if len(frame) < 3:
-                continue
+                info = metadata[ticker]
+                row = {
+                    "symbol": info["symbol"], "company": info.get("company", ""),
+                    "timeframe": tf, "price": float(setup["close"]),
+                    "signal_end": signal_end, **setup,
+                }
+                matches.append(row)
 
-            # The configured gain range belongs to candle 1, the bullish impulse.
-            gain_candle = frame.iloc[-3]
-            candle_start = frame.index[-3]
-            candle_end = candle_start + timedelta(minutes=15)
-            candle_open, candle_close = float(gain_candle["Open"]), float(gain_candle["Close"])
-            if candle_open <= 0:
-                continue
-            gain_pct = ((candle_close - candle_open) / candle_open) * 100.0
-            if not minimum <= gain_pct <= maximum:
-                continue
+                if send_alerts:
+                    stamp = setup["signal_time"].isoformat()
+                    key = f"three_candle_pattern_sent:{selected_day}:{row['symbol']}:{tf}:{stamp}"
+                    if get_app_setting(key, "0") != "1":
+                        try:
+                            from telegram_alerts import send_three_candle_pattern_alert
+                            send_three_candle_pattern_alert(row)
+                            set_app_setting(key, "1")
+                            alerts += 1
+                        except Exception:
+                            logger.exception("Telegram three-candle %s alert failed: %s", tf, row["symbol"])
 
-            info = metadata[ticker]
-            shortlisted.append({
-                "symbol": info["symbol"], "company": info.get("company", ""),
-                "candle_time": candle_start.isoformat(timespec="minutes"),
-                "candle_end": candle_end.isoformat(timespec="minutes"),
-                "open": round(candle_open, 2), "close": round(candle_close, 2),
-                "gain_pct": round(gain_pct, 4),
-            })
-
-            # Alert only after the third candle has fully closed; no 5m or 1h data is requested.
-            setup = detect_three_candle_pattern(frame)
-            if not setup:
-                continue
-            signal_end = setup["signal_time"] + timedelta(minutes=15)
-            if signal_end > now and is_today:
-                continue
-            row = {
-                "symbol": info["symbol"], "company": info.get("company", ""),
-                "timeframe": "15m", "price": float(setup["close"]),
-                "gain_pct": gain_pct, **setup,
-            }
-            matches.append(row)
-            if send_alerts:
-                stamp = setup["signal_time"].isoformat()
-                key = f"three_candle_15m_sent:{selected_day}:{row['symbol']}:{stamp}"
-                if get_app_setting(key, "0") != "1":
-                    try:
-                        from telegram_alerts import send_three_candle_15m_alert
-                        send_three_candle_15m_alert(row)
-                        set_app_setting(key, "1")
-                        alerts += 1
-                    except Exception:
-                        logger.exception("Telegram three-candle alert failed: %s", row["symbol"])
-
-    matches.sort(key=lambda x: (x["symbol"], str(x["signal_time"])))
+    matches.sort(key=lambda x: (x["timeframe"], x["symbol"], str(x["signal_time"])))
     if progress_callback:
         progress_callback(total, total)
     return {
-        "scanned": gain_checked, "pattern_stock_checks": len(shortlisted),
-        "gain_checked": gain_checked, "shortlisted": len(shortlisted),
-        "shortlisted_stocks": shortlisted, "alerts": alerts,
-        "results": matches, "timeframes": ["15m"], "status": "success",
+        "scanned": len(tickers), "pattern_stock_checks": len(tickers) * len(selected),
+        "alerts": alerts, "results": matches, "timeframes": selected,
+        "status": "success",
     }

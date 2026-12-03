@@ -460,30 +460,30 @@ def send_intraday_15m_gain_alert(alert):
 
 
 
-def send_three_candle_15m_alert(alert):
+def send_three_candle_pattern_alert(alert):
     import html
     from datetime import timedelta
     url, chat_id, token = _telegram_api("sendMessage")
     symbol = html.escape(str(alert.get("symbol", "")))
     company = html.escape(str(alert.get("company", symbol)))
+    timeframe = str(alert.get("timeframe", "15m"))
+    label = {"5m": "5 MINUTES", "15m": "15 MINUTES", "1h": "1 HOUR"}.get(timeframe, timeframe.upper())
     signal_time = alert.get("signal_time")
-    signal_end = signal_time + timedelta(minutes=15) if signal_time is not None else None
+    minutes = {"5m": 5, "15m": 15, "1h": 60}.get(timeframe, 15)
+    signal_end = signal_time + timedelta(minutes=minutes) if signal_time is not None else alert.get("signal_end")
     signal_text = html.escape(str(signal_end or signal_time))
-    first = alert.get("first_candle", {})
-    second = alert.get("second_candle", {})
-    third = alert.get("third_candle", {})
+    first, second, third = (alert.get(k, {}) for k in ("first_candle", "second_candle", "third_candle"))
     message = (
-        "🟢 <b>THREE-CANDLE 15M PATTERN · BUY ALERT</b>\\n\\n"
+        f"🟢 <b>THREE-CANDLE {label} PATTERN · BUY ALERT</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
         "🕯️ <b>Pattern:</b> Large bullish → small bullish pause → compact third candle\\n"
-        f"1️⃣ <b>First 15m candle:</b> O ₹{float(first.get('open', 0)):.2f} · C ₹{float(first.get('close', 0)):.2f}\\n"
-        f"2️⃣ <b>Second 15m candle:</b> O ₹{float(second.get('open', 0)):.2f} · C ₹{float(second.get('close', 0)):.2f}\\n"
-        f"3️⃣ <b>Third 15m candle:</b> O ₹{float(third.get('open', 0)):.2f} · C ₹{float(third.get('close', 0)):.2f}\\n"
+        f"1️⃣ <b>First candle:</b> O ₹{float(first.get('open', 0)):.2f} · C ₹{float(first.get('close', 0)):.2f}\\n"
+        f"2️⃣ <b>Second candle:</b> O ₹{float(second.get('open', 0)):.2f} · C ₹{float(second.get('close', 0)):.2f}\\n"
+        f"3️⃣ <b>Third candle:</b> O ₹{float(third.get('open', 0)):.2f} · C ₹{float(third.get('close', 0)):.2f}\\n"
         f"💰 <b>BUY reference:</b> <code>₹{float(alert.get('entry_reference', 0)):.2f}</code>\\n"
         f"🛑 <b>Pattern low:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
-        f"📈 <b>15m gain filter:</b> <code>{float(alert.get('gain_pct', 0)):.2f}%</code>\\n"
         f"🕒 <b>Third candle completed:</b> <code>{signal_text}</code> IST\\n\\n"
-        "All three candles are completed 15-minute candles. Candle 3 may be bullish, bearish or doji; no 5-minute breakout confirmation is required.\\n"
-        "⚠️ Research alert only. No broker order is placed; verify the live price, liquidity and risk manually."
+        f"All three candles are completed {label.lower()} candles. No additional timeframe breakout is required.\\n"
+        "⚠️ Research alert only. No broker order is placed; verify live price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
