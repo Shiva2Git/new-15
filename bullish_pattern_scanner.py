@@ -117,7 +117,7 @@ def _build_manipulation_setup(rows, impulse_index, phase_end):
     }
 
 
-def detect_bullish_manipulation_patterns(frame, min_manipulation=2, max_manipulation=8):
+def detect_bullish_manipulation_patterns(frame, min_manipulation=2, max_manipulation=None):
     """Find bullish impulses followed by a variable 2–8 candle manipulation phase."""
     if frame is None or len(frame) < min_manipulation + 1:
         return []
@@ -131,7 +131,7 @@ def detect_bullish_manipulation_patterns(frame, min_manipulation=2, max_manipula
             index += 1
             continue
         phase_end = index
-        limit = min(len(rows), index + max_manipulation + 1)
+        limit = len(rows) if max_manipulation is None else min(len(rows), index + max_manipulation + 1)
         for candidate_index in range(index+1, limit):
             candidate = _candle_record(rows.iloc[candidate_index])
             if candidate is None or not _is_manipulation_candle(candidate, impulse):
