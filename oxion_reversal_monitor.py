@@ -7,7 +7,7 @@ import pandas as pd
 import yfinance as yf
 
 from database import claim_agent_alert, finish_agent_alert, get_app_setting, get_watchlist, set_app_setting, save_ai_reversal_review
-from fib_strategy import normalize_candle_rows
+from candle_utils import normalize_candle_rows
 from reversal_ai import analyze_reversal_candidates, get_active_reversal_provider, resolve_provider_model
 from multi_timeframe import aggregate_5m_to_15m, build_timeframe_payload, get_timeframe_readiness
 from global_settings import get_global_settings

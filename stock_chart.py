@@ -9,20 +9,9 @@ import yfinance as yf
 from constant import angelone_configured
 from angelone_provider import get_15m_candles, get_nse_eq_token_map, get_historical_candles
 from global_settings import YFINANCE_INTERVALS, TIMEFRAME_MINUTES
-from fib_strategy import FIB_LEVELS, normalize_candle_rows
+from candle_utils import normalize_candle_rows
 
 IST = ZoneInfo("Asia/Kolkata")
-CHART_LEVELS = (0.0, 0.50, 0.618, 0.786, 1.0)
-LEVEL_COLORS = {
-    0.0: "#94a3b8",
-    0.236: "#ef4444",
-    0.382: "#f59e0b",
-    0.50: "#22c55e",
-    0.618: "#06b6d4",
-    0.786: "#f59e0b",
-    1.0: "#94a3b8",
-}
-
 
 def _to_frame(rows, timeframe="15m"):
     frame = pd.DataFrame(rows)
@@ -139,13 +128,11 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high, time
 
     last = frame.iloc[-1]
     last_close = float(last["close"])
-    price_range = high - low
-    levels = {ratio: high - price_range * ratio for ratio in CHART_LEVELS}
     candle_min = float(frame["low"].min())
     candle_max = float(frame["high"].max())
     range_levels = [float(value) for item in (opening_ranges or []) for value in (item.get("high"), item.get("low")) if value is not None]
-    visible_min = min([candle_min, *levels.values(), *range_levels])
-    visible_max = max([candle_max, *levels.values(), *range_levels])
+    visible_min = min([candle_min, low, *range_levels])
+    visible_max = max([candle_max, high, *range_levels])
     padding = max((visible_max - visible_min) * 0.07, abs(last_close) * 0.001, 0.05)
     y_min = visible_min - padding
     y_max = visible_max + padding
@@ -202,25 +189,6 @@ def build_stock_chart(frame, symbol, trade_date, impulse_low, impulse_high, time
         row=2,
         col=1,
     )
-
-    for ratio in CHART_LEVELS:
-        price = levels[ratio]
-        watched = ratio in FIB_LEVELS
-        color = LEVEL_COLORS[ratio]
-        figure.add_hline(
-            y=price,
-            line={
-                "color": color,
-                "width": 1.8 if watched else 1,
-                "dash": "solid" if watched else "dot",
-            },
-            opacity=0.95 if watched else 0.5,
-            annotation_text=f"{ratio:.3f}  ₹{price:,.2f}" if watched else None,
-            annotation_position="top left",
-            annotation_font={"color": color, "size": 10},
-            row=1,
-            col=1,
-        )
 
     for opening_range in opening_ranges or []:
         label = str(opening_range.get("label", "Opening"))
