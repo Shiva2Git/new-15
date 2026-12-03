@@ -500,16 +500,16 @@ def send_market_fall_breakout_alert(alert):
     timeframe = html.escape(str(alert.get("timeframe", "")).upper())
     phase = alert.get("manipulation_candles", [])
     message = (
-        "🟢 <b>MARKET FALL → MANIPULATION → BULLISH BREAKOUT</b>\\n\\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        f"⏱️ <b>Timeframe:</b> <code>{timeframe}</code>\\n"
-        f"📉 <b>Fall candle:</b> O ₹{float(alert.get('fall_candle', {}).get('open', 0)):.2f} · C ₹{float(alert.get('fall_candle', {}).get('close', 0)):.2f}\\n"
-        f"🧩 <b>Manipulation candles:</b> <code>{len(phase)}</code>\\n"
-        f"📦 <b>Manipulation range:</b> ₹{float(alert.get('manipulation_low', 0)):.2f} – ₹{float(alert.get('manipulation_high', 0)):.2f}\\n"
-        f"✅ <b>Breakout candle close:</b> <code>₹{float(alert.get('close', 0)):.2f}</code>\\n"
-        f"🕒 <b>Confirmed:</b> <code>{html.escape(str(alert.get('signal_time', '')))}</code> IST\\n\\n"
+        "🟢 <b>MARKET FALL → MANIPULATION → BULLISH BREAKOUT</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"⏱️ <b>Timeframe:</b> <code>{timeframe}</code>\n"
+        f"📉 <b>Fall candle:</b> O ₹{float(alert.get('fall_candle', {}).get('open', 0)):.2f} · C ₹{float(alert.get('fall_candle', {}).get('close', 0)):.2f}\n"
+        f"🧩 <b>Manipulation candles:</b> <code>{len(phase)}</code>\n"
+        f"📦 <b>Manipulation range:</b> ₹{float(alert.get('manipulation_low', 0)):.2f} – ₹{float(alert.get('manipulation_high', 0)):.2f}\n"
+        f"✅ <b>Breakout candle close:</b> <code>₹{float(alert.get('close', 0)):.2f}</code>\n"
+        f"🕒 <b>Confirmed:</b> <code>{html.escape(str(alert.get('signal_time', '')))}</code> IST\n\n"
         "BUY condition: the completed candle closed strictly above the manipulation high. A wick-only break does not qualify. "
-        "A completed close below the manipulation low invalidates the setup.\\n"
+        "A completed close below the manipulation low invalidates the setup.\n"
         "⚠️ Research alert only. No broker order is placed; verify price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
