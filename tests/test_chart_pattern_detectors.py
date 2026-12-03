@@ -41,3 +41,13 @@ def test_5m_close_must_clear_both_reference_highs():
     assert is_5m_close_confirmation(112.01, 111, 112)
     assert not is_5m_close_confirmation(112, 111, 112)
     assert not is_5m_close_confirmation(111.99, 111, 112)
+
+
+def test_pattern_1_accepts_two_pause_candles_like_reference_chart():
+    data = frame([
+        (100,112,99,110,20000),
+        (109,111,108,110,12000),
+        (109,110,108,109,11000),
+        (110,114,109,113,21000),
+    ])
+    assert len(detect_pattern_1_impulse_pause(data)) == 1

@@ -55,18 +55,32 @@ def _base_signal(rows, first_i, second_i, setup_i, name):
 
 
 def detect_pattern_1_impulse_pause(frame):
-    """Large bullish impulse, small pause candle, then bullish continuation."""
+    """Large bullish impulse, one or two small pause candles, then continuation."""
     rows = _rows(frame)
     if rows is None:
         return []
     out = []
     for i in range(2, len(rows)):
-        a, b, c = rows.iloc[i - 2], rows.iloc[i - 1], rows.iloc[i]
-        impulse = _body(a) >= _range(a) * 0.55 and _bull(a)
-        pause = _body(b) <= _body(a) * 0.55 and float(b["Low"]) >= float(a["Low"])
-        continuation = _bull(c) and float(c["Close"]) > max(float(a["High"]), float(b["High"]))
-        if impulse and pause and continuation:
-            out.append(_base_signal(rows, i - 2, i - 1, i, "P1 · Bullish impulse / pause / continuation"))
+        for pause_count in (1, 2):
+            first_i = i - pause_count - 1
+            if first_i < 0:
+                continue
+            impulse = rows.iloc[first_i]
+            pauses = rows.iloc[first_i + 1:i]
+            continuation = rows.iloc[i]
+            impulse_ok = _body(impulse) >= _range(impulse) * 0.55 and _bull(impulse)
+            pauses_ok = all(
+                _body(pause) <= _body(impulse) * 0.55
+                and float(pause["Low"]) >= float(impulse["Low"])
+                and _range(pause) <= _body(impulse) * 0.85
+                for _, pause in pauses.iterrows()
+            )
+            reference_high = max(float(impulse["High"]), *(float(x["High"]) for _, x in pauses.iterrows()))
+            breakout_ok = _bull(continuation) and float(continuation["Close"]) > reference_high
+            if impulse_ok and pauses_ok and breakout_ok:
+                out.append(_base_signal(rows, first_i, first_i + 1, i,
+                                        "P1 · Bullish impulse / 1–2 candle pause / continuation"))
+                break
     return out
 
 
