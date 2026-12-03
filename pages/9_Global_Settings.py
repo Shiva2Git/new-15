@@ -3,7 +3,7 @@ from global_settings import get_global_settings, save_global_settings
 
 st.set_page_config(page_title="Global Settings", page_icon="⚙️", layout="wide")
 st.title("⚙️ Global Settings")
-st.caption("The scanner first filters Nifty 500 EQ stocks by the latest completed 15-minute candle gain. Only shortlisted stocks are checked for your three-candle pattern.")
+st.caption("The scanner first filters Nifty 500 EQ stocks using the first (large bullish impulse) candle gain, then checks the latest three completed 15-minute candles for your chart pattern.")
 settings = get_global_settings()
 
 with st.form("pattern_timeframe_settings"):
@@ -12,22 +12,22 @@ with st.form("pattern_timeframe_settings"):
     min_gain = gain_cols[0].number_input(
         "Minimum gain (%)", min_value=0.0, max_value=100.0,
         value=float(settings["min_gain_pct"]), step=0.5, format="%.2f",
-        help="Calculated from the completed 15-minute candle open to close."
+        help="Calculated from the first, large bullish candle in the three-candle setup, using its open and close."
     )
     max_gain = gain_cols[1].number_input(
         "Maximum gain (%)", min_value=0.0, max_value=100.0,
         value=float(settings["max_gain_pct"]), step=0.5, format="%.2f",
-        help="Only stocks inside this open-to-close gain range proceed to pattern matching."
+        help="Only stocks whose first, bullish impulse candle is inside this open-to-close gain range proceed to pattern matching."
     )
-    st.caption("Gain % = (15m close − 15m open) ÷ 15m open × 100. Incomplete candles are ignored.")
+    st.caption("Gain % = (first pattern candle close − first pattern candle open) ÷ first pattern candle open × 100. Incomplete candles are ignored.")
     st.divider()
     st.subheader("Buy-alert candle pattern · 15 minutes only")
     st.markdown(
-        "1. **First candle:** a large bullish candle.\n"
-        "2. **Second candle:** a smaller bullish candle holding in the upper part of the first candle.\n"
-        "3. **Third candle:** a small-bodied doji/cross near the top.\n\n"
-        "The alert is sent only after the third 15-minute candle closes and all three candles match. "
-        "No 5-minute breakout or 1-hour pattern confirmation is used."
+        "1. **First candle:** a strong bullish candle with a large body.\\n"
+        "2. **Second candle:** a smaller bullish candle near the top of the first candle.\\n"
+        "3. **Third candle:** a compact candle near the top; it may be bullish, bearish or doji, and its wick is allowed.\\n\\n"
+        "Both pause candles must hold in the upper half of the first candle. The buy alert is sent only after candle 3 closes. "
+        "No 5-minute breakout or 1-hour confirmation is used."
     )
     st.info("The previous four chart patterns are no longer used by this scanner. The existing 15-minute open-to-close gain filter remains active.")
     submitted = st.form_submit_button("💾 Save Global Settings", type="primary", width="stretch")

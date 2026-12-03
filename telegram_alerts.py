@@ -475,7 +475,7 @@ def send_three_candle_15m_alert(alert):
     message = (
         "🟢 <b>THREE-CANDLE 15M PATTERN · BUY ALERT</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        "🕯️ <b>Pattern:</b> Large bullish → small bullish → doji/cross\\n"
+        "🕯️ <b>Pattern:</b> Large bullish → small bullish pause → compact third candle\\n"
         f"1️⃣ <b>First 15m candle:</b> O ₹{float(first.get('open', 0)):.2f} · C ₹{float(first.get('close', 0)):.2f}\\n"
         f"2️⃣ <b>Second 15m candle:</b> O ₹{float(second.get('open', 0)):.2f} · C ₹{float(second.get('close', 0)):.2f}\\n"
         f"3️⃣ <b>Third 15m candle:</b> O ₹{float(third.get('open', 0)):.2f} · C ₹{float(third.get('close', 0)):.2f}\\n"
@@ -483,7 +483,7 @@ def send_three_candle_15m_alert(alert):
         f"🛑 <b>Pattern low:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
         f"📈 <b>15m gain filter:</b> <code>{float(alert.get('gain_pct', 0)):.2f}%</code>\\n"
         f"🕒 <b>Third candle completed:</b> <code>{signal_text}</code> IST\\n\\n"
-        "All three candles are completed 15-minute candles. No 5-minute breakout confirmation is required.\\n"
+        "All three candles are completed 15-minute candles. Candle 3 may be bullish, bearish or doji; no 5-minute breakout confirmation is required.\\n"
         "⚠️ Research alert only. No broker order is placed; verify the live price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})

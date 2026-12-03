@@ -46,45 +46,48 @@ def _extract_symbol_frame(data, ticker):
 
 
 def detect_three_candle_pattern(frame):
-    """Match the shared image: large bullish candle, small bullish candle, then doji."""
+    """Match the v3 chart_img examples: bullish impulse, small bull pause, compact final candle."""
     if frame is None or len(frame) < 3:
         return None
+
     rows = frame.iloc[-3:]
     first, second, third = (rows.iloc[i] for i in range(3))
-    values = []
+    candles = []
     for candle in (first, second, third):
         op, high, low, close = (float(candle[k]) for k in ("Open", "High", "Low", "Close"))
-        if low <= 0 or high < low:
+        if low <= 0 or high < low or not low <= min(op, close) <= max(op, close) <= high:
             return None
-        values.append({"open": op, "high": high, "low": low, "close": close,
-                       "body": abs(close - op), "range": max(high - low, 0.000001)})
-    a, b, c = values
-    first_body = a["body"]
-    if first_body <= 0 or a["close"] <= a["open"]:
+        candles.append({
+            "open": op, "high": high, "low": low, "close": close,
+            "body": abs(close - op), "range": max(high - low, 0.000001),
+        })
+
+    a, b, c = candles
+    impulse_body = a["body"]
+    if a["close"] <= a["open"] or impulse_body < a["range"] * 0.55:
         return None
-    # Candle 1 must be the clear bullish impulse candle.
-    if first_body < a["range"] * 0.50:
+
+    if b["close"] <= b["open"]:
         return None
-    # Candle 2 is a compact bullish candle holding in the upper half of candle 1.
-    if b["close"] <= b["open"] or b["body"] > first_body * 0.35:
+    if b["body"] > impulse_body * 0.35 or b["range"] > impulse_body * 0.70:
         return None
-    if b["range"] > first_body * 0.60:
+
+    # The third candle may be bullish, bearish or doji, but must stay compact.
+    if c["body"] > impulse_body * 0.40 or c["range"] > impulse_body * 0.75:
         return None
-    midpoint = a["open"] + first_body * 0.50
-    upper_zone = a["open"] + first_body * 0.60
-    if b["low"] < midpoint or (b["open"] + b["close"]) / 2 < upper_zone:
-        return None
-    # Candle 3 is a small-bodied doji/cross in the same upper consolidation zone.
-    if c["body"] > c["range"] * 0.25 or c["range"] > first_body * 0.60:
-        return None
-    if c["low"] < midpoint or (c["open"] + c["close"]) / 2 < upper_zone:
-        return None
+
+    upper_half_floor = a["open"] + impulse_body * 0.50
+    upper_body_zone = a["open"] + impulse_body * 0.60
+    for pause in (b, c):
+        body_mid = (pause["open"] + pause["close"]) / 2
+        if pause["low"] < upper_half_floor or body_mid < upper_body_zone:
+            return None
 
     stamp = rows.index[-1]
     if hasattr(stamp, "to_pydatetime"):
         stamp = stamp.to_pydatetime()
     return {
-        "pattern": "Three-candle bullish impulse + pause + doji",
+        "pattern": "Bullish impulse + small bullish pause + compact third candle",
         "signal_time": stamp,
         "entry_reference": c["close"],
         "breakout_level": a["close"],
@@ -225,9 +228,9 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
             if len(frame) < 3:
                 continue
 
-            # Existing first-level filter remains based on the latest completed 15m OPEN -> CLOSE gain.
-            gain_candle = frame.iloc[-1]
-            candle_start = frame.index[-1]
+            # The configured gain range belongs to candle 1, the bullish impulse.
+            gain_candle = frame.iloc[-3]
+            candle_start = frame.index[-3]
             candle_end = candle_start + timedelta(minutes=15)
             candle_open, candle_close = float(gain_candle["Open"]), float(gain_candle["Close"])
             if candle_open <= 0:
