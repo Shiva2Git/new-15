@@ -37,10 +37,23 @@ def test_pattern_4_bearish_dip_reversal():
     assert len(detect_pattern_4_bearish_dip_bullish_reversal(data)) == 1
 
 
-def test_5m_close_must_clear_both_reference_highs():
-    assert is_5m_close_confirmation(112.01, 111, 112)
-    assert not is_5m_close_confirmation(112, 111, 112)
-    assert not is_5m_close_confirmation(111.99, 111, 112)
+def test_5m_close_must_clear_both_reference_closes():
+    assert is_5m_close_confirmation(110.01, 109, 110)
+    assert not is_5m_close_confirmation(110, 109, 110)
+    assert not is_5m_close_confirmation(109.99, 109, 110)
+
+
+def test_pattern_breakout_uses_reference_closes_not_wick_highs():
+    data = frame([
+        (100, 120, 99, 110, 20000),
+        (108, 119, 107, 109, 12000),
+        (109, 115, 108, 110.5, 21000),
+    ])
+    signals = detect_pattern_1_impulse_pause(data)
+    assert len(signals) == 1
+    assert signals[0]["reference_close_1"] == 110
+    assert signals[0]["reference_close_2"] == 109
+    assert signals[0]["breakout_level"] == 110
 
 
 def test_pattern_1_accepts_two_pause_candles_like_reference_chart():

@@ -110,7 +110,7 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """Scan four chart patterns; HTF setups need a completed 5m close above both reference highs."""
+    """Scan four chart patterns; HTF setups need a completed 5m close above both reference closes."""
     from global_settings import get_selected_timeframes
     from chart_pattern_detectors import detect_chart_patterns, is_5m_close_confirmation
     now = datetime.now(IST)
@@ -214,13 +214,13 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
                     for _, candle in eligible.iterrows():
                         close = float(candle["Close"])
                         volume = int(float(candle["Volume"] or 0))
-                        if is_5m_close_confirmation(close, setup["reference_high_1"], setup["reference_high_2"]) and volume >= MIN_VOLUME:
+                        if is_5m_close_confirmation(close, setup["reference_close_1"], setup["reference_close_2"]) and volume >= MIN_VOLUME:
                             stamp = candle["Datetime"]
                             if hasattr(stamp, "to_pydatetime"):
                                 stamp = stamp.to_pydatetime()
                             record(ticker, tf, {
                                 **setup,
-                                "pattern": setup["pattern"] + " · confirmed by 5m close above both highs",
+                                "pattern": setup["pattern"] + " · confirmed by 5m close above both reference closes",
                                 "breakout_level": level, "confirmation_timeframe": "5m",
                                 "confirmation_close": close, "signal_time": stamp,
                                 "entry_reference": close, "volume": volume,

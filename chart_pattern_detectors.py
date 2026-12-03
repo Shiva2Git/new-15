@@ -1,7 +1,7 @@
 """Four rule-based bullish patterns transcribed from the four chart_img references.
 
 A setup is identified on its own timeframe. Higher-timeframe setups are not alerts
-until a completed 5-minute candle closes strictly above both setup reference highs.
+until a completed 5-minute candle closes strictly above both setup reference closes.
 """
 from __future__ import annotations
 
@@ -45,7 +45,9 @@ def _base_signal(rows, first_i, second_i, setup_i, name):
         "reference_candle_2_time": second["Datetime"],
         "reference_high_1": float(first["High"]),
         "reference_high_2": float(second["High"]),
-        "breakout_level": max(float(first["High"]), float(second["High"])),
+        "reference_close_1": float(first["Close"]),
+        "reference_close_2": float(second["Close"]),
+        "breakout_level": max(float(first["Close"]), float(second["Close"])),
         "setup_time": setup["Datetime"],
         "setup_index": setup_i,
         "reference_index_1": first_i,
@@ -75,10 +77,10 @@ def detect_pattern_1_impulse_pause(frame):
                 and _range(pause) <= _body(impulse) * 0.85
                 for _, pause in pauses.iterrows()
             )
-            reference_high = max(float(impulse["High"]), *(float(x["High"]) for _, x in pauses.iterrows()))
-            breakout_ok = _bull(continuation) and float(continuation["Close"]) > reference_high
+            reference_close = max(float(impulse["Close"]), *(float(x["Close"]) for _, x in pauses.iterrows()))
+            breakout_ok = _bull(continuation) and float(continuation["Close"]) > reference_close
             if impulse_ok and pauses_ok and breakout_ok:
-                out.append(_base_signal(rows, first_i, first_i + 1, i,
+                out.append(_base_signal(rows, first_i, i - 1, i,
                                         "P1 · Bullish impulse / 1–2 candle pause / continuation"))
                 break
     return out
@@ -94,7 +96,7 @@ def detect_pattern_2_pullback_reclaim(frame):
         a, b, c = rows.iloc[i - 2], rows.iloc[i - 1], rows.iloc[i]
         impulse = _bull(a) and _body(a) >= _range(a) * 0.45
         pullback = not _bull(b) and float(b["Low"]) > float(a["Low"])
-        reclaim = _bull(c) and float(c["Close"]) > max(float(a["High"]), float(b["High"]))
+        reclaim = _bull(c) and float(c["Close"]) > max(float(a["Close"]), float(b["Close"]))
         if impulse and pullback and reclaim:
             out.append(_base_signal(rows, i - 2, i - 1, i, "P2 · Controlled pullback / bullish reclaim"))
     return out
@@ -113,7 +115,7 @@ def detect_pattern_3_high_tight_base(frame):
         holds_high = min(float(b["Low"]), float(c["Low"])) >= (
             float(a["Low"]) + _range(a) * 0.55
         )
-        breakout = _bull(d) and float(d["Close"]) > max(float(a["High"]), float(b["High"]))
+        breakout = _bull(d) and float(d["Close"]) > max(float(a["Close"]), float(b["Close"]))
         if impulse and compact and holds_high and breakout:
             out.append(_base_signal(rows, i - 3, i - 2, i, "P3 · High tight base breakout"))
     return out
@@ -132,7 +134,7 @@ def detect_pattern_4_bearish_dip_bullish_reversal(frame):
         reversal = (
             _bull(c)
             and float(c["Open"]) <= float(b["Close"])
-            and float(c["Close"]) > max(float(a["High"]), float(b["High"]))
+            and float(c["Close"]) > max(float(a["Close"]), float(b["Close"]))
         )
         if impulse and dip and reversal:
             out.append(_base_signal(rows, i - 2, i - 1, i, "P4 · Impulse / dip / bullish reversal"))
@@ -160,6 +162,6 @@ def detect_chart_patterns(frame):
     return sorted(found, key=lambda item: (item["setup_time"], item["pattern"]))
 
 
-def is_5m_close_confirmation(close, first_reference_high, second_reference_high):
-    """A wick is insufficient; the completed 5m close must clear both highs."""
-    return float(close) > max(float(first_reference_high), float(second_reference_high))
+def is_5m_close_confirmation(close, first_reference_close, second_reference_close):
+    """A wick is insufficient; the completed 5m close must clear both reference closes."""
+    return float(close) > max(float(first_reference_close), float(second_reference_close))

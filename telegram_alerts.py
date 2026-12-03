@@ -468,13 +468,13 @@ def send_pattern_breakout_alert(alert):
     timeframe = html.escape(str(alert.get("timeframe", "")).upper())
     pattern = html.escape(str(alert.get("pattern", "")))
     signal_time = html.escape(str(alert.get("signal_time", "")))
-    ref1, ref2 = alert.get("reference_high_1"), alert.get("reference_high_2")
+    ref1, ref2 = alert.get("reference_close_1"), alert.get("reference_close_2")
     confirmation = alert.get("confirmation_timeframe")
     details = ""
     if ref1 is not None and ref2 is not None:
-        details += f"🧱 <b>Reference highs:</b> <code>₹{float(ref1):.2f} / ₹{float(ref2):.2f}</code>\\n"
+        details += f"🧱 <b>Reference candle closes:</b> <code>₹{float(ref1):.2f} / ₹{float(ref2):.2f}</code>\\n"
     if confirmation:
-        details += f"✅ <b>Confirmation:</b> completed {html.escape(str(confirmation))} candle closed above BOTH highs\\n"
+        details += f"✅ <b>Confirmation:</b> completed {html.escape(str(confirmation))} candle closed above BOTH reference closes\\n"
     message = (
         f"🟢 <b>CHART PATTERN · BUY ALERT</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
@@ -486,7 +486,7 @@ def send_pattern_breakout_alert(alert):
         + f"📦 <b>Signal candle volume:</b> <code>{int(alert.get('volume', 0)):,}</code>\\n"
         + f"🛑 <b>Stop reference:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
         + f"🕒 <b>Completed candle:</b> <code>{signal_time}</code> IST\\n\\n"
-        + "For 15m / 1h setups, only a completed 5m close strictly above both reference highs qualifies. Wick-only breaks are ignored.\\n"
+        + "For 15m / 1h setups, only a completed 5m close strictly above both reference candle closes qualifies. Wick-only breaks are ignored.\\n"
         + "⚠️ Research alert only. No order is placed. Confirm liquidity, live price and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
