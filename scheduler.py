@@ -10,7 +10,6 @@ from bullish_pattern_scanner import scan_bullish_patterns
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
-from box_range_monitor import monitor_box_range_watchlist
 from opening_candle_breakout_monitor import monitor_opening_candle_breakout_watchlist, monitor_opening_15m_close_break
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -45,14 +44,6 @@ def scheduled_bullish_reversal_monitor():
         try: monitor_bullish_reversal_watchlist(now.date())
         except Exception: logger.exception("Bullish-reversal monitor failed")
 
-
-def scheduled_box_range_monitor():
-    if not get_global_settings()["strategy_4_enabled"]:
-        return
-    now = datetime.now(IST)
-    if now.weekday() < 5 and time(9, 46) <= now.time() <= time(15, 31):
-        try: monitor_box_range_watchlist(now.date())
-        except Exception: logger.exception("Box-range monitor failed")
 
 
 def scheduled_opening_breakout_monitor():
@@ -103,7 +94,6 @@ def start_scheduler():
     _scheduler.add_job(scheduled_opening_range_monitor, "interval", seconds=60, id="strategy_1_opening_range", **common)
     _scheduler.add_job(scheduled_fibonacci_monitor, "interval", seconds=60, id="strategy_2_fibonacci", **common)
     _scheduler.add_job(scheduled_bullish_reversal_monitor, "interval", seconds=60, id="strategy_3_bullish_reversal", **common)
-    _scheduler.add_job(scheduled_box_range_monitor, "interval", seconds=60, id="strategy_4_box_range", **common)
     _scheduler.add_job(scheduled_opening_breakout_monitor, "interval", seconds=60, id="strategy_5_opening_breakout", **common)
     _scheduler.add_job(scheduled_storage_maintenance, "cron", day_of_week="mon-fri", hour=15, minute=35,
                        id="daily_storage_maintenance", **common)

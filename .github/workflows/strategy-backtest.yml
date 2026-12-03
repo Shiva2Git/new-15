@@ -22,7 +22,6 @@ on:
     branches:
       - development
     paths:
-      - "box_range_strategy.py"
       - "scripts/run_historical_backtest.py"
       - ".github/workflows/strategy-backtest.yml"
       - "nifty500.csv"
@@ -59,7 +58,7 @@ jobs:
       - name: Prepare output directory
         run: mkdir -p backtest_artifacts
 
-      - name: Run all four strategies on Yahoo Finance 15-minute data
+      - name: Run the remaining three strategies on Yahoo Finance 15-minute data
         env:
           TRADE_DATE: ${{ github.event.inputs.trade_date || 'auto' }}
           BATCH_SIZE: ${{ github.event.inputs.batch_size || '10' }}

@@ -15,7 +15,7 @@ def get_selected_timeframes():
 def get_global_settings():
     selected = get_selected_timeframes()
     flags = {key: str(get_app_setting(key, "1")).strip().lower() not in {"0","false","off","no"}
-             for key in ("strategy_1_enabled","strategy_2_enabled","strategy_3_enabled","strategy_4_enabled","strategy_5_enabled")}
+             for key in ("strategy_1_enabled","strategy_2_enabled","strategy_3_enabled","strategy_5_enabled")}
     try:
         minimum = float(get_app_setting("global_min_gain_pct", "3.0"))
         maximum = float(get_app_setting("global_max_gain_pct", "9.0"))

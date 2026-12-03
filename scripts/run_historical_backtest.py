@@ -15,7 +15,6 @@ import pandas as pd
 
 from bullish_reversal_strategy import backtest_bullish_reversal_breakout
 from fib_strategy import backtest_fib_reversal_sequences, calculate_fib_levels
-from box_range_strategy import backtest_box_range_breakout
 from opening_range_strategy import (
     backtest_opening_range_buy,
     is_opening_gain_eligible,
@@ -241,18 +240,6 @@ def main():
         except Exception as exc:
             errors.append({"stage": "strategy_2", "symbol": symbol, "error": str(exc)[:300]})
 
-        try:
-            result = backtest_box_range_breakout(candles, 2.0)
-            if result:
-                record_trade(
-                    trades, symbol, company, day, "Strategy 4 · Box Range Breakout + Retest", gain,
-                    result["signal_time"], result["entry_price"], result["stop_price"],
-                    result["target_price"], result["exit_price"], result["exit_time"],
-                    result["outcome"], result["return_pct"], result["realized_r"],
-                    strategy_details=result, candles=candles,
-                )
-        except Exception as exc:
-            errors.append({"stage": "strategy_4", "symbol": symbol, "error": str(exc)[:300]})
         if index % 50 == 0:
             logging.info("Evaluated %d/%d symbols", index, len(symbols))
 
@@ -260,7 +247,6 @@ def main():
         "Strategy 1 · Opening Range",
         "Strategy 2 · Fibonacci Reversal",
         "Strategy 3 · Bullish Reversal",
-        "Strategy 4 · Box Range Breakout + Retest",
     ]
     summary = {
         "trade_date": day.isoformat(),
@@ -281,7 +267,6 @@ def main():
             "Strategy 3 replaces the previous three-candle breakout with a completed sequence: three-candle bearish structure, support rejection, bullish structure shift above the prior local swing high, then a bullish retest-and-hold close. Entry is the retest close; invalidation is the rejection low.",
             "Strategy 3 requires every core price-action stage; displacement and relative retest volume are informational quality factors only. No Fibonacci sweep is required.",
             "Strategy 2 uses its production A/B/C/D Fibonacci sequence and existing 1.0% target setting.",
-            "Strategy 4 requires a 3–6 candle consolidation box with at least two upper and two lower boundary touches, a bullish close above the box, then a bullish retest that holds and closes above the box high. Entry is retest close, stop is below the retest/box boundary tolerance, and target is 2R.",
             "If stop and target are touched in the same candle, the strategy backtest assumes stop first.",
             "This is one selected-day cross-sectional backtest, not a multi-month robustness study.",
             "Fees, taxes, slippage, spread, liquidity and market impact are not included.",
