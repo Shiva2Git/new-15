@@ -16,11 +16,11 @@ logger = logging.getLogger(__name__)
 
 
 def get_active_pattern_timeframes(moment=None):
-    """15m/1h chart patterns run only after the first 15m candle has completed."""
+    """The three-candle setup is evaluated only on completed 15-minute candles."""
     moment = moment or datetime.now(IST)
     current = moment.astimezone(IST).time() if moment.tzinfo else moment.time()
     if time(9, 31) <= current <= time(15, 31):
-        return {"15m": TIMEFRAMES["15m"], "1h": TIMEFRAMES["1h"]}
+        return {"15m": TIMEFRAMES["15m"]}
     return {}
 
 
@@ -43,6 +43,61 @@ def _extract_symbol_frame(data, ticker):
     index = pd.to_datetime(frame.index)
     frame.index = index.tz_localize(IST) if index.tz is None else index.tz_convert(IST)
     return frame.sort_index()
+
+
+def detect_three_candle_pattern(frame):
+    """Match the shared image: large bullish candle, small bullish candle, then doji."""
+    if frame is None or len(frame) < 3:
+        return None
+    rows = frame.iloc[-3:]
+    first, second, third = (rows.iloc[i] for i in range(3))
+    values = []
+    for candle in (first, second, third):
+        op, high, low, close = (float(candle[k]) for k in ("Open", "High", "Low", "Close"))
+        if low <= 0 or high < low:
+            return None
+        values.append({"open": op, "high": high, "low": low, "close": close,
+                       "body": abs(close - op), "range": max(high - low, 0.000001)})
+    a, b, c = values
+    first_body = a["body"]
+    if first_body <= 0 or a["close"] <= a["open"]:
+        return None
+    # Candle 1 must be the clear bullish impulse candle.
+    if first_body < a["range"] * 0.50:
+        return None
+    # Candle 2 is a compact bullish candle holding in the upper half of candle 1.
+    if b["close"] <= b["open"] or b["body"] > first_body * 0.35:
+        return None
+    if b["range"] > first_body * 0.60:
+        return None
+    midpoint = a["open"] + first_body * 0.50
+    upper_zone = a["open"] + first_body * 0.60
+    if b["low"] < midpoint or (b["open"] + b["close"]) / 2 < upper_zone:
+        return None
+    # Candle 3 is a small-bodied doji/cross in the same upper consolidation zone.
+    if c["body"] > c["range"] * 0.25 or c["range"] > first_body * 0.60:
+        return None
+    if c["low"] < midpoint or (c["open"] + c["close"]) / 2 < upper_zone:
+        return None
+
+    stamp = rows.index[-1]
+    if hasattr(stamp, "to_pydatetime"):
+        stamp = stamp.to_pydatetime()
+    return {
+        "pattern": "Three-candle bullish impulse + pause + doji",
+        "signal_time": stamp,
+        "entry_reference": c["close"],
+        "breakout_level": a["close"],
+        "stop_reference": min(a["low"], b["low"], c["low"]),
+        "reference_candle_1_time": rows.index[0],
+        "reference_candle_2_time": rows.index[1],
+        "setup_time": stamp,
+        "open": c["open"], "high": c["high"], "low": c["low"],
+        "close": c["close"], "volume": int(float(third["Volume"] or 0)),
+        "first_candle": {"open": a["open"], "high": a["high"], "low": a["low"], "close": a["close"]},
+        "second_candle": {"open": b["open"], "high": b["high"], "low": b["low"], "close": b["close"]},
+        "third_candle": {"open": c["open"], "high": c["high"], "low": c["low"], "close": c["close"]},
+    }
 
 
 def detect_bullish_continuations(frame):
@@ -109,9 +164,8 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """15m open-close gain pre-filter, followed by chart patterns on qualified stocks only."""
-    from global_settings import get_global_settings, get_selected_timeframes
-    from chart_pattern_detectors import detect_chart_patterns, is_5m_close_confirmation
+    """Gain-prefilter Nifty500 EQ stocks, then match the latest three completed 15m candles."""
+    from global_settings import get_global_settings
 
     now = datetime.now(IST)
     selected_day = now.date() if trade_date is None else (
@@ -122,11 +176,6 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
         raise ValueError("Selected date is a weekend; choose an NSE trading day.")
     if selected_day > now.date():
         raise ValueError("Future dates cannot be scanned.")
-
-    names = list(timeframes) if timeframes is not None else list(get_selected_timeframes())
-    active = {tf: TIMEFRAMES[tf] for tf in names if tf in {"15m", "1h"}}
-    if not active:
-        raise ValueError("Enable 15m and/or 1h chart-pattern analysis in Global Settings.")
 
     settings = get_global_settings()
     minimum = float(settings["min_gain_pct"])
@@ -142,153 +191,91 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
     if is_today and now < gain_scan_after:
         return {
             "scanned": 0, "gain_checked": 0, "shortlisted": 0, "alerts": 0,
-            "results": [], "shortlisted_stocks": [], "timeframes": list(active),
+            "results": [], "shortlisted_stocks": [], "timeframes": ["15m"],
             "status": "waiting_for_first_completed_15m_candle",
         }
 
-    def only_completed(frame, minutes):
+    def only_completed(frame):
         if frame is None or frame.empty:
             return None
         frame = frame[frame.index.date == selected_day]
         if is_today:
-            frame = frame[frame.index + pd.to_timedelta(minutes, unit="m") <= now]
+            frame = frame[frame.index + pd.Timedelta(minutes=15) <= now]
         return frame
 
-    def record(ticker, tf, signal):
-        nonlocal alerts
-        if not MIN_PRICE <= float(signal["close"]) <= MAX_PRICE:
-            return
-        info = metadata[ticker]
-        row = {
-            "symbol": info["symbol"], "company": info.get("company", ""),
-            "timeframe": tf, "price": float(signal["close"]), **signal,
-        }
-        matches.append(row)
-        if send_alerts:
-            stamp = signal["signal_time"].isoformat()
-            key = f"chart_pattern_sent:{selected_day}:{row['symbol']}:{tf}:{row['pattern']}:{stamp}"
-            if get_app_setting(key, "0") != "1":
-                try:
-                    send_pattern_breakout_alert(row)
-                    set_app_setting(key, "1")
-                    alerts += 1
-                except Exception:
-                    logger.exception("Telegram chart-pattern alert failed: %s %s", row["symbol"], tf)
-
-    total = len(tickers) * (1 + len(active))
-    done = gain_checked = 0
-    alerts = 0
-    matches = []
-    shortlisted = []
-    pattern_scan_after = gain_scan_after
+    total = len(tickers)
+    done = gain_checked = alerts = 0
+    matches, shortlisted = [], []
 
     for offset in range(0, len(tickers), BATCH_SIZE):
         batch = tickers[offset:offset + BATCH_SIZE]
-
-        # Stage 1: scan every stock's latest completed 15m candle using OPEN -> CLOSE only.
-        gain_data = _download_batch(batch, "15m", start, end)
-        candidates = []
+        # One 15m download serves both the gain filter and the three-candle pattern check.
+        data = _download_batch(batch, "15m", start, end)
         for ticker in batch:
-            gain_frame = only_completed(_extract_symbol_frame(gain_data, ticker), 15)
+            frame = only_completed(_extract_symbol_frame(data, ticker))
             gain_checked += 1
             done += 1
             if progress_callback:
                 progress_callback(done, total)
-            if gain_frame is None or gain_frame.empty:
+            if frame is None or len(frame) < 3:
                 continue
-            gain_frame = gain_frame[gain_frame.index >= gain_scan_after.replace(minute=15, second=0)]
-            if gain_frame.empty:
+
+            session_start = datetime.combine(selected_day, time(9, 15), tzinfo=IST)
+            frame = frame[frame.index >= session_start]
+            if len(frame) < 3:
                 continue
-            candle = gain_frame.iloc[-1]
-            candle_start = gain_frame.index[-1]
+
+            # Existing first-level filter remains based on the latest completed 15m OPEN -> CLOSE gain.
+            gain_candle = frame.iloc[-1]
+            candle_start = frame.index[-1]
             candle_end = candle_start + timedelta(minutes=15)
-            candle_open = float(candle["Open"])
-            candle_close = float(candle["Close"])
+            candle_open, candle_close = float(gain_candle["Open"]), float(gain_candle["Close"])
             if candle_open <= 0:
                 continue
             gain_pct = ((candle_close - candle_open) / candle_open) * 100.0
             if not minimum <= gain_pct <= maximum:
                 continue
+
+            info = metadata[ticker]
             shortlisted.append({
-                "symbol": metadata[ticker]["symbol"],
-                "company": metadata[ticker].get("company", ""),
+                "symbol": info["symbol"], "company": info.get("company", ""),
                 "candle_time": candle_start.isoformat(timespec="minutes"),
                 "candle_end": candle_end.isoformat(timespec="minutes"),
-                "open": round(candle_open, 2),
-                "close": round(candle_close, 2),
+                "open": round(candle_open, 2), "close": round(candle_close, 2),
                 "gain_pct": round(gain_pct, 4),
             })
-            candidates.append(ticker)
 
-        # Stage 2: download chart/confirmation candles only for stocks passing Stage 1.
-        if not candidates:
-            continue
-        five_data = _download_batch(candidates, "5m", start, end)
-        ref_data = {
-            tf: (gain_data if tf == "15m" else _download_batch(candidates, TIMEFRAMES[tf][0], start, end))
-            for tf in active
-        }
-
-        for ticker in candidates:
-            five = only_completed(_extract_symbol_frame(five_data, ticker), 5)
-            if five is None or five.empty:
+            # Alert only after the third candle has fully closed; no 5m or 1h data is requested.
+            setup = detect_three_candle_pattern(frame)
+            if not setup:
                 continue
-            five_rows = five.reset_index()
+            signal_end = setup["signal_time"] + timedelta(minutes=15)
+            if signal_end > now and is_today:
+                continue
+            row = {
+                "symbol": info["symbol"], "company": info.get("company", ""),
+                "timeframe": "15m", "price": float(setup["close"]),
+                "gain_pct": gain_pct, **setup,
+            }
+            matches.append(row)
+            if send_alerts:
+                stamp = setup["signal_time"].isoformat()
+                key = f"three_candle_15m_sent:{selected_day}:{row['symbol']}:{stamp}"
+                if get_app_setting(key, "0") != "1":
+                    try:
+                        from telegram_alerts import send_three_candle_15m_alert
+                        send_three_candle_15m_alert(row)
+                        set_app_setting(key, "1")
+                        alerts += 1
+                    except Exception:
+                        logger.exception("Telegram three-candle alert failed: %s", row["symbol"])
 
-            for tf in active:
-                done += 1
-                if progress_callback:
-                    progress_callback(done, total)
-                ref = only_completed(_extract_symbol_frame(ref_data[tf], ticker), TIMEFRAMES[tf][1])
-                if ref is None or ref.empty:
-                    continue
-
-                try:
-                    from database import save_pattern_reference_state
-                    save_pattern_reference_state(metadata[ticker]["symbol"], tf, selected_day, ref.iloc[-1])
-                except Exception:
-                    logger.exception("Could not persist %s reference candle for %s", tf, ticker)
-
-                for setup in detect_chart_patterns(ref):
-                    setup_end = setup["setup_time"] + pd.Timedelta(minutes=TIMEFRAMES[tf][1])
-                    if setup_end <= pattern_scan_after:
-                        continue
-                    eligible = five_rows[five_rows["Datetime"] >= setup_end]
-                    for _, candle in eligible.iterrows():
-                        close = float(candle["Close"])
-                        volume = int(float(candle["Volume"] or 0))
-                        if is_5m_close_confirmation(
-                            close, setup["reference_close_1"], setup["reference_close_2"]
-                        ) and volume >= MIN_VOLUME:
-                            stamp = candle["Datetime"]
-                            if hasattr(stamp, "to_pydatetime"):
-                                stamp = stamp.to_pydatetime()
-                            record(ticker, tf, {
-                                **setup,
-                                "pattern": setup["pattern"] + " · confirmed by 5m close above both reference closes",
-                                "confirmation_timeframe": "5m",
-                                "confirmation_close": close,
-                                "signal_time": stamp,
-                                "entry_reference": close,
-                                "volume": volume,
-                                "open": float(candle["Open"]),
-                                "high": float(candle["High"]),
-                                "low": float(candle["Low"]),
-                                "close": close,
-                            })
-                            break
-
-    matches.sort(key=lambda x: (x["timeframe"], x["symbol"], str(x["signal_time"])))
+    matches.sort(key=lambda x: (x["symbol"], str(x["signal_time"])))
     if progress_callback:
         progress_callback(total, total)
     return {
-        "scanned": gain_checked,
-        "pattern_stock_checks": max(0, done - gain_checked),
-        "gain_checked": gain_checked,
-        "shortlisted": len(shortlisted),
-        "shortlisted_stocks": shortlisted,
-        "alerts": alerts,
-        "results": matches,
-        "timeframes": list(active),
-        "status": "success",
+        "scanned": gain_checked, "pattern_stock_checks": len(shortlisted),
+        "gain_checked": gain_checked, "shortlisted": len(shortlisted),
+        "shortlisted_stocks": shortlisted, "alerts": alerts,
+        "results": matches, "timeframes": ["15m"], "status": "success",
     }

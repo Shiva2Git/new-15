@@ -460,33 +460,28 @@ def send_intraday_15m_gain_alert(alert):
 
 
 
-def send_pattern_breakout_alert(alert):
+def send_three_candle_15m_alert(alert):
     import html
     url, chat_id, token = _telegram_api("sendMessage")
     symbol = html.escape(str(alert.get("symbol", "")))
     company = html.escape(str(alert.get("company", symbol)))
-    timeframe = html.escape(str(alert.get("timeframe", "")).upper())
-    pattern = html.escape(str(alert.get("pattern", "")))
-    signal_time = html.escape(str(alert.get("signal_time", "")))
-    ref1, ref2 = alert.get("reference_close_1"), alert.get("reference_close_2")
-    confirmation = alert.get("confirmation_timeframe")
-    details = ""
-    if ref1 is not None and ref2 is not None:
-        details += f"🧱 <b>Reference candle closes:</b> <code>₹{float(ref1):.2f} / ₹{float(ref2):.2f}</code>\\n"
-    if confirmation:
-        details += f"✅ <b>Confirmation:</b> completed {html.escape(str(confirmation))} candle closed above BOTH reference closes\\n"
+    signal_time = alert.get("signal_time")
+    signal_text = html.escape(str(signal_time))
+    first = alert.get("first_candle", {})
+    second = alert.get("second_candle", {})
+    third = alert.get("third_candle", {})
     message = (
-        f"🟢 <b>CHART PATTERN · BUY ALERT</b>\\n\\n"
+        "🟢 <b>THREE-CANDLE 15M PATTERN · BUY ALERT</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        f"⏱️ <b>Timeframe:</b> <code>{timeframe}</code>\\n"
-        f"🕯️ <b>Pattern:</b> {pattern}\\n"
-        f"🚀 <b>Breakout level:</b> <code>₹{float(alert.get('breakout_level', 0)):.2f}</code>\\n"
-        + details
-        + f"💰 <b>Confirmed candle close:</b> <code>₹{float(alert.get('entry_reference', 0)):.2f}</code>\\n"
-        + f"📦 <b>Signal candle volume:</b> <code>{int(alert.get('volume', 0)):,}</code>\\n"
-        + f"🛑 <b>Stop reference:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
-        + f"🕒 <b>Completed candle:</b> <code>{signal_time}</code> IST\\n\\n"
-        + "For 15m / 1h setups, only a completed 5m close strictly above both reference candle closes qualifies. Wick-only breaks are ignored.\\n"
-        + "⚠️ Research alert only. No order is placed. Confirm liquidity, live price and risk manually."
+        "🕯️ <b>Pattern:</b> Large bullish → small bullish → doji/cross\\n"
+        f"1️⃣ <b>First 15m candle:</b> O ₹{float(first.get('open', 0)):.2f} · C ₹{float(first.get('close', 0)):.2f}\\n"
+        f"2️⃣ <b>Second 15m candle:</b> O ₹{float(second.get('open', 0)):.2f} · C ₹{float(second.get('close', 0)):.2f}\\n"
+        f"3️⃣ <b>Third 15m candle:</b> O ₹{float(third.get('open', 0)):.2f} · C ₹{float(third.get('close', 0)):.2f}\\n"
+        f"💰 <b>BUY reference:</b> <code>₹{float(alert.get('entry_reference', 0)):.2f}</code>\\n"
+        f"🛑 <b>Pattern low:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
+        f"📈 <b>15m gain filter:</b> <code>{float(alert.get('gain_pct', 0)):.2f}%</code>\\n"
+        f"🕒 <b>Third candle completed:</b> <code>{signal_text}</code> IST\\n\\n"
+        "All three candles are completed 15-minute candles. No 5-minute breakout confirmation is required.\\n"
+        "⚠️ Research alert only. No broker order is placed; verify the live price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})

@@ -1,15 +1,10 @@
 import streamlit as st
-from global_settings import get_global_settings, get_selected_timeframes, save_global_settings
-
-PATTERN_TIMEFRAMES = ("15m", "1h")
+from global_settings import get_global_settings, save_global_settings
 
 st.set_page_config(page_title="Global Settings", page_icon="⚙️", layout="wide")
 st.title("⚙️ Global Settings")
-st.caption("The stock filter starts after 09:31 IST using the latest completed 15-minute candle. Chart patterns are checked only for stocks passing the gain filter.")
+st.caption("The scanner first filters Nifty 500 EQ stocks by the latest completed 15-minute candle gain. Only shortlisted stocks are checked for your three-candle pattern.")
 settings = get_global_settings()
-current_timeframes = get_selected_timeframes()
-current_pattern_timeframes = [tf for tf in current_timeframes if tf in PATTERN_TIMEFRAMES] or list(PATTERN_TIMEFRAMES)
-labels = {"5m":"5 Minutes","15m":"15 Minutes","1h":"1 Hour"}
 
 with st.form("pattern_timeframe_settings"):
     st.subheader("First-level stock selection · 15-minute candle gain")
@@ -22,39 +17,36 @@ with st.form("pattern_timeframe_settings"):
     max_gain = gain_cols[1].number_input(
         "Maximum gain (%)", min_value=0.0, max_value=100.0,
         value=float(settings["max_gain_pct"]), step=0.5, format="%.2f",
-        help="Only stocks with open-to-close gain inside this range proceed to chart-pattern analysis."
+        help="Only stocks inside this open-to-close gain range proceed to pattern matching."
     )
-    st.caption("Gain % = (15m candle close − 15m candle open) ÷ 15m candle open × 100. Incomplete candles are ignored.")
-
+    st.caption("Gain % = (15m close − 15m open) ÷ 15m open × 100. Incomplete candles are ignored.")
     st.divider()
-    st.subheader("Chart-pattern timeframes")
-    selected = st.multiselect(
-        "Select chart-pattern timeframes", options=list(PATTERN_TIMEFRAMES),
-        default=current_pattern_timeframes, format_func=lambda value: labels[value],
-        help="15m and 1h are pattern timeframes. Completed 5m candles are used automatically to confirm higher-timeframe breakouts."
+    st.subheader("Buy-alert candle pattern · 15 minutes only")
+    st.markdown(
+        "1. **First candle:** a large bullish candle.\n"
+        "2. **Second candle:** a smaller bullish candle holding in the upper part of the first candle.\n"
+        "3. **Third candle:** a small-bodied doji/cross near the top.\n\n"
+        "The alert is sent only after the third 15-minute candle closes and all three candles match. "
+        "No 5-minute breakout or 1-hour pattern confirmation is used."
     )
-    st.info("Live flow: after 09:31, scan the Nifty 500 EQ universe for the latest completed 15m candle in your gain range. Run the four existing chart patterns only on shortlisted stocks. A 15m / 1h setup still needs a completed 5m close strictly above both reference candle closes; wick-only breaks are ignored.")
+    st.info("The previous four chart patterns are no longer used by this scanner. The existing 15-minute open-to-close gain filter remains active.")
     submitted = st.form_submit_button("💾 Save Global Settings", type="primary", width="stretch")
 
 if submitted:
-    if not selected:
-        st.error("Select at least one chart-pattern timeframe.")
-    elif min_gain > max_gain:
+    if min_gain > max_gain:
         st.error("Minimum gain cannot be greater than maximum gain.")
     else:
         try:
-            save_global_settings(selected, min_gain, max_gain)
-            st.success("Gain range and timeframe settings saved.")
+            save_global_settings(("15m",), min_gain, max_gain)
+            st.success("15-minute gain range saved.")
             st.rerun()
         except Exception as exc:
             st.error(f"Could not save settings: {exc}")
 
 st.divider()
 st.subheader("Active configuration")
-cols = st.columns(5)
+cols = st.columns(3)
 cols[0].metric("Minimum 15m gain", f'{settings["min_gain_pct"]:.2f}%')
 cols[1].metric("Maximum 15m gain", f'{settings["max_gain_pct"]:.2f}%')
-for col, tf in zip(cols[2:4], PATTERN_TIMEFRAMES):
-    col.metric(labels[tf], "ON" if tf in current_timeframes else "OFF")
-cols[4].metric("5m confirmation", "AUTO")
-st.caption("The 5m timeframe is confirmation data for 15m / 1h patterns; the gain filter itself always uses completed 15m candles.")
+cols[2].metric("Pattern timeframe", "15 Minutes")
+st.caption("Only completed 15-minute candles are used. A matching third candle triggers the buy alert at its close.")
