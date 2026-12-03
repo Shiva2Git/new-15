@@ -108,6 +108,9 @@ def _build_manipulation_setup(rows, impulse_index, phase_end):
         "stop_reference": min(x["low"] for x in records),
         "reference_candle_1_time": stamp(impulse_index),
         "reference_candle_2_time": stamp(impulse_index+1),
+        "impulse_time": stamp(impulse_index),
+        "manipulation_start_time": stamp(impulse_index+1),
+        "manipulation_end_time": stamp(phase_end),
         "setup_time": stamp(phase_end),
         "open": last["open"], "high": last["high"], "low": last["low"],
         "close": last["close"], "volume": int(float(phase.iloc[-1]["Volume"] or 0)),
@@ -118,7 +121,7 @@ def _build_manipulation_setup(rows, impulse_index, phase_end):
 
 
 def detect_bullish_manipulation_patterns(frame, min_manipulation=2, max_manipulation=None):
-    """Find bullish impulses followed by a variable 2–8 candle manipulation phase."""
+    """Find bullish impulses followed by a variable-length manipulation phase."""
     if frame is None or len(frame) < min_manipulation + 1:
         return []
     rows = frame.sort_index()

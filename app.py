@@ -157,30 +157,41 @@ if result_date:
                 low=chart["low"], close=chart["close"], name=f"{chart_tf} candles",
                 increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
             ))
-            pattern_times = [
-                chart_signal.get("reference_candle_1_time"),
-                chart_signal.get("reference_candle_2_time"),
-                chart_signal.get("signal_time"),
-            ]
-            for label, raw_time, color in zip(
-                ("Pattern candle 1", "Pattern candle 2", "Pattern candle 3"),
-                pattern_times, ("#60a5fa", "#a78bfa", "#fbbf24"),
-            ):
+            pattern_points = []
+            impulse_time = chart_signal.get("impulse_time") or chart_signal.get("reference_candle_1_time")
+            if impulse_time is not None:
+                pattern_points.append(("Buyer impulse", impulse_time, "#60a5fa"))
+            for phase_number, phase_candle in enumerate(chart_signal.get("manipulation_candles", []), start=1):
+                pattern_points.append((
+                    f"Manipulation {phase_number}",
+                    phase_candle.get("time"),
+                    "#fbbf24" if phase_number == len(chart_signal.get("manipulation_candles", [])) else "#a78bfa",
+                ))
+            # Backward-compatible fallback for any older saved scan results.
+            if not chart_signal.get("manipulation_candles"):
+                for label, raw_time, color in (
+                    ("Manipulation 1", chart_signal.get("reference_candle_2_time"), "#a78bfa"),
+                    ("Manipulation 2", chart_signal.get("signal_time"), "#fbbf24"),
+                ):
+                    pattern_points.append((label, raw_time, color))
+            for label, raw_time, color in pattern_points:
                 if raw_time is None:
                     continue
                 stamp = pd.Timestamp(raw_time)
                 stamp = stamp.tz_localize(IST) if stamp.tzinfo is None else stamp.tz_convert(IST)
-                matches = chart[pd.to_datetime(chart["timestamp"]) == stamp]
+                chart_times = pd.to_datetime(chart["timestamp"])
+                chart_times = chart_times.dt.tz_localize(IST) if chart_times.dt.tz is None else chart_times.dt.tz_convert(IST)
+                matches = chart[chart_times == stamp]
                 if not matches.empty:
                     point = matches.iloc[0]
                     fig.add_trace(go.Scatter(
                         x=[point["timestamp"]], y=[point["high"]],
                         mode="markers+text", text=[label], textposition="top center",
-                        marker={"symbol": "triangle-down", "size": 12, "color": color},
+                        marker={"symbol": "triangle-down", "size": 11, "color": color},
                         name=label,
                     ))
             fig.add_hline(y=float(chart_signal["breakout_level"]), line_dash="dash",
-                          line_color="#f59e0b", annotation_text="First candle close")
+                          line_color="#f59e0b", annotation_text="Manipulation high")
             fig.add_trace(go.Bar(
                 x=chart["timestamp"], y=chart["volume"], name="Volume",
                 marker_color=chart["candle_color"], opacity=0.55, yaxis="y2",
