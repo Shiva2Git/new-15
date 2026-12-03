@@ -9,7 +9,8 @@ import streamlit as st
 from database import init_db
 from scheduler import start_scheduler
 from bullish_pattern_scanner import scan_bullish_patterns, MIN_PRICE, MAX_PRICE
-from global_settings import get_selected_timeframes, get_bullish_manipulation_pattern_enabled, get_market_fall_manipulation_pattern_enabled
+from market_fall_manipulation_scanner import scan_market_fall_patterns
+from global_settings import get_selected_timeframes, get_bullish_manipulation_pattern_enabled, get_market_fall_manipulation_pattern_enabled, get_both_patterns_enabled, get_enabled_pattern_scanners
 from stock_chart import fetch_selected_stock_candles
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -39,8 +40,11 @@ with st.sidebar:
     selected_timeframes = get_selected_timeframes()
     pattern_enabled = get_bullish_manipulation_pattern_enabled()
     market_fall_enabled = get_market_fall_manipulation_pattern_enabled()
+    both_enabled = get_both_patterns_enabled()
+    effective = get_enabled_pattern_scanners()
     st.write("• Bullish impulse/manipulation scanner: " + ("ON" if pattern_enabled else "OFF"))
-    st.write("• Market Fall/manipulation/breakout scanner: " + ("ON" if market_fall_enabled else "OFF"))
+    st.write("• Both Patterns override: " + ("ON" if both_enabled else "OFF"))
+    st.write("• Market Fall/manipulation/breakout scanner: " + ("ON" if effective["market_fall"] else "OFF"))
     st.write("• Active pattern timeframe: " + ", ".join(selected_timeframes))
     st.write("• All Nifty 500 EQ stocks are scanned")
     st.write(f"• Stock price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f} (third candle close)")
@@ -56,12 +60,9 @@ with st.sidebar:
 st.markdown("### Select trading date")
 selected_date = st.date_input("Trading date", value=now.date(), max_value=now.date())
 if st.button("⚡ Fetch Enabled Pattern Stocks", type="primary", width="stretch"):
-    bullish_enabled = get_bullish_manipulation_pattern_enabled()
-    market_fall_enabled = get_market_fall_manipulation_pattern_enabled()
-    if not bullish_enabled and not market_fall_enabled:
-        st.info("Both pattern scanners are OFF. Enable at least one in Global Settings.")
-    elif market_fall_enabled and not bullish_enabled:
-        st.warning("Market Fall → Manipulation → Breakout is ON, but its detector is not connected to the scan workflow yet. The Bullish Impulse scanner is OFF, so this fetch cannot scan either pattern yet.")
+    effective = get_enabled_pattern_scanners()
+    if not effective["bullish"] and not effective["market_fall"]:
+        st.info("All pattern scanners are OFF. Enable a scanner in Global Settings.")
     elif selected_date.weekday() >= 5:
         st.warning("Choose an NSE trading day.")
     else:
@@ -72,13 +73,25 @@ if st.button("⚡ Fetch Enabled Pattern Stocks", type="primary", width="stretch"
             bar.progress(pct, text=f"Scanning stock/timeframe combinations: {done}/{total}")
             status.caption(f"{pct}% complete")
         try:
+            enabled_names, combined_results, scanned_counts = [], [], []
+            selected_scan_timeframes = list(get_selected_timeframes())
             with st.spinner(f"Reviewing completed candles for {selected_date:%d %b %Y}…"):
-                result = scan_bullish_patterns(selected_date, update, send_alerts=False)
+                if effective["bullish"]:
+                    result = scan_bullish_patterns(selected_date, update, send_alerts=False, force_enabled=True)
+                    combined_results.extend(result["results"])
+                    scanned_counts.append(result["scanned"])
+                    enabled_names.append("Bullish Impulse")
+                if effective["market_fall"]:
+                    result = scan_market_fall_patterns(selected_date, update, send_alerts=False, force_enabled=True)
+                    combined_results.extend(result["results"])
+                    scanned_counts.append(result["scanned"])
+                    enabled_names.append("Market Fall Breakout")
+            combined_results.sort(key=lambda row: (row.get("symbol", ""), str(row.get("signal_time", "")), row.get("pattern", "")))
             st.session_state["pattern_scan_date"] = selected_date.isoformat()
-            st.session_state["pattern_scan_results"] = result["results"]
-            st.session_state["pattern_scan_count"] = result["scanned"]
-            st.session_state["pattern_scan_timeframes"] = result["timeframes"]
-            st.success(f"Checked {result['scanned']:,} stock/timeframe combinations; found {len(result['results'])} signals across {', '.join(result['timeframes'])}.")
+            st.session_state["pattern_scan_results"] = combined_results
+            st.session_state["pattern_scan_count"] = max(scanned_counts, default=0)
+            st.session_state["pattern_scan_timeframes"] = selected_scan_timeframes
+            st.success(f"Ran {', '.join(enabled_names)}; checked {max(scanned_counts, default=0):,} stocks per scanner and found {len(combined_results)} signals.")
         except Exception as exc:
             logging.exception("Manual pattern scan failed")
             st.error(f"Scan failed: {exc}")
@@ -105,6 +118,10 @@ if result_date:
         active_tf = current_timeframes[0]
         metrics[2].metric(f"{active_tf} signals", int((frame["timeframe"] == active_tf).sum()))
         metrics[3].metric("Other timeframe signals", int((frame["timeframe"] != active_tf).sum()))
+        if "breakout_level" not in frame.columns:
+            frame["breakout_level"] = frame.get("manipulation_high", pd.Series(index=frame.index, dtype=float))
+        if "volume" not in frame.columns:
+            frame["volume"] = 0
         view = frame[["symbol", "company", "timeframe", "pattern", "price", "breakout_level", "volume", "signal_time"]].copy()
         view.columns = ["Symbol", "Company", "Timeframe", "Pattern", "Price (₹)", "Breakout (₹)", "Volume", "Signal time"]
         st.dataframe(view, width="stretch", hide_index=True, column_config={
@@ -168,7 +185,7 @@ if result_date:
                 increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
             ))
             pattern_points = []
-            impulse_time = chart_signal.get("impulse_time") or chart_signal.get("reference_candle_1_time")
+            impulse_time = chart_signal.get("impulse_time") or chart_signal.get("reference_candle_1_time") or chart_signal.get("fall_time")
             if impulse_time is not None:
                 pattern_points.append(("Buyer impulse", impulse_time, "#60a5fa"))
             for phase_number, phase_candle in enumerate(chart_signal.get("manipulation_candles", []), start=1):
@@ -222,7 +239,7 @@ if result_date:
                 "The three pattern candles are marked on the chart."
             )
     else:
-        st.info("No bullish impulse/manipulation pattern matched the selected timeframe on this date.")
+        st.info("No enabled pattern matched the selected timeframe on this date.")
 else:
     st.info("Press Fetch to scan the selected timeframes from Global Settings. The live scheduler uses the same selection.")
 

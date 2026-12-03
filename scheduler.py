@@ -5,8 +5,9 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from database import init_db, run_storage_maintenance
-from global_settings import get_global_settings
+from global_settings import get_global_settings, get_enabled_pattern_scanners
 from bullish_pattern_scanner import scan_bullish_patterns, get_active_pattern_timeframes
+from market_fall_manipulation_scanner import scan_market_fall_patterns
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
@@ -66,14 +67,21 @@ def scheduled_bullish_pattern_scan():
     active = get_active_pattern_timeframes(now)
     if not active:
         return
+    enabled = get_enabled_pattern_scanners()
+    if not enabled["bullish"] and not enabled["market_fall"]:
+        return
+    selected = list(active)
     try:
-        selected = list(active)
-        result = scan_bullish_patterns(timeframes=selected, send_alerts=True)
-        if result.get("alerts"):
-            logger.info("Three-candle %s scan: %s stocks checked, %s Telegram alerts",
-                        ",".join(selected), result["scanned"], result["alerts"])
+        if enabled["bullish"]:
+            result = scan_bullish_patterns(timeframes=selected, send_alerts=True, force_enabled=True)
+            if result.get("alerts"):
+                logger.info("Bullish pattern scan: %s stocks checked, %s alerts", result["scanned"], result["alerts"])
+        if enabled["market_fall"]:
+            result = scan_market_fall_patterns(send_alerts=True, force_enabled=True)
+            if result.get("alerts"):
+                logger.info("Market-fall breakout scan: %s stocks checked, %s alerts", result["scanned"], result["alerts"])
     except Exception:
-        logger.exception("Three-candle pattern scan failed")
+        logger.exception("Enabled pattern scan failed")
 
 
 def scheduled_storage_maintenance():
