@@ -31,4 +31,4 @@ with right:
     st.write(f"India time: **{now:%d %b %Y, %I:%M:%S %p}**")
     st.write("Background scheduler: **Running**" if scheduler.running else "Background scheduler: **Stopped**")
 
-st.info("Strategy-specific monitors and controls have been removed. The independent stock scanner and other dashboard tools remain available.")
+st.info("Opening gap-up 5-minute pattern scanner: checks the first three completed candles (9:15–9:30 IST) and sends Telegram alerts for matching Nifty 500 EQ stocks. Scheduled retries run at 9:32, 9:35 and 9:38 AM.")

@@ -1,7 +1,6 @@
 import json
 import logging
 from datetime import datetime, date, time, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -46,7 +45,7 @@ def _ohlc(row):
         "high": float(row["High"]),
         "low": float(row["Low"]),
         "close": float(row["Close"]),
-        "volume": int(row.get("Volume", 0) or 0) if pd.notna(row.get("Volume", 0)) else 0,
+        "volume": int(float(row.get("Volume", 0))) if pd.notna(row.get("Volume", 0)) else 0,
     }
 
 
