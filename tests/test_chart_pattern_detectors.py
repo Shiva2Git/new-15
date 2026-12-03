@@ -45,13 +45,13 @@ def test_5m_close_must_clear_both_reference_closes():
 
 def test_pattern_breakout_uses_reference_closes_not_wick_highs():
     data = frame([
-        (100, 120, 99, 110, 20000),
+        (100, 120, 99, 115, 20000),
         (108, 119, 107, 109, 12000),
-        (109, 115, 108, 110.5, 21000),
+        (109, 116, 108, 115.5, 21000),
     ])
     signals = detect_pattern_1_impulse_pause(data)
     assert len(signals) == 1
-    assert signals[0]["reference_close_1"] == 110
+    assert signals[0]["reference_close_1"] == 115
     assert signals[0]["reference_close_2"] == 109
     assert signals[0]["breakout_level"] == 110
 
