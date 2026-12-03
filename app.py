@@ -8,7 +8,7 @@ import streamlit as st
 
 from database import init_db
 from scheduler import start_scheduler
-from bullish_pattern_scanner import scan_bullish_patterns, MIN_PRICE, MAX_PRICE, MIN_VOLUME
+from bullish_pattern_scanner import scan_bullish_patterns
 from global_settings import get_selected_timeframes
 from stock_chart import fetch_selected_stock_candles
 
@@ -29,7 +29,7 @@ st.markdown("""
 </style>
 <div class="hero">
 <h1>📈 Nifty 500 Bullish Pattern Scanner</h1>
-<p>Four chart-image-based bullish patterns with completed-candle confirmation.</p>
+<p>One three-candle bullish continuation pattern · selected timeframe only · completed candles only.</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -37,13 +37,11 @@ with st.sidebar:
     st.markdown("### Scan rules")
     st.write("• Universe: Nifty 500 · EQ")
     selected_timeframes = get_selected_timeframes()
-    st.write("• Selected: " + ", ".join(selected_timeframes))
-    st.write("• 09:15–10:00: selected 5m patterns")
-    st.write("• 10:01–15:31: selected 15m / 1h patterns")
-    st.write("• 15m / 1h: completed 5m close above BOTH reference highs")
-    st.write(f"• Price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
-    st.write(f"• Signal candle volume: > {MIN_VOLUME:,}")
-    st.write("• Wick-only breakouts are rejected")
+    st.write("• Active pattern timeframe: " + ", ".join(selected_timeframes))
+    st.write("• All Nifty 500 EQ stocks are scanned")
+    st.write("• One three-candle pattern only")
+    st.write("• Only completed candles are evaluated")
+    st.write("• No gain shortlist or secondary timeframe confirmation")
     st.divider()
     st.caption("Data: Yahoo Finance intraday OHLCV")
     st.caption("Scheduler: running" if scheduler.running else "Scheduler: stopped")
@@ -72,6 +70,15 @@ if st.button("⚡ Fetch Bullish Pattern Stocks", type="primary", width="stretch"
         except Exception as exc:
             logging.exception("Manual pattern scan failed")
             st.error(f"Scan failed: {exc}")
+
+current_timeframes = list(get_selected_timeframes())
+saved_timeframes = st.session_state.get("pattern_scan_timeframes")
+if saved_timeframes is not None and list(saved_timeframes) != current_timeframes:
+    for key in ("pattern_scan_date", "pattern_scan_results", "pattern_scan_count",
+                "pattern_scan_timeframes", "pattern_chart_data", "pattern_chart_signal",
+                "pattern_chart_symbol", "pattern_chart_timeframe", "pattern_chart_source"):
+        st.session_state.pop(key, None)
+    st.info("Global timeframe changed. Previous scan results were cleared; fetch again to scan the newly selected timeframe.")
 
 result_date = st.session_state.get("pattern_scan_date")
 results = st.session_state.get("pattern_scan_results", [])
@@ -141,8 +148,8 @@ if result_date:
             st.plotly_chart(fig, width="stretch")
             st.caption(f"Chart source: {st.session_state.get('pattern_chart_source', 'Unknown')}")
     else:
-        st.info("No confirmed bullish pullback breakout matched the filters on this date.")
+        st.info("No completed three-candle pattern matched the selected timeframe on this date.")
 else:
     st.info("Press Fetch to scan the selected timeframes from Global Settings. The live scheduler uses the same selection.")
 
-st.caption("Yahoo Finance intraday history is limited: 5m/15m data has a shorter retention window than 1h data.")
+st.caption("The scanner uses only the timeframe shown in Global Settings. Historical 5m/15m Yahoo Finance data has a shorter retention window than 1h data.")

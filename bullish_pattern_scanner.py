@@ -45,42 +45,58 @@ def _extract_symbol_frame(data, ticker):
     return frame.sort_index()
 
 
-def detect_three_candle_pattern(frame):
-    """Match the v3 chart_img examples: bullish impulse, small bull pause, compact final candle."""
-    if frame is None or len(frame) < 3:
+def _match_three_candle_window(rows):
+    """Strictly match one impulse + two compact pause candles from chart_img references."""
+    if rows is None or len(rows) != 3:
         return None
 
-    rows = frame.iloc[-3:]
-    first, second, third = (rows.iloc[i] for i in range(3))
     candles = []
-    for candle in (first, second, third):
+    for _, candle in rows.iterrows():
         op, high, low, close = (float(candle[k]) for k in ("Open", "High", "Low", "Close"))
         if low <= 0 or high < low or not low <= min(op, close) <= max(op, close) <= high:
             return None
+        body = abs(close - op)
+        upper_wick = high - max(op, close)
+        lower_wick = min(op, close) - low
+        candle_range = max(high - low, 0.000001)
         candles.append({
             "open": op, "high": high, "low": low, "close": close,
-            "body": abs(close - op), "range": max(high - low, 0.000001),
+            "body": body, "range": candle_range,
+            "upper_wick": upper_wick, "lower_wick": lower_wick,
         })
 
-    a, b, c = candles
-    impulse_body = a["body"]
-    if a["close"] <= a["open"] or impulse_body < a["range"] * 0.55:
+    first, second, third = candles
+    impulse_body = first["body"]
+
+    # Candle 1: decisive bullish impulse; a large upper wick is not accepted.
+    if first["close"] <= first["open"] or impulse_body < first["range"] * 0.60:
+        return None
+    if first["upper_wick"] > impulse_body * 0.20:
+        return None
+    if first["lower_wick"] > impulse_body * 0.35:
         return None
 
-    if b["close"] <= b["open"]:
+    # Candle 2: small bullish pause with short wicks.
+    if second["close"] <= second["open"]:
         return None
-    if b["body"] > impulse_body * 0.35 or b["range"] > impulse_body * 0.70:
+    if second["body"] > impulse_body * 0.30 or second["range"] > impulse_body * 0.45:
+        return None
+    if second["upper_wick"] > impulse_body * 0.15 or second["lower_wick"] > impulse_body * 0.15:
         return None
 
-    # The third candle may be bullish, bearish or doji, but must stay compact.
-    if c["body"] > impulse_body * 0.40 or c["range"] > impulse_body * 0.75:
+    # Candle 3: compact pause; it may be red, green or doji, but not a long-wick candle.
+    if third["body"] > impulse_body * 0.30 or third["range"] > impulse_body * 0.45:
+        return None
+    if third["upper_wick"] > impulse_body * 0.15 or third["lower_wick"] > impulse_body * 0.15:
         return None
 
-    upper_half_floor = a["open"] + impulse_body * 0.50
-    upper_body_zone = a["open"] + impulse_body * 0.60
-    for pause in (b, c):
+    # Both pause candles must remain in the upper half of the impulse candle.
+    upper_half_floor = first["open"] + impulse_body * 0.50
+    for pause in (second, third):
+        if pause["low"] < upper_half_floor:
+            return None
         body_mid = (pause["open"] + pause["close"]) / 2
-        if pause["low"] < upper_half_floor or body_mid < upper_body_zone:
+        if body_mid < first["open"] + impulse_body * 0.60:
             return None
 
     stamp = rows.index[-1]
@@ -89,18 +105,37 @@ def detect_three_candle_pattern(frame):
     return {
         "pattern": "Bullish impulse + small bullish pause + compact third candle",
         "signal_time": stamp,
-        "entry_reference": c["close"],
-        "breakout_level": a["close"],
-        "stop_reference": min(a["low"], b["low"], c["low"]),
+        "entry_reference": third["close"],
+        "breakout_level": first["close"],
+        "stop_reference": min(first["low"], second["low"], third["low"]),
         "reference_candle_1_time": rows.index[0],
         "reference_candle_2_time": rows.index[1],
         "setup_time": stamp,
-        "open": c["open"], "high": c["high"], "low": c["low"],
-        "close": c["close"], "volume": int(float(third["Volume"] or 0)),
-        "first_candle": {"open": a["open"], "high": a["high"], "low": a["low"], "close": a["close"]},
-        "second_candle": {"open": b["open"], "high": b["high"], "low": b["low"], "close": b["close"]},
-        "third_candle": {"open": c["open"], "high": c["high"], "low": c["low"], "close": c["close"]},
+        "open": third["open"], "high": third["high"], "low": third["low"],
+        "close": third["close"], "volume": int(float(rows.iloc[2]["Volume"] or 0)),
+        "first_candle": {k: first[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
+        "second_candle": {k: second[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
+        "third_candle": {k: third[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
     }
+
+
+def detect_three_candle_pattern(frame):
+    """Compatibility helper: check the latest three completed candles only."""
+    if frame is None or len(frame) < 3:
+        return None
+    return _match_three_candle_window(frame.iloc[-3:])
+
+
+def detect_three_candle_patterns(frame):
+    """Find every consecutive three-candle match in the supplied session."""
+    if frame is None or len(frame) < 3:
+        return []
+    matches = []
+    for end in range(2, len(frame)):
+        setup = _match_three_candle_window(frame.iloc[end - 2:end + 1])
+        if setup:
+            matches.append(setup)
+    return matches
 
 
 def detect_bullish_continuations(frame):
@@ -167,7 +202,7 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """Scan every Nifty500 EQ stock for the three-candle pattern on selected timeframe(s)."""
+    """Scan every Nifty500 EQ stock for every three-candle match on the selected timeframe(s)."""
     from global_settings import get_selected_timeframes, TIMEFRAME_MINUTES, YFINANCE_INTERVALS
 
     now = datetime.now(IST)
@@ -180,7 +215,7 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
     if selected_day > now.date():
         raise ValueError("Future dates cannot be scanned.")
 
-    selected = list(timeframes or get_selected_timeframes())
+    selected = list(timeframes) if timeframes is not None else list(get_selected_timeframes())
     selected = [tf for tf in selected if tf in TIMEFRAMES]
     if not selected:
         raise ValueError("Select at least one supported timeframe: 5m, 15m or 1h.")
@@ -210,6 +245,7 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
                     progress_callback(done, total)
                 if frame is None or frame.empty:
                     continue
+
                 frame = frame[frame.index.date == selected_day]
                 session_start = datetime.combine(selected_day, time(9, 15), tzinfo=IST)
                 frame = frame[frame.index >= session_start]
@@ -218,32 +254,34 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
                 if frame is None or len(frame) < 3:
                     continue
 
-                setup = detect_three_candle_pattern(frame)
-                if not setup:
-                    continue
-                signal_end = setup["signal_time"] + timedelta(minutes=minutes)
-                if is_today and signal_end > now:
-                    continue
+                setups = detect_three_candle_patterns(frame)
+                for setup in setups:
+                    signal_end = setup["signal_time"] + timedelta(minutes=minutes)
+                    if is_today and signal_end > now:
+                        continue
 
-                info = metadata[ticker]
-                row = {
-                    "symbol": info["symbol"], "company": info.get("company", ""),
-                    "timeframe": tf, "price": float(setup["close"]),
-                    "signal_end": signal_end, **setup,
-                }
-                matches.append(row)
+                    info = metadata[ticker]
+                    row = {
+                        "symbol": info["symbol"], "company": info.get("company", ""),
+                        "timeframe": tf, "price": float(setup["close"]),
+                        "signal_end": signal_end, **setup,
+                    }
+                    matches.append(row)
 
-                if send_alerts:
-                    stamp = setup["signal_time"].isoformat()
-                    key = f"three_candle_pattern_sent:{selected_day}:{row['symbol']}:{tf}:{stamp}"
-                    if get_app_setting(key, "0") != "1":
-                        try:
-                            from telegram_alerts import send_three_candle_pattern_alert
-                            send_three_candle_pattern_alert(row)
-                            set_app_setting(key, "1")
-                            alerts += 1
-                        except Exception:
-                            logger.exception("Telegram three-candle %s alert failed: %s", tf, row["symbol"])
+                    # Live scheduler sends only newly completed patterns, not old historical
+                    # formations discovered after an app restart or a delayed scan.
+                    is_fresh_live_signal = signal_end >= now - timedelta(minutes=5)
+                    if send_alerts and is_fresh_live_signal:
+                        stamp = setup["signal_time"].isoformat()
+                        key = f"three_candle_pattern_sent:{selected_day}:{row['symbol']}:{tf}:{stamp}"
+                        if get_app_setting(key, "0") != "1":
+                            try:
+                                from telegram_alerts import send_three_candle_pattern_alert
+                                send_three_candle_pattern_alert(row)
+                                set_app_setting(key, "1")
+                                alerts += 1
+                            except Exception:
+                                logger.exception("Telegram three-candle %s alert failed: %s", tf, row["symbol"])
 
     matches.sort(key=lambda x: (x["timeframe"], x["symbol"], str(x["signal_time"])))
     if progress_callback:
