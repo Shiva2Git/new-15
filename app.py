@@ -37,4 +37,4 @@ with right:
     st.subheader("Runtime")
     st.write(f"India time: **{now:%d %b %Y, %I:%M:%S %p}**")
     st.write("Background scheduler: **Running**" if scheduler.running else "Background scheduler: **Stopped**")
-st.info("Pattern scanners, their dashboard, and their scheduled alerts have been removed from v3. The other strategy monitors remain available.")
+st.info("Use Global Settings to enable or disable each existing strategy monitor.")

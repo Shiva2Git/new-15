@@ -41,4 +41,4 @@ for label, key in (
     ("Opening Candle Breakout", "strategy_5_enabled"),
 ):
     st.write(f"{label}: {'ON' if settings[key] else 'OFF'}")
-st.caption("Changes apply to the existing strategy monitors. Pattern scanners are not configured on this version.")
+st.caption("Changes apply to the existing strategy monitors.")
