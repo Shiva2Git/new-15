@@ -42,6 +42,7 @@ with st.sidebar:
     st.write(f"• Stock price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f} (third candle close)")
     st.write("• One three-candle pattern only")
     st.write("• Only completed candles are evaluated")
+    st.write("• Third candle volume: > 20,000 shares")
     st.write("• No gain shortlist or secondary timeframe confirmation")
     st.divider()
     st.caption("Data: Yahoo Finance intraday OHLCV")
