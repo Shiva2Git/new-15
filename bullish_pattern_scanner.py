@@ -234,7 +234,18 @@ def _download_batch(tickers, interval, start, end):
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
     """Scan Nifty 500 EQ stocks for bullish impulse/manipulation patterns."""
-    from global_settings import get_selected_timeframes, TIMEFRAME_MINUTES, YFINANCE_INTERVALS
+    from global_settings import (get_selected_timeframes, TIMEFRAME_MINUTES,
+                                 YFINANCE_INTERVALS, get_bullish_manipulation_pattern_enabled)
+
+    if not get_bullish_manipulation_pattern_enabled():
+        selected = list(get_selected_timeframes())
+        if progress_callback:
+            progress_callback(0, 0)
+        logger.info("Bullish manipulation pattern scanner is OFF; skipping scan.")
+        return {
+            "scanned": 0, "pattern_stock_checks": 0, "alerts": 0,
+            "results": [], "timeframes": selected, "status": "disabled",
+        }
 
     now = datetime.now(IST)
     selected_day = now.date() if trade_date is None else (

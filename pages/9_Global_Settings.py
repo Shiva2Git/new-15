@@ -9,6 +9,11 @@ current = settings["selected_timeframes"][0]
 
 with st.form("pattern_timeframe_settings"):
     st.subheader("Pattern scan timeframe")
+    pattern_enabled = st.toggle(
+        "Bullish manipulation pattern scanner",
+        value=settings["bullish_manipulation_pattern_enabled"],
+        help="OFF completely skips this pattern scan and its Telegram alerts. Other scanners are not affected.",
+    )
     selected = st.selectbox(
         "Choose candle timeframe",
         options=list(TIMEFRAME_OPTIONS),
@@ -29,8 +34,8 @@ with st.form("pattern_timeframe_settings"):
 
 if submitted:
     try:
-        save_global_settings(selected)
-        st.success("Pattern timeframe saved.")
+        save_global_settings(selected, pattern_enabled=pattern_enabled)
+        st.success("Pattern timeframe and scanner switch saved.")
         st.rerun()
     except Exception as exc:
         st.error(f"Could not save settings: {exc}")
@@ -38,4 +43,5 @@ if submitted:
 st.divider()
 st.subheader("Active configuration")
 st.metric("Selected pattern timeframe", {"5m": "5 Minutes", "15m": "15 Minutes", "1h": "1 Hour"}[current])
-st.caption("The scanner checks all Nifty 500 EQ stocks. Alerts are sent only after the third candle is complete.")
+st.metric("Bullish manipulation scanner", "ON" if settings["bullish_manipulation_pattern_enabled"] else "OFF")
+st.caption("When OFF, this pattern is skipped entirely, including candle downloads, detection and Telegram alerts. Other scanners remain unchanged.")

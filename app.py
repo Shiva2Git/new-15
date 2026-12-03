@@ -9,7 +9,7 @@ import streamlit as st
 from database import init_db
 from scheduler import start_scheduler
 from bullish_pattern_scanner import scan_bullish_patterns, MIN_PRICE, MAX_PRICE
-from global_settings import get_selected_timeframes
+from global_settings import get_selected_timeframes, get_bullish_manipulation_pattern_enabled
 from stock_chart import fetch_selected_stock_candles
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -37,6 +37,8 @@ with st.sidebar:
     st.markdown("### Scan rules")
     st.write("• Universe: Nifty 500 · EQ")
     selected_timeframes = get_selected_timeframes()
+    pattern_enabled = get_bullish_manipulation_pattern_enabled()
+    st.write("• Bullish manipulation scanner: " + ("ON" if pattern_enabled else "OFF"))
     st.write("• Active pattern timeframe: " + ", ".join(selected_timeframes))
     st.write("• All Nifty 500 EQ stocks are scanned")
     st.write(f"• Stock price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f} (third candle close)")
@@ -52,7 +54,9 @@ with st.sidebar:
 st.markdown("### Select trading date")
 selected_date = st.date_input("Trading date", value=now.date(), max_value=now.date())
 if st.button("⚡ Fetch Bullish Pattern Stocks", type="primary", width="stretch"):
-    if selected_date.weekday() >= 5:
+    if not get_bullish_manipulation_pattern_enabled():
+        st.info("Bullish manipulation pattern scanner is OFF. No candles were downloaded or scanned. Turn it ON in Global Settings to enable it.")
+    elif selected_date.weekday() >= 5:
         st.warning("Choose an NSE trading day.")
     else:
         bar = st.progress(0, text="Preparing Nifty 500 EQ scan…")
@@ -212,7 +216,7 @@ if result_date:
                 "The three pattern candles are marked on the chart."
             )
     else:
-        st.info("No completed three-candle pattern matched the selected timeframe on this date.")
+        st.info("No bullish impulse/manipulation pattern matched the selected timeframe on this date.")
 else:
     st.info("Press Fetch to scan the selected timeframes from Global Settings. The live scheduler uses the same selection.")
 
