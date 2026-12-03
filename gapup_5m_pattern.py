@@ -111,7 +111,32 @@ def _first_three_completed_5m(intraday_data, ticker, trade_date, now):
     return rows
 
 
-def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None):
+def fetch_gapup_5m_chart(symbol, trade_date):
+    if isinstance(trade_date, str):
+        trade_date = date.fromisoformat(trade_date)
+    start = trade_date.isoformat()
+    end = (trade_date + timedelta(days=1)).isoformat()
+    data = yf.download(
+        f"{str(symbol).upper()}.NS",
+        start=start,
+        end=end,
+        interval="5m",
+        auto_adjust=False,
+        prepost=False,
+        progress=False,
+        threads=False,
+        timeout=25,
+    )
+    frame = _ticker_frame(data, f"{str(symbol).upper()}.NS")
+    if frame is None or frame.empty:
+        return pd.DataFrame(), "Yahoo Finance"
+    rows = []
+    for stamp, row in frame.iterrows():
+        rows.append({"timestamp": stamp, **_ohlc(row)})
+    return pd.DataFrame(rows), "Yahoo Finance 5m"
+
+
+def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, send_alerts=True, historical=False):
     now = now or datetime.now(IST)
     now = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
     trade_date = trade_date or now.date()
@@ -119,12 +144,15 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None):
         trade_date = trade_date.date()
     if not isinstance(trade_date, date):
         raise TypeError("trade_date must be a date")
-    if trade_date != now.date():
-        raise RuntimeError("The opening gap-up pattern scanner only scans today's market session.")
-    if now.weekday() >= 5:
+    if trade_date.weekday() >= 5:
         raise RuntimeError("NSE is closed on weekends.")
-    if now.time() < SCAN_START or now.time() > SCAN_END:
-        raise RuntimeError("The opening pattern scan runs from 9:32 AM to 9:40 AM IST.")
+    if historical:
+        now = datetime.combine(trade_date, time(15, 31), tzinfo=IST)
+    else:
+        if trade_date != now.date():
+            raise RuntimeError("The live scanner only scans today's market session.")
+        if now.time() < SCAN_START or now.time() > SCAN_END:
+            raise RuntimeError("The live opening pattern scan runs from 9:32 AM to 9:40 AM IST.")
     universe = load_nifty500()
     matches, errors, scanned = [], [], 0
     for offset in range(0, len(universe), BATCH_SIZE):
@@ -132,14 +160,16 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None):
         tickers = [item["ticker"] for item in batch]
         try:
             intraday = yf.download(
-                tickers=tickers, period="5d", interval="5m", group_by="ticker",
-                auto_adjust=False, prepost=False, progress=False,
-                threads=min(4, len(tickers)), timeout=30,
+                tickers=tickers, start=trade_date.isoformat(),
+                end=(trade_date + timedelta(days=1)).isoformat(),
+                interval="5m", group_by="ticker", auto_adjust=False,
+                prepost=False, progress=False, threads=min(4, len(tickers)), timeout=30,
             )
             daily = yf.download(
-                tickers=tickers, period="5d", interval="1d", group_by="ticker",
-                auto_adjust=False, prepost=False, progress=False,
-                threads=min(4, len(tickers)), timeout=30,
+                tickers=tickers, start=(trade_date - timedelta(days=10)).isoformat(),
+                end=(trade_date + timedelta(days=1)).isoformat(),
+                interval="1d", group_by="ticker", auto_adjust=False,
+                prepost=False, progress=False, threads=min(4, len(tickers)), timeout=30,
             )
         except Exception as exc:
             logger.exception("Gap-up 5m scan download failed for batch %s", offset)
@@ -177,8 +207,11 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None):
                 progress_callback(scanned, len(universe))
 
     sent, failed = 0, 0
-    from telegram_alerts import send_gapup_5m_pattern_alert
+    if send_alerts and not historical:
+        from telegram_alerts import send_gapup_5m_pattern_alert
     for match in matches:
+        if not send_alerts or historical:
+            continue
         stored = {
             **match,
             "candle1_json": json.dumps(match["candles"][0], separators=(",", ":")),
