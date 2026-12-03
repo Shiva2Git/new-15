@@ -180,7 +180,6 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
     alerts = 0
     matches = []
     shortlisted = []
-    five_session_end = datetime.combine(selected_day, time(15, 30), tzinfo=IST)
     pattern_scan_after = gain_scan_after
 
     for offset in range(0, len(tickers), BATCH_SIZE):
@@ -280,8 +279,11 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
                             break
 
     matches.sort(key=lambda x: (x["timeframe"], x["symbol"], str(x["signal_time"])))
+    if progress_callback:
+        progress_callback(total, total)
     return {
-        "scanned": done,
+        "scanned": gain_checked,
+        "pattern_stock_checks": max(0, done - gain_checked),
         "gain_checked": gain_checked,
         "shortlisted": len(shortlisted),
         "shortlisted_stocks": shortlisted,
