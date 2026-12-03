@@ -1,16 +1,25 @@
 from database import get_app_setting, set_app_setting
 
 TIMEFRAME_OPTIONS = ("5m", "15m", "1h")
-DEFAULT_SELECTED_TIMEFRAMES = ("5m", "15m", "1h")
+DEFAULT_SELECTED_TIMEFRAMES = ("15m",)
 
 # Shared interval mappings used by charting and candle-data providers.
 YFINANCE_INTERVALS = {"5m": "5m", "15m": "15m", "1h": "60m"}
 TIMEFRAME_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
 
 def get_selected_timeframes():
-    raw = get_app_setting("pattern_selected_timeframes", "15m")
-    selected = tuple(x.strip() for x in str(raw).split(",") if x.strip() in TIMEFRAME_OPTIONS)
-    return tuple(tf for tf in TIMEFRAME_OPTIONS if tf in selected) or ("15m",)
+    """Return exactly one timeframe saved in Global Settings.
+
+    Older app versions could leave comma-separated values behind. Normalize
+    those legacy values to one timeframe so the scanner can never fan out.
+    """
+    raw = str(get_app_setting("pattern_selected_timeframes", "15m")).strip()
+    requested = [part.strip() for part in raw.split(",") if part.strip() in TIMEFRAME_OPTIONS]
+    selected = requested[-1] if requested else "15m"
+    # Persist the normalized single value so all app components share it.
+    if raw != selected:
+        set_app_setting("pattern_selected_timeframes", selected)
+    return (selected,)
 
 def get_global_settings():
     selected = get_selected_timeframes()

@@ -92,8 +92,9 @@ if result_date:
         metrics = st.columns(4)
         metrics[0].metric("Signals", len(frame))
         metrics[1].metric("Unique stocks", frame["symbol"].nunique())
-        metrics[2].metric("5m signals", int((frame["timeframe"] == "5m").sum()))
-        metrics[3].metric("15m + 1h signals", int(frame["timeframe"].isin(["15m", "1h"]).sum()))
+        active_tf = current_timeframes[0]
+        metrics[2].metric(f"{active_tf} signals", int((frame["timeframe"] == active_tf).sum()))
+        metrics[3].metric("Other timeframe signals", int((frame["timeframe"] != active_tf).sum()))
         view = frame[["symbol", "company", "timeframe", "pattern", "price", "breakout_level", "volume", "signal_time"]].copy()
         view.columns = ["Symbol", "Company", "Timeframe", "Pattern", "Price (₹)", "Breakout (₹)", "Volume", "Signal time"]
         st.dataframe(view, width="stretch", hide_index=True, column_config={

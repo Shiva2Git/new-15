@@ -215,10 +215,11 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
     if selected_day > now.date():
         raise ValueError("Future dates cannot be scanned.")
 
-    selected = list(timeframes) if timeframes is not None else list(get_selected_timeframes())
-    selected = [tf for tf in selected if tf in TIMEFRAMES]
-    if not selected:
-        raise ValueError("Select at least one supported timeframe: 5m, 15m or 1h.")
+    # Global Settings is the only source of truth. Ignore stale/multi-timeframe
+    # arguments from older scheduler calls and scan exactly one saved timeframe.
+    selected = list(get_selected_timeframes())
+    if len(selected) != 1 or selected[0] not in TIMEFRAMES:
+        raise ValueError("Select exactly one supported timeframe in Global Settings: 5m, 15m or 1h.")
 
     universe = load_nifty500()
     if not universe:
