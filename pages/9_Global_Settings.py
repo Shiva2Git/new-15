@@ -10,9 +10,14 @@ current = settings["selected_timeframes"][0]
 with st.form("pattern_timeframe_settings"):
     st.subheader("Pattern scan timeframe")
     pattern_enabled = st.toggle(
-        "Bullish manipulation pattern scanner",
+        "Bullish impulse → manipulation pattern scanner",
         value=settings["bullish_manipulation_pattern_enabled"],
         help="OFF completely skips this pattern scan and its Telegram alerts. Other scanners are not affected.",
+    )
+    market_fall_pattern_enabled = st.toggle(
+        "Market Fall → Manipulation → Breakout scanner",
+        value=settings["market_fall_manipulation_pattern_enabled"],
+        help="OFF disables this separate bearish-fall/manipulation/bullish-breakout pattern. It does not affect the bullish impulse pattern.",
     )
     selected = st.selectbox(
         "Choose candle timeframe",
@@ -34,8 +39,12 @@ with st.form("pattern_timeframe_settings"):
 
 if submitted:
     try:
-        save_global_settings(selected, pattern_enabled=pattern_enabled)
-        st.success("Pattern timeframe and scanner switch saved.")
+        save_global_settings(
+            selected,
+            pattern_enabled=pattern_enabled,
+            market_fall_pattern_enabled=market_fall_pattern_enabled,
+        )
+        st.success("Pattern timeframe and both independent scanner switches saved.")
         st.rerun()
     except Exception as exc:
         st.error(f"Could not save settings: {exc}")
@@ -43,5 +52,6 @@ if submitted:
 st.divider()
 st.subheader("Active configuration")
 st.metric("Selected pattern timeframe", {"5m": "5 Minutes", "15m": "15 Minutes", "1h": "1 Hour"}[current])
-st.metric("Bullish manipulation scanner", "ON" if settings["bullish_manipulation_pattern_enabled"] else "OFF")
-st.caption("When OFF, this pattern is skipped entirely, including candle downloads, detection and Telegram alerts. Other scanners remain unchanged.")
+st.metric("Bullish impulse/manipulation scanner", "ON" if settings["bullish_manipulation_pattern_enabled"] else "OFF")
+st.metric("Market Fall/manipulation/breakout scanner", "ON" if settings["market_fall_manipulation_pattern_enabled"] else "OFF")
+st.caption("Each switch is independent. Turning OFF a pattern prevents that pattern from scanning or alerting once its scanner is connected; other scanners remain unchanged.")

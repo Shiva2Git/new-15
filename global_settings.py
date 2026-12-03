@@ -29,6 +29,14 @@ def set_bullish_manipulation_pattern_enabled(enabled):
     set_app_setting("bullish_manipulation_pattern_enabled", "1" if bool(enabled) else "0")
     return get_bullish_manipulation_pattern_enabled()
 
+def get_market_fall_manipulation_pattern_enabled():
+    raw = str(get_app_setting("market_fall_manipulation_pattern_enabled", "1")).strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+def set_market_fall_manipulation_pattern_enabled(enabled):
+    set_app_setting("market_fall_manipulation_pattern_enabled", "1" if bool(enabled) else "0")
+    return get_market_fall_manipulation_pattern_enabled()
+
 def get_global_settings():
     selected = get_selected_timeframes()
     flags = {key: str(get_app_setting(key, "1")).strip().lower() not in {"0","false","off","no"}
@@ -48,13 +56,14 @@ def get_global_settings():
         "min_opening_15m_volume": min_volume,
         "bullish_15m_pattern_enabled": get_bullish_manipulation_pattern_enabled(),
         "bullish_manipulation_pattern_enabled": get_bullish_manipulation_pattern_enabled(),
+        "market_fall_manipulation_pattern_enabled": get_market_fall_manipulation_pattern_enabled(),
         "intraday_15m_gain_agent_enabled": False,
         "intraday_gain_agent_timeframe": "15m",
         "intraday_15m_gain_agent_min_pct": 3.0,
         "intraday_15m_gain_agent_max_pct": 9.0,
     }
 
-def save_global_settings(selected_timeframes, pattern_enabled=None, *args, **kwargs):
+def save_global_settings(selected_timeframes, pattern_enabled=None, market_fall_pattern_enabled=None, *args, **kwargs):
     selected = [selected_timeframes] if isinstance(selected_timeframes, str) else list(selected_timeframes or [])
     selected = [tf for tf in TIMEFRAME_OPTIONS if tf in selected]
     if len(selected) != 1:
@@ -62,4 +71,6 @@ def save_global_settings(selected_timeframes, pattern_enabled=None, *args, **kwa
     set_app_setting("pattern_selected_timeframes", selected[0])
     if pattern_enabled is not None:
         set_bullish_manipulation_pattern_enabled(pattern_enabled)
+    if market_fall_pattern_enabled is not None:
+        set_market_fall_manipulation_pattern_enabled(market_fall_pattern_enabled)
     return get_global_settings()
