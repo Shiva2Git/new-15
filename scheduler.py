@@ -62,7 +62,7 @@ def scheduled_opening_breakout_monitor():
 def scheduled_bullish_pattern_scan():
     from global_settings import get_selected_timeframes
     now = datetime.now(IST)
-    if now.weekday() >= 5 or not (time(9, 15) <= now.time() <= time(15, 31)):
+    if now.weekday() >= 5 or not (time(9, 31) <= now.time() <= time(15, 31)):
         return
     selected = get_selected_timeframes()
     scheduled = get_active_pattern_timeframes(now)
@@ -90,7 +90,7 @@ def start_scheduler():
     init_db()
     _scheduler = BackgroundScheduler(timezone=IST, daemon=True)
     common = {"replace_existing": True, "max_instances": 1, "coalesce": True, "misfire_grace_time": 60}
-    # Run pattern scan on 5-minute boundaries to avoid repeated downloads of unchanged candles.
+    # Run the 15m gain pre-filter and shortlisted-stock pattern scan on 5-minute boundaries.
     _scheduler.add_job(scheduled_bullish_pattern_scan, "cron", day_of_week="mon-fri", minute="*/5", second=10,
                        id="bullish_pattern_scanner", **common)
     _scheduler.add_job(scheduled_opening_range_monitor, "interval", seconds=60, id="strategy_1_opening_range", **common)

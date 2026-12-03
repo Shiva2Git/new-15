@@ -22,7 +22,7 @@ def get_global_settings():
         min_volume = int(get_app_setting("global_min_opening_15m_volume", "10000"))
     except (TypeError, ValueError):
         minimum, maximum, min_volume = 3.0, 9.0, 10000
-    gain_mode = get_app_setting("opening_gain_mode", "open_close")
+    gain_mode = "open_close"
     return {
         **flags, "selected_timeframes": selected, "timeframes": selected,
         "timeframe": selected[0], "timeframe_minutes": {"5m":5,"15m":15,"1h":60}[selected[0]],
@@ -36,10 +36,20 @@ def get_global_settings():
         "intraday_15m_gain_agent_max_pct": 9.0,
     }
 
-def save_global_settings(selected_timeframes, *args, **kwargs):
+def save_global_settings(selected_timeframes, min_gain_pct=None, max_gain_pct=None, *args, **kwargs):
     selected = [selected_timeframes] if isinstance(selected_timeframes, str) else list(selected_timeframes or [])
     selected = [tf for tf in TIMEFRAME_OPTIONS if tf in selected]
     if not selected:
         raise ValueError("Select at least one timeframe.")
+    current = get_global_settings()
+    minimum = current["min_gain_pct"] if min_gain_pct is None else float(min_gain_pct)
+    maximum = current["max_gain_pct"] if max_gain_pct is None else float(max_gain_pct)
+    if minimum < 0 or maximum < 0:
+        raise ValueError("Gain values cannot be negative.")
+    if minimum > maximum:
+        raise ValueError("Minimum gain cannot be greater than maximum gain.")
     set_app_setting("pattern_selected_timeframes", ",".join(selected))
+    set_app_setting("global_min_gain_pct", minimum)
+    set_app_setting("global_max_gain_pct", maximum)
+    set_app_setting("opening_gain_mode", "open_close")
     return get_global_settings()
