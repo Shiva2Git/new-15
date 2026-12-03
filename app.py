@@ -110,9 +110,17 @@ if result_date:
             f"{row['symbol']} · {row['timeframe']} · {row['signal_time']}": idx
             for idx, row in enumerate(results)
         }
-        selected_label = st.selectbox("Choose a matching stock and timeframe", list(choices))
+        selected_label = st.selectbox(
+            "Select a signal to view its chart", list(choices),
+            key="dashboard_chart_selection",
+        )
         selected_signal = results[choices[selected_label]]
-        if st.button("📊 Load selected stock chart"):
+        chart_identity = (
+            selected_signal["symbol"], selected_signal["timeframe"],
+            str(selected_signal["signal_time"]), result_date,
+        )
+        loaded_identity = st.session_state.get("pattern_chart_identity")
+        if loaded_identity != chart_identity:
             with st.spinner(f"Loading {selected_signal['symbol']} chart…"):
                 try:
                     candles, source = fetch_selected_stock_candles(
@@ -120,6 +128,7 @@ if result_date:
                         timeframe=selected_signal["timeframe"],
                     )
                     if candles.empty:
+                        st.session_state.pop("pattern_chart_data", None)
                         st.warning("No chart candles were returned for this stock and timeframe.")
                     else:
                         st.session_state["pattern_chart_data"] = candles
@@ -127,6 +136,7 @@ if result_date:
                         st.session_state["pattern_chart_timeframe"] = selected_signal["timeframe"]
                         st.session_state["pattern_chart_source"] = source
                         st.session_state["pattern_chart_signal"] = selected_signal
+                        st.session_state["pattern_chart_identity"] = chart_identity
                 except Exception as exc:
                     logging.exception("Pattern stock chart load failed")
                     st.error(f"Chart load failed: {exc}")
@@ -136,20 +146,68 @@ if result_date:
             chart_symbol = st.session_state["pattern_chart_symbol"]
             chart_tf = st.session_state["pattern_chart_timeframe"]
             chart_signal = st.session_state["pattern_chart_signal"]
-            fig = go.Figure(data=[go.Candlestick(
-                x=candles["timestamp"], open=candles["open"], high=candles["high"],
-                low=candles["low"], close=candles["close"], name=f"{chart_tf} candles",
+            chart = candles.copy()
+            chart["candle_color"] = [
+                "#16a34a" if float(close) >= float(open_price) else "#ef4444"
+                for open_price, close in zip(chart["open"], chart["close"])
+            ]
+            fig = go.Figure()
+            fig.add_trace(go.Candlestick(
+                x=chart["timestamp"], open=chart["open"], high=chart["high"],
+                low=chart["low"], close=chart["close"], name=f"{chart_tf} candles",
                 increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
-            )])
+            ))
+            pattern_times = [
+                chart_signal.get("reference_candle_1_time"),
+                chart_signal.get("reference_candle_2_time"),
+                chart_signal.get("signal_time"),
+            ]
+            for label, raw_time, color in zip(
+                ("Pattern candle 1", "Pattern candle 2", "Pattern candle 3"),
+                pattern_times, ("#60a5fa", "#a78bfa", "#fbbf24"),
+            ):
+                if raw_time is None:
+                    continue
+                stamp = pd.Timestamp(raw_time)
+                stamp = stamp.tz_localize(IST) if stamp.tzinfo is None else stamp.tz_convert(IST)
+                matches = chart[pd.to_datetime(chart["timestamp"]) == stamp]
+                if not matches.empty:
+                    point = matches.iloc[0]
+                    fig.add_trace(go.Scatter(
+                        x=[point["timestamp"]], y=[point["high"]],
+                        mode="markers+text", text=[label], textposition="top center",
+                        marker={"symbol": "triangle-down", "size": 12, "color": color},
+                        name=label,
+                    ))
             fig.add_hline(y=float(chart_signal["breakout_level"]), line_dash="dash",
-                          line_color="#f59e0b", annotation_text="Breakout level")
+                          line_color="#f59e0b", annotation_text="First candle close")
+            fig.add_trace(go.Bar(
+                x=chart["timestamp"], y=chart["volume"], name="Volume",
+                marker_color=chart["candle_color"], opacity=0.55, yaxis="y2",
+            ))
             fig.update_layout(
                 title=f"{chart_symbol} · {chart_tf} · {result_date}",
-                template="plotly_dark", height=620, xaxis_rangeslider_visible=False,
+                template="plotly_dark", height=680, xaxis_rangeslider_visible=False,
                 paper_bgcolor="#0b1220", plot_bgcolor="#0f172a",
+                yaxis={"title": "Price (₹)", "side": "right", "domain": [0.28, 1]},
+                yaxis2={"title": "Volume", "overlaying": "y", "side": "left",
+                        "domain": [0, 0.20], "showgrid": False},
+                legend={"orientation": "h", "y": 1.02},
+                hovermode="x unified",
             )
             st.plotly_chart(fig, width="stretch")
-            st.caption(f"Chart source: {st.session_state.get('pattern_chart_source', 'Unknown')}")
+            st.caption(
+                f"Chart source: {st.session_state.get('pattern_chart_source', 'Unknown')} · "
+                "The three pattern candles are marked on the chart."
+            )
+        st.markdown("#### Matching stocks")
+        st.dataframe(view, width="stretch", hide_index=True, on_select="rerun",
+                     selection_mode="single-row", key="dashboard_signal_table",
+                     column_config={
+                         "Price (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                         "Breakout (₹)": st.column_config.NumberColumn(format="₹%.2f"),
+                         "Volume": st.column_config.NumberColumn(format="%d"),
+                     })
     else:
         st.info("No completed three-candle pattern matched the selected timeframe on this date.")
 else:
