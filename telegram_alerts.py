@@ -468,18 +468,25 @@ def send_pattern_breakout_alert(alert):
     timeframe = html.escape(str(alert.get("timeframe", "")).upper())
     pattern = html.escape(str(alert.get("pattern", "")))
     signal_time = html.escape(str(alert.get("signal_time", "")))
+    ref1, ref2 = alert.get("reference_high_1"), alert.get("reference_high_2")
+    confirmation = alert.get("confirmation_timeframe")
+    details = ""
+    if ref1 is not None and ref2 is not None:
+        details += f"🧱 <b>Reference highs:</b> <code>₹{float(ref1):.2f} / ₹{float(ref2):.2f}</code>\\n"
+    if confirmation:
+        details += f"✅ <b>Confirmation:</b> completed {html.escape(str(confirmation))} candle closed above BOTH highs\\n"
     message = (
-        f"🟢 <b>BULLISH CANDLE PATTERN · BUY ALERT</b>\n\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
-        f"⏱️ <b>Timeframe:</b> <code>{timeframe}</code>\n"
-        f"🕯️ <b>Pattern:</b> {pattern}\n"
-        f"🚀 <b>Breakout level:</b> <code>₹{float(alert.get('breakout_level', 0)):.2f}</code>\n"
-        f"💰 <b>Confirmed candle close:</b> <code>₹{float(alert.get('entry_reference', 0)):.2f}</code>\n"
-        f"📦 <b>Signal candle volume:</b> <code>{int(alert.get('volume', 0)):,}</code>\n"
-        f"🛑 <b>Consolidation low:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\n"
-        f"🕒 <b>Completed candle:</b> <code>{signal_time}</code> IST\n\n"
-        "BUY condition: the completed bullish candle closed above the highest high of the preceding 1–3 small consolidation candles. "
-        "Stock price filter: ₹150–₹3,000; signal candle volume must exceed 10,000 shares.\n"
-        "⚠️ Research alert only. No order is placed. Confirm liquidity, live price and risk manually."
+        f"🟢 <b>CHART PATTERN · BUY ALERT</b>\\n\\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
+        f"⏱️ <b>Timeframe:</b> <code>{timeframe}</code>\\n"
+        f"🕯️ <b>Pattern:</b> {pattern}\\n"
+        f"🚀 <b>Breakout level:</b> <code>₹{float(alert.get('breakout_level', 0)):.2f}</code>\\n"
+        + details
+        + f"💰 <b>Confirmed candle close:</b> <code>₹{float(alert.get('entry_reference', 0)):.2f}</code>\\n"
+        + f"📦 <b>Signal candle volume:</b> <code>{int(alert.get('volume', 0)):,}</code>\\n"
+        + f"🛑 <b>Stop reference:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
+        + f"🕒 <b>Completed candle:</b> <code>{signal_time}</code> IST\\n\\n"
+        + "For 15m / 1h setups, only a completed 5m close strictly above both reference highs qualifies. Wick-only breaks are ignored.\\n"
+        + "⚠️ Research alert only. No order is placed. Confirm liquidity, live price and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})

@@ -11,14 +11,14 @@ from telegram_alerts import send_pattern_breakout_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 TIMEFRAMES = {"5m": ("5m", 5), "15m": ("15m", 15), "1h": ("60m", 60)}
-MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 150.0, 3000.0, 10000, 40
+MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 100.0, 3000.0, 10000, 40
 logger = logging.getLogger(__name__)
 
 
 def get_active_pattern_timeframes(moment=None):
     moment = moment or datetime.now(IST)
     current = moment.astimezone(IST).time() if moment.tzinfo else moment.time()
-    if time(9, 15) <= current <= time(10, 0):
+    if time(9, 15) <= current < time(10, 1):
         return {"5m": TIMEFRAMES["5m"]}
     if time(10, 1) <= current <= time(15, 31):
         return {"15m": TIMEFRAMES["15m"], "1h": TIMEFRAMES["1h"]}
@@ -110,8 +110,9 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """Selected 5m pattern scans and/or higher-timeframe close levels confirmed by later 5m closes."""
+    """Scan four chart patterns; HTF setups need a completed 5m close above both reference highs."""
     from global_settings import get_selected_timeframes
+    from chart_pattern_detectors import detect_chart_patterns, is_5m_close_confirmation
     now = datetime.now(IST)
     selected_day = now.date() if trade_date is None else (
         trade_date.date() if isinstance(trade_date, datetime) else
@@ -130,89 +131,102 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
         raise RuntimeError("Nifty 500 EQ universe is unavailable.")
     metadata = {row["ticker"]: row for row in universe}
     tickers = list(metadata)
-    need_5m = "5m" in active or any(tf in active for tf in ("15m","1h"))
-    total = len(tickers) * len(active)
-    done, alerts, matches = 0, 0, []
+    need_5m = "5m" in active or any(tf in active for tf in ("15m", "1h"))
+    total, done, alerts, matches = len(tickers) * len(active), 0, 0, []
     start, end = selected_day.isoformat(), (selected_day + timedelta(days=1)).isoformat()
     is_today = selected_day == now.date()
-
+    five_session_end = datetime.combine(selected_day, time(10, 0), tzinfo=IST)
+    higher_scan_after = datetime.combine(selected_day, time(10, 1), tzinfo=IST)
     def only_completed(frame, minutes):
-        if frame is None:
+        if frame is None or frame.empty:
             return None
         frame = frame[frame.index.date == selected_day]
         if is_today:
             frame = frame[frame.index + pd.to_timedelta(minutes, unit="m") <= now]
         return frame
-
     def record(ticker, tf, signal):
         nonlocal alerts
         if not MIN_PRICE <= float(signal["close"]) <= MAX_PRICE:
             return
         info = metadata[ticker]
-        row = {"symbol":info["symbol"],"company":info.get("company",""),"timeframe":tf,
-               "price":float(signal["close"]),**signal}
+        row = {"symbol": info["symbol"], "company": info.get("company", ""),
+               "timeframe": tf, "price": float(signal["close"]), **signal}
         matches.append(row)
         if send_alerts:
             stamp = signal["signal_time"].isoformat()
-            key = f"pattern_breakout_sent:{selected_day}:{row['symbol']}:{tf}:{stamp}"
-            if get_app_setting(key,"0") != "1":
+            key = f"chart_pattern_sent:{selected_day}:{row['symbol']}:{tf}:{row['pattern']}:{stamp}"
+            if get_app_setting(key, "0") != "1":
                 try:
                     send_pattern_breakout_alert(row)
-                    set_app_setting(key,"1")
+                    set_app_setting(key, "1")
                     alerts += 1
                 except Exception:
-                    logger.exception("Telegram alert failed: %s %s",row["symbol"],tf)
-
-    for offset in range(0,len(tickers),BATCH_SIZE):
-        batch=tickers[offset:offset+BATCH_SIZE]
-        five_data=_download_batch(batch,"5m",start,end) if need_5m else None
-        ref_data={}
-        for tf in active:
-            if tf != "5m":
-                ref_data[tf]=_download_batch(batch,TIMEFRAMES[tf][0],start,end)
+                    logger.exception("Telegram chart-pattern alert failed: %s %s", row["symbol"], tf)
+    for offset in range(0, len(tickers), BATCH_SIZE):
+        batch = tickers[offset:offset + BATCH_SIZE]
+        five_data = _download_batch(batch, "5m", start, end) if need_5m else None
+        ref_data = {tf: _download_batch(batch, TIMEFRAMES[tf][0], start, end)
+                    for tf in active if tf != "5m"}
         for ticker in batch:
-            five=only_completed(_extract_symbol_frame(five_data,ticker),5) if need_5m else None
+            five = only_completed(_extract_symbol_frame(five_data, ticker), 5) if need_5m else None
+            five_rows = five.reset_index() if five is not None and not five.empty else None
             if "5m" in active:
-                done+=1
-                if progress_callback: progress_callback(done,total)
-                for signal in detect_bullish_continuations(five):
-                    record(ticker,"5m",signal)
+                done += 1
+                if progress_callback:
+                    progress_callback(done, total)
+                if five is not None and not five.empty:
+                    early = five[five.index + pd.to_timedelta(5, unit="m") <= five_session_end]
+                    early_rows = early.reset_index()
+                    for setup in detect_chart_patterns(early):
+                        setup_row = early_rows.iloc[int(setup["setup_index"])]
+                        volume = int(float(setup_row["Volume"] or 0))
+                        if volume < MIN_VOLUME:
+                            continue
+                        stamp = setup["setup_time"]
+                        if hasattr(stamp, "to_pydatetime"):
+                            stamp = stamp.to_pydatetime()
+                        record(ticker, "5m", {
+                            **setup, "signal_time": stamp,
+                            "entry_reference": float(setup_row["Close"]), "volume": volume,
+                            "open": float(setup_row["Open"]), "high": float(setup_row["High"]),
+                            "low": float(setup_row["Low"]), "close": float(setup_row["Close"]),
+                        })
             for tf in active:
-                if tf=="5m": continue
-                done+=1
-                if progress_callback: progress_callback(done,total)
-                ref=only_completed(_extract_symbol_frame(ref_data[tf],ticker),TIMEFRAMES[tf][1])
-                if ref is None or ref.empty or five is None or five.empty: continue
-                # Persist the latest completed reference candle so state survives scheduler restarts.
-                latest=ref.iloc[-1]
+                if tf == "5m":
+                    continue
+                done += 1
+                if progress_callback:
+                    progress_callback(done, total)
+                ref = only_completed(_extract_symbol_frame(ref_data[tf], ticker), TIMEFRAMES[tf][1])
+                if ref is None or ref.empty or five_rows is None or five_rows.empty:
+                    continue
                 try:
                     from database import save_pattern_reference_state
-                    save_pattern_reference_state(metadata[ticker]["symbol"],tf,selected_day,latest)
+                    save_pattern_reference_state(metadata[ticker]["symbol"], tf, selected_day, ref.iloc[-1])
                 except Exception:
-                    logger.exception("Could not persist %s reference candle for %s",tf,ticker)
-                refs=ref.reset_index()
-                five_rows=five.reset_index()
-                for _,reference in refs.iterrows():
-                    ref_time=reference["Datetime"]
-                    level=float(reference["Close"])
-                    eligible=five_rows[five_rows["Datetime"] >= ref_time+pd.Timedelta(minutes=TIMEFRAMES[tf][1])]
-                    if eligible.empty: continue
-                    before = five_rows[five_rows["Datetime"] < ref_time + pd.Timedelta(minutes=TIMEFRAMES[tf][1])]
-                    previous = float(before.iloc[-1]["Close"]) if not before.empty else level
-                    for _,candle in eligible.iterrows():
-                        close=float(candle["Close"])
-                        volume=int(candle["Volume"] or 0)
-                        if close>level and previous<=level and volume>MIN_VOLUME:
-                            stamp=candle["Datetime"]
-                            if hasattr(stamp,"to_pydatetime"): stamp=stamp.to_pydatetime()
-                            record(ticker,tf,{
-                                "pattern":f"{tf} candle close breakout confirmed by 5m close",
-                                "breakout_level":level,"reference_close":level,"reference_time":ref_time,
-                                "entry_reference":close,"volume":volume,"signal_time":stamp,
-                                "open":float(candle["Open"]),"high":float(candle["High"]),
-                                "low":float(candle["Low"]),"close":close,"stop_reference":float(candle["Low"]),
+                    logger.exception("Could not persist %s reference candle for %s", tf, ticker)
+                for setup in detect_chart_patterns(ref):
+                    setup_end = setup["setup_time"] + pd.Timedelta(minutes=TIMEFRAMES[tf][1])
+                    if setup_end <= higher_scan_after:
+                        continue
+                    level = float(setup["breakout_level"])
+                    eligible = five_rows[five_rows["Datetime"] >= setup_end]
+                    for _, candle in eligible.iterrows():
+                        close = float(candle["Close"])
+                        volume = int(float(candle["Volume"] or 0))
+                        if is_5m_close_confirmation(close, setup["reference_high_1"], setup["reference_high_2"]) and volume >= MIN_VOLUME:
+                            stamp = candle["Datetime"]
+                            if hasattr(stamp, "to_pydatetime"):
+                                stamp = stamp.to_pydatetime()
+                            record(ticker, tf, {
+                                **setup,
+                                "pattern": setup["pattern"] + " · confirmed by 5m close above both highs",
+                                "breakout_level": level, "confirmation_timeframe": "5m",
+                                "confirmation_close": close, "signal_time": stamp,
+                                "entry_reference": close, "volume": volume,
+                                "open": float(candle["Open"]), "high": float(candle["High"]),
+                                "low": float(candle["Low"]), "close": close,
                             })
                             break
-                        previous=close
-    matches.sort(key=lambda x:(x["timeframe"],x["symbol"],str(x["signal_time"])))
-    return {"scanned":done,"alerts":alerts,"results":matches,"timeframes":list(active)}
+    matches.sort(key=lambda x: (x["timeframe"], x["symbol"], str(x["signal_time"])))
+    return {"scanned": done, "alerts": alerts, "results": matches, "timeframes": list(active)}

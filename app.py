@@ -29,7 +29,7 @@ st.markdown("""
 </style>
 <div class="hero">
 <h1>📈 Nifty 500 Bullish Pattern Scanner</h1>
-<p>Confirmed bullish pullback breakouts on 5m, 15m and 1h candles.</p>
+<p>Four chart-image-based bullish patterns with completed-candle confirmation.</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -38,11 +38,12 @@ with st.sidebar:
     st.write("• Universe: Nifty 500 · EQ")
     selected_timeframes = get_selected_timeframes()
     st.write("• Selected: " + ", ".join(selected_timeframes))
-    st.write("• 5m: bullish pullback breakout pattern")
-    st.write("• 15m / 1h: completed close level + 5m close breakout")
+    st.write("• 09:15–10:00: selected 5m patterns")
+    st.write("• 10:01–15:31: selected 15m / 1h patterns")
+    st.write("• 15m / 1h: completed 5m close above BOTH reference highs")
     st.write(f"• Price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f}")
     st.write(f"• Signal candle volume: > {MIN_VOLUME:,}")
-    st.write("• Confirmed close above 1–3 small pullback candles")
+    st.write("• Wick-only breakouts are rejected")
     st.divider()
     st.caption("Data: Yahoo Finance intraday OHLCV")
     st.caption("Scheduler: running" if scheduler.running else "Scheduler: stopped")
