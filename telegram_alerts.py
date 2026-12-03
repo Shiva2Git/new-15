@@ -476,7 +476,7 @@ def send_three_candle_pattern_alert(alert):
     message = (
         f"🟢 <b>THREE-CANDLE {label} PATTERN · BUY ALERT</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        "🕯️ <b>Pattern:</b> Large bullish → small bullish pause → compact third candle\\n"
+        "🕯️ <b>Pattern:</b> Large bullish impulse → two compact upper-range candles (green, red or doji)\\n"
         f"1️⃣ <b>First candle:</b> O ₹{float(first.get('open', 0)):.2f} · C ₹{float(first.get('close', 0)):.2f}\\n"
         f"2️⃣ <b>Second candle:</b> O ₹{float(second.get('open', 0)):.2f} · C ₹{float(second.get('close', 0)):.2f}\\n"
         f"3️⃣ <b>Third candle:</b> O ₹{float(third.get('open', 0)):.2f} · C ₹{float(third.get('close', 0)):.2f}\\n"

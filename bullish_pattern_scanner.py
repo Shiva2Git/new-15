@@ -46,19 +46,23 @@ def _extract_symbol_frame(data, ticker):
 
 
 def _match_three_candle_window(rows):
-    """Strictly match one impulse + two compact pause candles from chart_img references."""
+    """Match one strong bullish impulse followed by two tight candles near its high."""
     if rows is None or len(rows) != 3:
         return None
 
     candles = []
     for _, candle in rows.iterrows():
         op, high, low, close = (float(candle[k]) for k in ("Open", "High", "Low", "Close"))
-        if low <= 0 or high < low or not low <= min(op, close) <= max(op, close) <= high:
+        values = (op, high, low, close)
+        if not all(pd.notna(value) for value in values):
             return None
+        if low <= 0 or high <= low or not low <= min(op, close) <= max(op, close) <= high:
+            return None
+
         body = abs(close - op)
+        candle_range = high - low
         upper_wick = high - max(op, close)
         lower_wick = min(op, close) - low
-        candle_range = max(high - low, 0.000001)
         candles.append({
             "open": op, "high": high, "low": low, "close": close,
             "body": body, "range": candle_range,
@@ -67,30 +71,29 @@ def _match_three_candle_window(rows):
 
     first, second, third = candles
     impulse_body = first["body"]
+    if impulse_body <= 0:
+        return None
 
-    # Candle 1: decisive bullish impulse; a large upper wick is not accepted.
+    # Candle 1 must be a clear bullish impulse with no oversized wick.
     if first["close"] <= first["open"] or impulse_body < first["range"] * 0.60:
         return None
-    if first["upper_wick"] > impulse_body * 0.20:
+    if first["upper_wick"] > impulse_body * 0.18:
         return None
-    if first["lower_wick"] > impulse_body * 0.35:
-        return None
-
-    # Candle 2: small bullish pause with short wicks.
-    if second["close"] <= second["open"]:
-        return None
-    if second["body"] > impulse_body * 0.30 or second["range"] > impulse_body * 0.45:
-        return None
-    if second["upper_wick"] > impulse_body * 0.15 or second["lower_wick"] > impulse_body * 0.15:
+    if first["lower_wick"] > impulse_body * 0.30:
         return None
 
-    # Candle 3: compact pause; it may be red, green or doji, but not a long-wick candle.
-    if third["body"] > impulse_body * 0.30 or third["range"] > impulse_body * 0.45:
-        return None
-    if third["upper_wick"] > impulse_body * 0.15 or third["lower_wick"] > impulse_body * 0.15:
-        return None
+    # Candles 2 and 3 may be green, red or doji. Judge compactness and wick
+    # size against both the impulse and each candle's own range.
+    for pause in (second, third):
+        if pause["body"] > impulse_body * 0.30:
+            return None
+        if pause["range"] > impulse_body * 0.45:
+            return None
+        max_wick = min(impulse_body * 0.18, pause["range"] * 0.50)
+        if pause["upper_wick"] > max_wick or pause["lower_wick"] > max_wick:
+            return None
 
-    # Both pause candles must remain in the upper half of the impulse candle.
+    # Both pause candles must hold in the upper half of the impulse body.
     upper_half_floor = first["open"] + impulse_body * 0.50
     for pause in (second, third):
         if pause["low"] < upper_half_floor:
@@ -98,12 +101,20 @@ def _match_three_candle_window(rows):
         body_mid = (pause["open"] + pause["close"]) / 2
         if body_mid < first["open"] + impulse_body * 0.60:
             return None
+        # Reject pause candles that extend too far beyond the impulse high.
+        if pause["high"] > first["high"] + impulse_body * 0.20:
+            return None
+
+    # The two pause candles should form one compact base, not two separated moves.
+    gap = max(0.0, max(second["low"], third["low"]) - min(second["high"], third["high"]))
+    if gap > impulse_body * 0.15:
+        return None
 
     stamp = rows.index[-1]
     if hasattr(stamp, "to_pydatetime"):
         stamp = stamp.to_pydatetime()
     return {
-        "pattern": "Bullish impulse + small bullish pause + compact third candle",
+        "pattern": "Bullish impulse + two-candle compact upper-range base",
         "signal_time": stamp,
         "entry_reference": third["close"],
         "breakout_level": first["close"],
@@ -117,7 +128,6 @@ def _match_three_candle_window(rows):
         "second_candle": {k: second[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
         "third_candle": {k: third[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
     }
-
 
 def detect_three_candle_pattern(frame):
     """Compatibility helper: check the latest three completed candles only."""
@@ -202,7 +212,7 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """Scan every Nifty500 EQ stock for every three-candle match on the selected timeframe(s)."""
+    """Scan every Nifty500 EQ stock for every three-candle match on the selected timeframe."""
     from global_settings import get_selected_timeframes, TIMEFRAME_MINUTES, YFINANCE_INTERVALS
 
     now = datetime.now(IST)
