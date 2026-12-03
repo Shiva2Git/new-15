@@ -6,7 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from database import init_db, run_storage_maintenance
 from global_settings import get_global_settings
-from bullish_pattern_scanner import scan_bullish_patterns
+from bullish_pattern_scanner import scan_bullish_patterns, get_active_pattern_timeframes
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
 from bullish_reversal_monitor import monitor_bullish_reversal_watchlist
@@ -65,15 +65,17 @@ def scheduled_bullish_pattern_scan():
     if now.weekday() >= 5 or not (time(9, 15) <= now.time() <= time(15, 31)):
         return
     selected = get_selected_timeframes()
-    if not selected:
+    scheduled = get_active_pattern_timeframes(now)
+    active = [tf for tf in scheduled if tf in selected]
+    if not active:
         return
     try:
-        result = scan_bullish_patterns(timeframes=selected, send_alerts=True)
+        result = scan_bullish_patterns(timeframes=active, send_alerts=True)
         if result.get("alerts"):
-            logger.info("Bullish pattern scan %s: %s checked, %s Telegram alerts",
+            logger.info("Chart pattern scan %s: %s checked, %s Telegram alerts",
                         ",".join(result["timeframes"]), result["scanned"], result["alerts"])
     except Exception:
-        logger.exception("Bullish candle pattern scan failed")
+        logger.exception("Chart pattern scan failed")
 
 
 def scheduled_storage_maintenance():
