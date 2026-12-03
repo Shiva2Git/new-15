@@ -264,6 +264,26 @@ def init_db():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_pattern_reference_state_date ON pattern_reference_state(trade_date,timeframe)")
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS gapup_5m_pattern_alerts (
+                trade_date TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                company TEXT NOT NULL DEFAULT '',
+                signal_time TEXT NOT NULL,
+                pattern_type TEXT NOT NULL,
+                previous_close REAL NOT NULL,
+                gap_open REAL NOT NULL,
+                candle1_json TEXT NOT NULL,
+                candle2_json TEXT NOT NULL,
+                candle3_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(trade_date, symbol)
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -1115,3 +1135,61 @@ def save_pattern_reference_state(symbol, timeframe, trade_date, candle):
         """, (str(symbol).upper(),str(timeframe),str(trade_date),
               str(stamp),float(candle["Open"]),float(candle["High"]),float(candle["Low"]),
               float(candle["Close"]),int(candle["Volume"] or 0),now))
+
+
+def claim_gapup_5m_pattern_alert(alert):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT status, updated_at FROM gapup_5m_pattern_alerts WHERE trade_date=? AND symbol=?",
+            (str(alert["trade_date"]), str(alert["symbol"]).upper()),
+        ).fetchone()
+        if existing and existing["status"] == "sent":
+            return False
+        if existing and existing["status"] == "sending":
+            try:
+                updated = datetime.fromisoformat(existing["updated_at"])
+                if (datetime.now(IST) - updated).total_seconds() < 600:
+                    return False
+            except ValueError:
+                pass
+        conn.execute("""
+            INSERT INTO gapup_5m_pattern_alerts (
+                trade_date,symbol,company,signal_time,pattern_type,previous_close,gap_open,
+                candle1_json,candle2_json,candle3_json,status,error,created_at,updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,'sending','',?,?)
+            ON CONFLICT(trade_date,symbol) DO UPDATE SET
+                company=excluded.company,signal_time=excluded.signal_time,
+                pattern_type=excluded.pattern_type,previous_close=excluded.previous_close,
+                gap_open=excluded.gap_open,candle1_json=excluded.candle1_json,
+                candle2_json=excluded.candle2_json,candle3_json=excluded.candle3_json,
+                status='sending',error='',updated_at=excluded.updated_at
+        """, (
+            str(alert["trade_date"]), str(alert["symbol"]).upper(), str(alert.get("company", "")),
+            str(alert["signal_time"]), str(alert["pattern_type"]), float(alert["previous_close"]),
+            float(alert["gap_open"]), str(alert["candle1_json"]), str(alert["candle2_json"]),
+            str(alert["candle3_json"]), now, now,
+        ))
+        return True
+
+
+def finish_gapup_5m_pattern_alert(trade_date, symbol, status, error=""):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("""
+            UPDATE gapup_5m_pattern_alerts
+            SET status=?,error=?,updated_at=?
+            WHERE trade_date=? AND symbol=?
+        """, (str(status), str(error)[:1000], now, str(trade_date), str(symbol).upper()))
+
+
+def get_gapup_5m_pattern_alerts(trade_date=None):
+    init_db()
+    day = trade_date or datetime.now(IST).date().isoformat()
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM gapup_5m_pattern_alerts WHERE trade_date=? ORDER BY signal_time,symbol",
+            (str(day),),
+        ).fetchall()
+    return [dict(row) for row in rows]

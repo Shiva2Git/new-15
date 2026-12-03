@@ -306,3 +306,32 @@ def send_intraday_15m_gain_alert(alert):
         "⚠️ Research alert only. A gain-range match is not an independently confirmed entry or a guaranteed buy signal; no order is placed."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
+
+
+def send_gapup_5m_pattern_alert(alert):
+    import html
+    url, chat_id, token = _telegram_api("sendMessage")
+    symbol = html.escape(str(alert.get("symbol", "")))
+    company = html.escape(str(alert.get("company", symbol)))
+    candles = alert.get("candles", [])
+    lines = []
+    for index, candle in enumerate(candles, start=1):
+        lines.append(
+            f"🕯️ <b>Candle {index}:</b> O ₹{float(candle['open']):.2f} · "
+            f"H ₹{float(candle['high']):.2f} · L ₹{float(candle['low']):.2f} · "
+            f"C ₹{float(candle['close']):.2f}"
+        )
+    pattern = "Third candle sweeps the second candle low and rejects" if alert.get("swept_second_low") else "Third candle shows lower-wick rejection without sweeping the second candle low"
+    message = (
+        "🟢 <b>GAP-UP 5-MINUTE BUY PATTERN</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"📈 <b>Opening gap-up:</b> <code>{float(alert['gap_pct']):.2f}%</code>\n"
+        f"💹 <b>Previous close:</b> <code>₹{float(alert['previous_close']):.2f}</code>\n"
+        f"🚀 <b>First 5m open:</b> <code>₹{float(alert['gap_open']):.2f}</code>\n"
+        f"🧩 <b>Pattern:</b> {html.escape(pattern)}\n"
+        f"📊 <b>Third-candle close location:</b> <code>{float(alert['third_close_location_pct']):.1f}%</code> from its low\n\n"
+        + "\n".join(lines)
+        + f"\n\n🕒 <b>Confirmed:</b> <code>{html.escape(str(alert['signal_time']))}</code> IST\n"
+        "⚠️ Research alert only. No broker order is placed; verify liquidity, price and risk manually."
+    )
+    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 def normalize_candle_rows(raw_rows, timezone):
     normalized = []
     for raw in raw_rows or []:

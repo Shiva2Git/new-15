@@ -33,5 +33,27 @@ def start_scheduler():
         id="daily_storage_maintenance",
         **common,
     )
+    _scheduler.add_job(
+        scheduled_gapup_5m_pattern_scan,
+        "cron",
+        day_of_week="mon-fri",
+        hour=9,
+        minute="32,35,38",
+        id="gapup_5m_pattern_scan",
+        **common,
+    )
     _scheduler.start()
     return _scheduler
+
+
+def scheduled_gapup_5m_pattern_scan():
+    from gapup_5m_pattern import scan_gapup_5m_patterns
+    try:
+        result = scan_gapup_5m_patterns()
+        logger.info(
+            "Gap-up 5m pattern scan: %s/%s stocks checked, %s matches, %s Telegram alerts, %s errors",
+            result["scanned"], result["universe_count"], len(result["matches"]),
+            result["alerts_sent"], len(result["errors"]),
+        )
+    except Exception:
+        logger.exception("Scheduled gap-up 5m pattern scan failed")
