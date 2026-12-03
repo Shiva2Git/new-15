@@ -110,66 +110,108 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """Scan the selected session's active timeframes; after close scan the full day's 3 TFs."""
+    """Selected 5m pattern scans and/or higher-timeframe close levels confirmed by later 5m closes."""
+    from global_settings import get_selected_timeframes
     now = datetime.now(IST)
     selected_day = now.date() if trade_date is None else (
+        trade_date.date() if isinstance(trade_date, datetime) else
         trade_date if isinstance(trade_date, date) else date.fromisoformat(str(trade_date))
     )
     if selected_day.weekday() >= 5:
         raise ValueError("Selected date is a weekend; choose an NSE trading day.")
     if selected_day > now.date():
         raise ValueError("Future dates cannot be scanned.")
-
-    if timeframes is not None:
-        active = {key: TIMEFRAMES[key] for key in timeframes if key in TIMEFRAMES}
-    elif selected_day != now.date() or now.time() > time(15, 31):
-        active = TIMEFRAMES.copy()
-    else:
-        active = get_active_pattern_timeframes(now)
+    names = list(timeframes) if timeframes is not None else list(get_selected_timeframes())
+    active = {tf: TIMEFRAMES[tf] for tf in names if tf in TIMEFRAMES}
     if not active:
-        raise ValueError("Pattern scan runs 9:15–10:00 on 5m, then 10:01–15:31 on 15m + 1h.")
+        raise ValueError("Select at least one timeframe in Global Settings.")
     universe = load_nifty500()
     if not universe:
         raise RuntimeError("Nifty 500 EQ universe is unavailable.")
     metadata = {row["ticker"]: row for row in universe}
     tickers = list(metadata)
-    total, done, alerts, matches = len(tickers) * len(active), 0, 0, []
+    need_5m = "5m" in active or any(tf in active for tf in ("15m","1h"))
+    total = len(tickers) * (1 + sum(1 for tf in active if tf != "5m")) if need_5m else len(tickers)
+    done, alerts, matches = 0, 0, []
     start, end = selected_day.isoformat(), (selected_day + timedelta(days=1)).isoformat()
     is_today = selected_day == now.date()
 
-    for timeframe, (interval, minutes) in active.items():
-        for offset in range(0, len(tickers), BATCH_SIZE):
-            batch = tickers[offset:offset + BATCH_SIZE]
-            prices = _download_batch(batch, interval, start, end)
-            for ticker in batch:
-                done += 1
-                if progress_callback:
-                    progress_callback(done, total)
-                frame = _extract_symbol_frame(prices, ticker)
-                if frame is None:
-                    continue
-                frame = frame[frame.index.date == selected_day]
-                if is_today:
-                    frame = frame[frame.index + pd.to_timedelta(minutes, unit="m") <= now]
-                if frame.empty:
-                    continue
-                # Price and volume filters apply to each candidate signal candle.
-                for signal in detect_bullish_continuations(frame):
-                    if not MIN_PRICE <= float(signal["close"]) <= MAX_PRICE:
-                        continue
-                    info = metadata[ticker]
-                    row = {"symbol": info["symbol"], "company": info.get("company", ""),
-                           "timeframe": timeframe, "price": float(signal["close"]), **signal}
-                    matches.append(row)
-                    if send_alerts:
-                        stamp = signal["signal_time"].isoformat()
-                        key = f"pattern_breakout_sent:{selected_day}:{row['symbol']}:{timeframe}:{stamp}"
-                        if get_app_setting(key, "0") != "1":
-                            try:
-                                send_pattern_breakout_alert(row)
-                                set_app_setting(key, "1")
-                                alerts += 1
-                            except Exception:
-                                logger.exception("Telegram alert failed: %s %s", row["symbol"], timeframe)
-    matches.sort(key=lambda x: (x["timeframe"], x["symbol"], str(x["signal_time"])))
-    return {"scanned": done, "alerts": alerts, "results": matches, "timeframes": list(active)}
+    def only_completed(frame, minutes):
+        if frame is None:
+            return None
+        frame = frame[frame.index.date == selected_day]
+        if is_today:
+            frame = frame[frame.index + pd.to_timedelta(minutes, unit="m") <= now]
+        return frame
+
+    def record(ticker, tf, signal):
+        nonlocal alerts
+        if not MIN_PRICE <= float(signal["close"]) <= MAX_PRICE:
+            return
+        info = metadata[ticker]
+        row = {"symbol":info["symbol"],"company":info.get("company",""),"timeframe":tf,
+               "price":float(signal["close"]),**signal}
+        matches.append(row)
+        if send_alerts:
+            stamp = signal["signal_time"].isoformat()
+            key = f"pattern_breakout_sent:{selected_day}:{row['symbol']}:{tf}:{stamp}"
+            if get_app_setting(key,"0") != "1":
+                try:
+                    send_pattern_breakout_alert(row)
+                    set_app_setting(key,"1")
+                    alerts += 1
+                except Exception:
+                    logger.exception("Telegram alert failed: %s %s",row["symbol"],tf)
+
+    for offset in range(0,len(tickers),BATCH_SIZE):
+        batch=tickers[offset:offset+BATCH_SIZE]
+        five_data=_download_batch(batch,"5m",start,end) if need_5m else None
+        ref_data={}
+        for tf in active:
+            if tf != "5m":
+                ref_data[tf]=_download_batch(batch,TIMEFRAMES[tf][0],start,end)
+        for ticker in batch:
+            five=only_completed(_extract_symbol_frame(five_data,ticker),5) if need_5m else None
+            if "5m" in active:
+                done+=1
+                if progress_callback: progress_callback(done,total)
+                for signal in detect_bullish_continuations(five):
+                    record(ticker,"5m",signal)
+            for tf in active:
+                if tf=="5m": continue
+                done+=1
+                if progress_callback: progress_callback(done,total)
+                ref=only_completed(_extract_symbol_frame(ref_data[tf],ticker),TIMEFRAMES[tf][1])
+                if ref is None or ref.empty or five is None or five.empty: continue
+                # Persist the latest completed reference candle so state survives scheduler restarts.
+                latest=ref.iloc[-1]
+                try:
+                    from database import save_pattern_reference_state
+                    save_pattern_reference_state(metadata[ticker]["symbol"],tf,selected_day,latest)
+                except Exception:
+                    logger.exception("Could not persist %s reference candle for %s",tf,ticker)
+                refs=ref.reset_index()
+                five_rows=five.reset_index()
+                for _,reference in refs.iterrows():
+                    ref_time=reference["Datetime"]
+                    level=float(reference["Close"])
+                    eligible=five_rows[five_rows["Datetime"] >= ref_time+pd.Timedelta(minutes=TIMEFRAMES[tf][1])]
+                    if eligible.empty: continue
+                    previous=level
+                    for _,candle in eligible.iterrows():
+                        close=float(candle["Close"])
+                        volume=int(candle["Volume"] or 0)
+                        if close>level and previous<=level and volume>MIN_VOLUME:
+                            stamp=candle["Datetime"]
+                            if hasattr(stamp,"to_pydatetime"): stamp=stamp.to_pydatetime()
+                            record(ticker,tf,{
+                                "pattern":f"{tf} candle close breakout confirmed by 5m close",
+                                "breakout_level":level,"reference_close":level,"reference_time":ref_time,
+                                "entry_reference":close,"volume":volume,"signal_time":stamp,
+                                "open":float(candle["Open"]),"high":float(candle["High"]),
+                                "low":float(candle["Low"]),"close":close,"stop_reference":float(candle["Low"]),
+                            })
+                            break
+                        previous=close
+    matches.sort(key=lambda x:(x["timeframe"],x["symbol"],str(x["signal_time"])))
+    return {"scanned":done,"alerts":alerts,"results":matches,"timeframes":list(active)}

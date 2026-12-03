@@ -4,9 +4,8 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from database import get_app_setting, init_db, save_scan, run_storage_maintenance
+from database import init_db, run_storage_maintenance
 from global_settings import get_global_settings
-from scanner import scan_nifty500
 from bullish_pattern_scanner import scan_bullish_patterns, get_active_pattern_timeframes
 from fib_monitor import monitor_fibonacci_watchlist
 from opening_range_monitor import monitor_opening_range_watchlist
@@ -18,31 +17,6 @@ IST = ZoneInfo("Asia/Kolkata")
 _scheduler = None
 logger = logging.getLogger(__name__)
 
-
-def scheduled_scan():
-    now = datetime.now(IST)
-    if now.weekday() >= 5:
-        return
-    try:
-        settings = get_global_settings()
-        scan_key = (
-            f"global_scan_done:{now.date().isoformat()}:{settings['timeframe']}:"
-            f"{settings['min_gain_pct']:.4f}:{settings['max_gain_pct']:.4f}:{settings['gain_mode']}"
-        )
-        if get_app_setting(scan_key, "0") == "1":
-            return
-        rows, scanned = scan_nifty500(
-            min_gain_pct=settings["min_gain_pct"], max_gain_pct=settings["max_gain_pct"],
-            gain_mode=settings["gain_mode"], timeframe=settings["timeframe"],
-        )
-        save_scan(rows, scanned, "scheduler",
-                  message=f"Scheduled opening scan · {settings['timeframe']} · gain {settings['min_gain_pct']:.2f}%–{settings['max_gain_pct']:.2f}%")
-        from database import set_app_setting
-        set_app_setting(scan_key, "1")
-        logger.info("Scheduled opening scan: %s scanned, %s selected", scanned, len(rows))
-    except Exception:
-        logger.exception("Scheduled opening scan failed")
-        save_scan([], 0, "scheduler", status="error", message="Scheduled scan failed; see application logs.")
 
 
 def scheduled_fibonacci_monitor():
@@ -119,7 +93,6 @@ def start_scheduler():
     init_db()
     _scheduler = BackgroundScheduler(timezone=IST, daemon=True)
     common = {"replace_existing": True, "max_instances": 1, "coalesce": True, "misfire_grace_time": 60}
-    _scheduler.add_job(scheduled_scan, "interval", minutes=1, id="nifty500_opening_scan", **common)
     # Run pattern scan on 5-minute boundaries to avoid repeated downloads of unchanged candles.
     _scheduler.add_job(scheduled_bullish_pattern_scan, "cron", day_of_week="mon-fri", minute="*/5", second=10,
                        id="bullish_pattern_scanner", **common)

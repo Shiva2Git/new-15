@@ -254,6 +254,16 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_intraday_gain_logs_date ON intraday_15m_gain_scan_logs(trade_date, started_at)")
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS pattern_reference_state (
+                symbol TEXT NOT NULL, timeframe TEXT NOT NULL, trade_date TEXT NOT NULL,
+                candle_time TEXT NOT NULL, candle_open REAL NOT NULL, candle_high REAL NOT NULL,
+                candle_low REAL NOT NULL, candle_close REAL NOT NULL,
+                candle_volume INTEGER NOT NULL DEFAULT 0, last_5m_candle_time TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL, PRIMARY KEY(symbol,timeframe,trade_date)
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_pattern_reference_state_date ON pattern_reference_state(trade_date,timeframe)")
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 trade_date TEXT NOT NULL,
@@ -1083,3 +1093,25 @@ def get_historical_1h_context_symbols(min_candles=24, source=None, through_date=
         ).fetchall()
     return [row["symbol"] for row in rows]
 
+
+
+def save_pattern_reference_state(symbol, timeframe, trade_date, candle):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    stamp = candle.name
+    if hasattr(stamp, "to_pydatetime"):
+        stamp = stamp.to_pydatetime()
+    if hasattr(stamp, "isoformat"):
+        stamp = stamp.isoformat()
+    with connection() as conn:
+        conn.execute("""
+            INSERT INTO pattern_reference_state
+            (symbol,timeframe,trade_date,candle_time,candle_open,candle_high,candle_low,candle_close,candle_volume,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(symbol,timeframe,trade_date) DO UPDATE SET
+                candle_time=excluded.candle_time,candle_open=excluded.candle_open,
+                candle_high=excluded.candle_high,candle_low=excluded.candle_low,
+                candle_close=excluded.candle_close,candle_volume=excluded.candle_volume,
+                updated_at=excluded.updated_at
+        """, (str(symbol).upper(),str(timeframe),str(trade_date),
+              str(stamp),float(candle["Open"]),float(candle["High"]),float(candle["Low"]),
+              float(candle["Close"]),int(candle["Volume"] or 0),now))
