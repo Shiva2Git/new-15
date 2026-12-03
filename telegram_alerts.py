@@ -473,17 +473,20 @@ def send_three_candle_pattern_alert(alert):
     signal_end = signal_time + timedelta(minutes=minutes) if signal_time is not None else alert.get("signal_end")
     signal_text = html.escape(str(signal_end or signal_time))
     first, second, third = (alert.get(k, {}) for k in ("first_candle", "second_candle", "third_candle"))
+    count = int(alert.get("manipulation_count", 2) or 2)
     message = (
-        f"🟢 <b>THREE-CANDLE {label} PATTERN · BUY ALERT</b>\\n\\n"
+        f"🟢 <b>BULLISH MANIPULATION {label} PATTERN · BUY ALERT</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
-        "🕯️ <b>Pattern:</b> Large bullish impulse → two compact upper-range candles (green, red or doji)\\n"
-        f"1️⃣ <b>First candle:</b> O ₹{float(first.get('open', 0)):.2f} · C ₹{float(first.get('close', 0)):.2f}\\n"
-        f"2️⃣ <b>Second candle:</b> O ₹{float(second.get('open', 0)):.2f} · C ₹{float(second.get('close', 0)):.2f}\\n"
-        f"3️⃣ <b>Third candle:</b> O ₹{float(third.get('open', 0)):.2f} · C ₹{float(third.get('close', 0)):.2f}\\n"
-        f"💰 <b>BUY reference:</b> <code>₹{float(alert.get('entry_reference', 0)):.2f}</code>\\n"
-        f"🛑 <b>Pattern low:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
-        f"🕒 <b>Third candle completed:</b> <code>{signal_text}</code> IST\\n\\n"
-        f"All three candles are completed {label.lower()} candles. No additional timeframe breakout is required.\\n"
-        "⚠️ Research alert only. No broker order is placed; verify live price, liquidity and risk manually."
+        f"🕯️ <b>Pattern:</b> Strong buyer impulse → {count} controlled manipulation candles\\n"
+        f"1️⃣ <b>Impulse:</b> O ₹{float(first.get('open', 0)):.2f} · C ₹{float(first.get('close', 0)):.2f}\\n"
+        f"2️⃣ <b>Phase candle 1:</b> O ₹{float(second.get('open', 0)):.2f} · C ₹{float(second.get('close', 0)):.2f}\\n"
+        f"3️⃣ <b>Phase candle 2:</b> O ₹{float(third.get('open', 0)):.2f} · C ₹{float(third.get('close', 0)):.2f}\\n"
+        f"💰 <b>Latest phase close:</b> <code>₹{float(alert.get('entry_reference', 0)):.2f}</code>\\n"
+        f"📈 <b>Manipulation high:</b> <code>₹{float(alert.get('breakout_level', 0)):.2f}</code>\\n"
+        f"🛑 <b>Manipulation low:</b> <code>₹{float(alert.get('stop_reference', 0)):.2f}</code>\\n"
+        f"🕒 <b>Last phase candle completed:</b> <code>{signal_text}</code> IST\\n\\n"
+        "The phase may contain two or more completed candles of either colour. "
+        "This is a pattern-formation alert, not a confirmed breakout or broker order.\\n"
+        "⚠️ Research alert only. Verify live price, liquidity and risk manually."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})

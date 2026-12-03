@@ -1,17 +1,20 @@
 import pandas as pd
 
-from bullish_pattern_scanner import detect_three_candle_pattern, detect_three_candle_patterns
+from bullish_pattern_scanner import (
+    detect_bullish_manipulation_patterns,
+    detect_three_candle_pattern,
+    detect_three_candle_patterns,
+)
 
 
 def frame(rows):
     return pd.DataFrame(
-        rows,
-        columns=["Open", "High", "Low", "Close", "Volume"],
+        rows, columns=["Open", "High", "Low", "Close", "Volume"],
         index=pd.date_range("2026-12-01 09:15", periods=len(rows), freq="5min", tz="Asia/Kolkata"),
     ).rename_axis("Datetime")
 
 
-def valid_reference_shape():
+def valid_rows():
     return [
         (100.0, 111.0, 99.0, 110.0, 50000),
         (109.5, 110.0, 108.7, 109.0, 18000),
@@ -19,37 +22,42 @@ def valid_reference_shape():
     ]
 
 
-def test_accepts_red_pause_and_doji_third_candle():
-    result = detect_three_candle_pattern(frame(valid_reference_shape()))
+def test_matches_two_candle_manipulation_with_mixed_colours():
+    result = detect_three_candle_pattern(frame(valid_rows()))
     assert result is not None
+    assert result["manipulation_count"] == 2
     assert result["second_candle"]["close"] < result["second_candle"]["open"]
-    assert result["third_candle"]["close"] == result["third_candle"]["open"]
 
 
-def test_rejects_oversized_pause_wick():
-    rows = valid_reference_shape()
-    rows[1] = (109.5, 112.0, 108.7, 109.0, 18000)
-    assert detect_three_candle_pattern(frame(rows)) is None
-
-
-def test_rejects_deep_pullback_below_upper_half():
-    rows = valid_reference_shape()
-    rows[1] = (109.5, 110.0, 104.5, 109.0, 18000)
-    assert detect_three_candle_pattern(frame(rows)) is None
-
-
-def test_rejects_pause_candle_that_is_too_wide():
-    rows = valid_reference_shape()
-    rows[2] = (109.1, 112.0, 107.0, 109.1, 22001)
-    assert detect_three_candle_pattern(frame(rows)) is None
-
-
-def test_scans_all_consecutive_three_candle_windows():
-    first = valid_reference_shape()
-    rows = first + [
-        (109.2, 109.7, 108.8, 109.3, 21000),
-        (109.3, 109.8, 108.9, 109.2, 22000),
-        (109.2, 109.6, 108.8, 109.1, 23000),
+def test_accepts_more_than_two_manipulation_candles():
+    rows = valid_rows() + [
+        (109.1, 109.6, 108.8, 109.3, 24000),
+        (109.3, 109.7, 108.9, 109.2, 25000),
     ]
+    matches = detect_bullish_manipulation_patterns(frame(rows))
+    assert len(matches) == 1
+    assert matches[0]["manipulation_count"] == 4
+
+
+def test_accepts_wick_probe_when_close_recovers():
+    rows = valid_rows()
+    rows[1] = (109.5, 110.0, 107.5, 109.0, 18000)
+    assert detect_three_candle_pattern(frame(rows)) is not None
+
+
+def test_rejects_manipulation_close_that_loses_buyer_control():
+    rows = valid_rows()
+    rows[1] = (109.5, 110.0, 99.0, 101.0, 18000)
+    assert detect_three_candle_pattern(frame(rows)) is None
+
+
+def test_rejects_pause_bar_that_expands_like_another_impulse():
+    rows = valid_rows()
+    rows[2] = (109.1, 115.0, 108.5, 114.5, 22001)
+    assert detect_three_candle_pattern(frame(rows)) is None
+
+
+def test_legacy_list_api_returns_variable_length_matches():
+    rows = valid_rows() + [(109.2, 109.7, 108.8, 109.3, 23000)]
     matches = detect_three_candle_patterns(frame(rows))
-    assert len(matches) >= 1
+    assert matches and matches[0]["manipulation_count"] == 3

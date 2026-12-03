@@ -45,107 +45,125 @@ def _extract_symbol_frame(data, ticker):
     return frame.sort_index()
 
 
-def _match_three_candle_window(rows):
-    """Match one strong bullish impulse followed by two tight candles near its high."""
-    if rows is None or len(rows) != 3:
+def _candle_record(candle):
+    """Normalize OHLC data without imposing arbitrary wick-size limits."""
+    op, high, low, close = (float(candle[k]) for k in ("Open", "High", "Low", "Close"))
+    if not all(pd.notna(v) for v in (op, high, low, close)):
+        return None
+    if low <= 0 or high <= low or not low <= min(op, close) <= max(op, close) <= high:
+        return None
+    return {"open": op, "high": high, "low": low, "close": close,
+            "body": abs(close-op), "range": high-low,
+            "upper_wick": high-max(op,close), "lower_wick": min(op,close)-low}
+
+
+def _is_bullish_impulse(candle, previous_rows=None):
+    """Identify a buyer-led expansion; a long wick by itself is not disqualifying."""
+    if candle["close"] <= candle["open"] or candle["body"] <= 0:
+        return False
+    if candle["body"] < candle["range"] * 0.55:
+        return False
+    if previous_rows is not None and len(previous_rows) >= 3:
+        prior_ranges = (pd.to_numeric(previous_rows["High"], errors="coerce")
+                        - pd.to_numeric(previous_rows["Low"], errors="coerce")).dropna()
+        if len(prior_ranges) >= 3 and candle["range"] < float(prior_ranges.tail(5).median()) * 1.25:
+            return False
+    return True
+
+
+def _is_manipulation_candle(candle, impulse):
+    """Allow green/red/doji candles and wick probes while closes defend the impulse."""
+    body = impulse["body"]
+    if candle["body"] > body * 0.70 or candle["range"] > body * 0.95:
+        return False
+    if candle["close"] < impulse["open"] + body * 0.15:
+        return False
+    # A close above the impulse high is breakout, not part of the pause.
+    # A wick may sweep above the high and close back inside.
+    if candle["close"] > impulse["high"]:
+        return False
+    if candle["high"] > impulse["high"] + body * 0.35:
+        return False
+    return True
+
+
+def _build_manipulation_setup(rows, impulse_index, phase_end):
+    phase = rows.iloc[impulse_index+1:phase_end+1]
+    impulse = _candle_record(rows.iloc[impulse_index])
+    records = [_candle_record(row) for _, row in phase.iterrows()]
+    if impulse is None or len(records) < 2 or any(x is None for x in records):
         return None
 
-    candles = []
-    for _, candle in rows.iterrows():
-        op, high, low, close = (float(candle[k]) for k in ("Open", "High", "Low", "Close"))
-        values = (op, high, low, close)
-        if not all(pd.notna(value) for value in values):
-            return None
-        if low <= 0 or high <= low or not low <= min(op, close) <= max(op, close) <= high:
-            return None
+    def stamp(index):
+        value = rows.index[index]
+        return value.to_pydatetime() if hasattr(value, "to_pydatetime") else value
 
-        body = abs(close - op)
-        candle_range = high - low
-        upper_wick = high - max(op, close)
-        lower_wick = min(op, close) - low
-        candles.append({
-            "open": op, "high": high, "low": low, "close": close,
-            "body": body, "range": candle_range,
-            "upper_wick": upper_wick, "lower_wick": lower_wick,
-        })
-
-    first, second, third = candles
-    impulse_body = first["body"]
-    if impulse_body <= 0:
-        return None
-
-    # Candle 1 must be a clear bullish impulse with no oversized wick.
-    if first["close"] <= first["open"] or impulse_body < first["range"] * 0.60:
-        return None
-    if first["upper_wick"] > impulse_body * 0.18:
-        return None
-    if first["lower_wick"] > impulse_body * 0.30:
-        return None
-
-    # Candles 2 and 3 may be green, red or doji. Judge compactness and wick
-    # size against both the impulse and each candle's own range.
-    for pause in (second, third):
-        if pause["body"] > impulse_body * 0.30:
-            return None
-        if pause["range"] > impulse_body * 0.45:
-            return None
-        max_wick = min(impulse_body * 0.18, pause["range"] * 0.50)
-        if pause["upper_wick"] > max_wick or pause["lower_wick"] > max_wick:
-            return None
-
-    # Both pause candles must hold in the upper half of the impulse body.
-    upper_half_floor = first["open"] + impulse_body * 0.50
-    for pause in (second, third):
-        if pause["low"] < upper_half_floor:
-            return None
-        body_mid = (pause["open"] + pause["close"]) / 2
-        if body_mid < first["open"] + impulse_body * 0.60:
-            return None
-        # Reject pause candles that extend too far beyond the impulse high.
-        if pause["high"] > first["high"] + impulse_body * 0.20:
-            return None
-
-    # The two pause candles should form one compact base, not two separated moves.
-    gap = max(0.0, max(second["low"], third["low"]) - min(second["high"], third["high"]))
-    if gap > impulse_body * 0.15:
-        return None
-
-    stamp = rows.index[-1]
-    if hasattr(stamp, "to_pydatetime"):
-        stamp = stamp.to_pydatetime()
+    last = records[-1]
+    phase_candles = [{**item, "time": stamp(impulse_index+n)}
+                     for n, item in enumerate(records, start=1)]
     return {
-        "pattern": "Bullish impulse + two-candle compact upper-range base",
-        "signal_time": stamp,
-        "entry_reference": third["close"],
-        "breakout_level": first["close"],
-        "stop_reference": min(first["low"], second["low"], third["low"]),
-        "reference_candle_1_time": rows.index[0],
-        "reference_candle_2_time": rows.index[1],
-        "setup_time": stamp,
-        "open": third["open"], "high": third["high"], "low": third["low"],
-        "close": third["close"], "volume": int(float(rows.iloc[2]["Volume"] or 0)),
-        "first_candle": {k: first[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
-        "second_candle": {k: second[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
-        "third_candle": {k: third[k] for k in ("open", "high", "low", "close", "upper_wick", "lower_wick")},
+        "pattern": f"Bullish impulse + {len(records)}-candle manipulation phase",
+        "signal_time": stamp(phase_end), "entry_reference": last["close"],
+        "breakout_level": max(x["high"] for x in records),
+        "stop_reference": min(x["low"] for x in records),
+        "reference_candle_1_time": stamp(impulse_index),
+        "reference_candle_2_time": stamp(impulse_index+1),
+        "setup_time": stamp(phase_end),
+        "open": last["open"], "high": last["high"], "low": last["low"],
+        "close": last["close"], "volume": int(float(phase.iloc[-1]["Volume"] or 0)),
+        "manipulation_count": len(records), "manipulation_candles": phase_candles,
+        "first_candle": impulse, "second_candle": records[0],
+        "third_candle": records[1],
     }
 
-def detect_three_candle_pattern(frame):
-    """Compatibility helper: check the latest three completed candles only."""
-    if frame is None or len(frame) < 3:
+
+def detect_bullish_manipulation_patterns(frame, min_manipulation=2, max_manipulation=8):
+    """Find bullish impulses followed by a variable 2–8 candle manipulation phase."""
+    if frame is None or len(frame) < min_manipulation + 1:
+        return []
+    rows = frame.sort_index()
+    matches = []
+    index = 0
+    while index < len(rows) - min_manipulation:
+        impulse = _candle_record(rows.iloc[index])
+        prior = rows.iloc[max(0, index-5):index]
+        if impulse is None or not _is_bullish_impulse(impulse, prior):
+            index += 1
+            continue
+        phase_end = index
+        limit = min(len(rows), index + max_manipulation + 1)
+        for candidate_index in range(index+1, limit):
+            candidate = _candle_record(rows.iloc[candidate_index])
+            if candidate is None or not _is_manipulation_candle(candidate, impulse):
+                break
+            phase_end = candidate_index
+        if phase_end - index >= min_manipulation:
+            result = _build_manipulation_setup(rows, index, phase_end)
+            if result:
+                matches.append(result)
+            index = phase_end + 1
+        else:
+            index += 1
+    return matches
+
+
+def _match_three_candle_window(rows):
+    """Backward-compatible helper for exactly two manipulation candles."""
+    if rows is None or len(rows) != 3:
         return None
-    return _match_three_candle_window(frame.iloc[-3:])
+    found = detect_bullish_manipulation_patterns(rows, min_manipulation=2, max_manipulation=2)
+    return found[0] if found else None
+
+
+def detect_three_candle_pattern(frame):
+    """Backward-compatible helper; now detects a variable-length manipulation phase."""
+    found = detect_bullish_manipulation_patterns(frame)
+    return found[-1] if found else None
 
 
 def detect_three_candle_patterns(frame):
-    """Find every consecutive three-candle match in the supplied session."""
-    if frame is None or len(frame) < 3:
-        return []
-    matches = []
-    for end in range(2, len(frame)):
-        setup = _match_three_candle_window(frame.iloc[end - 2:end + 1])
-        if setup:
-            matches.append(setup)
-    return matches
+    """Backward-compatible scanner entry point for variable-length patterns."""
+    return detect_bullish_manipulation_patterns(frame)
 
 
 def detect_bullish_continuations(frame):
@@ -212,7 +230,7 @@ def _download_batch(tickers, interval, start, end):
 
 
 def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=False, timeframes=None):
-    """Scan every Nifty500 EQ stock for every three-candle match on the selected timeframe."""
+    """Scan Nifty 500 EQ stocks for bullish impulse/manipulation patterns."""
     from global_settings import get_selected_timeframes, TIMEFRAME_MINUTES, YFINANCE_INTERVALS
 
     now = datetime.now(IST)
