@@ -10,7 +10,7 @@ from scanner import load_nifty500
 # Telegram alert function is imported lazily after a valid three-candle setup is found.
 
 IST = ZoneInfo("Asia/Kolkata")
-TIMEFRAMES = {"5m": ("5m", 5), "15m": ("15m", 15), "1h": ("60m", 60)}
+TIMEFRAMES = {"15m": ("15m", 15)}
 MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 100.0, 3000.0, 10000, 40
 logger = logging.getLogger(__name__)
 
