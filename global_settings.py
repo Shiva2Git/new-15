@@ -3,6 +3,10 @@ from database import get_app_setting, set_app_setting
 TIMEFRAME_OPTIONS = ("5m", "15m", "1h")
 DEFAULT_SELECTED_TIMEFRAMES = ("5m", "15m", "1h")
 
+# Shared interval mappings used by charting and candle-data providers.
+YFINANCE_INTERVALS = {"5m": "5m", "15m": "15m", "1h": "60m"}
+TIMEFRAME_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
+
 def get_selected_timeframes():
     raw = get_app_setting("pattern_selected_timeframes", ",".join(DEFAULT_SELECTED_TIMEFRAMES))
     selected = tuple(x.strip() for x in str(raw).split(",") if x.strip() in TIMEFRAME_OPTIONS)
