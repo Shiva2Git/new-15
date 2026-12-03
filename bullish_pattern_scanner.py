@@ -11,7 +11,7 @@ from scanner import load_nifty500
 
 IST = ZoneInfo("Asia/Kolkata")
 TIMEFRAMES = {"5m": ("5m", 5), "15m": ("15m", 15), "1h": ("60m", 60)}
-MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 100.0, 3000.0, 10000, 40
+MIN_PRICE, MAX_PRICE, MIN_VOLUME, BATCH_SIZE = 150.0, 3009.0, 10000, 40
 logger = logging.getLogger(__name__)
 
 
@@ -260,10 +260,16 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
                     if is_today and signal_end > now:
                         continue
 
+                    # Stock price filter applies to the completed third candle close.
+                    # This keeps the universe scan broad but only accepts stocks priced ₹150–₹3009.
+                    signal_price = float(setup["close"])
+                    if not MIN_PRICE <= signal_price <= MAX_PRICE:
+                        continue
+
                     info = metadata[ticker]
                     row = {
                         "symbol": info["symbol"], "company": info.get("company", ""),
-                        "timeframe": tf, "price": float(setup["close"]),
+                        "timeframe": tf, "price": signal_price,
                         "signal_end": signal_end, **setup,
                     }
                     matches.append(row)

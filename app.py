@@ -8,7 +8,7 @@ import streamlit as st
 
 from database import init_db
 from scheduler import start_scheduler
-from bullish_pattern_scanner import scan_bullish_patterns
+from bullish_pattern_scanner import scan_bullish_patterns, MIN_PRICE, MAX_PRICE
 from global_settings import get_selected_timeframes
 from stock_chart import fetch_selected_stock_candles
 
@@ -39,6 +39,7 @@ with st.sidebar:
     selected_timeframes = get_selected_timeframes()
     st.write("• Active pattern timeframe: " + ", ".join(selected_timeframes))
     st.write("• All Nifty 500 EQ stocks are scanned")
+    st.write(f"• Stock price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f} (third candle close)")
     st.write("• One three-candle pattern only")
     st.write("• Only completed candles are evaluated")
     st.write("• No gain shortlist or secondary timeframe confirmation")
