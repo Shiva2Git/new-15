@@ -5,18 +5,25 @@ st.set_page_config(page_title="Global Settings", page_icon="⚙️", layout="wid
 st.title("⚙️ Global Settings")
 st.caption("The scanner checks every stock in the Nifty 500 EQ universe for your three-candle pattern. There is no minimum/maximum gain shortlist.")
 settings = get_global_settings()
-current = settings["selected_timeframes"][0]
+# Backward-compatible defaults protect the page during Streamlit Cloud module
+# cache/restart transitions when an older global_settings module is still loaded.
+bullish_pattern_enabled = settings.get(
+    "bullish_manipulation_pattern_enabled",
+    settings.get("bullish_15m_pattern_enabled", True),
+)
+market_fall_pattern_enabled_saved = settings.get("market_fall_manipulation_pattern_enabled", True)
+current = settings.get("selected_timeframes", ("15m",))[0]
 
 with st.form("pattern_timeframe_settings"):
     st.subheader("Pattern scan timeframe")
     pattern_enabled = st.toggle(
         "Bullish impulse → manipulation pattern scanner",
-        value=settings["bullish_manipulation_pattern_enabled"],
+        value=bullish_pattern_enabled,
         help="OFF completely skips this pattern scan and its Telegram alerts. Other scanners are not affected.",
     )
     market_fall_pattern_enabled = st.toggle(
         "Market Fall → Manipulation → Breakout scanner",
-        value=settings["market_fall_manipulation_pattern_enabled"],
+        value=market_fall_pattern_enabled_saved,
         help="OFF disables this separate bearish-fall/manipulation/bullish-breakout pattern. It does not affect the bullish impulse pattern.",
     )
     selected = st.selectbox(
@@ -52,6 +59,6 @@ if submitted:
 st.divider()
 st.subheader("Active configuration")
 st.metric("Selected pattern timeframe", {"5m": "5 Minutes", "15m": "15 Minutes", "1h": "1 Hour"}[current])
-st.metric("Bullish impulse/manipulation scanner", "ON" if settings["bullish_manipulation_pattern_enabled"] else "OFF")
-st.metric("Market Fall/manipulation/breakout scanner", "ON" if settings["market_fall_manipulation_pattern_enabled"] else "OFF")
+st.metric("Bullish impulse/manipulation scanner", "ON" if bullish_pattern_enabled else "OFF")
+st.metric("Market Fall/manipulation/breakout scanner", "ON" if market_fall_pattern_enabled_saved else "OFF")
 st.caption("Each switch is independent. Turning OFF a pattern prevents that pattern from scanning or alerting once its scanner is connected; other scanners remain unchanged.")
