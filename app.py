@@ -65,12 +65,31 @@ if fetch_clicked:
     if selected_date.weekday() >= 5:
         st.warning("Choose an NSE trading day.")
     else:
-        bar = st.progress(0, text="Preparing Nifty 500 EQ scan…")
-        status = st.empty()
-        def update(done, total):
+        st.markdown("#### Market-data download")
+        download_bar = st.progress(0, text="Waiting to download candle data…")
+        download_status = st.empty()
+        st.markdown("#### Stock pattern scan")
+        scan_bar = st.progress(0, text="Waiting for market data…")
+        scan_status = st.empty()
+
+        def update(phase, done, total):
             pct = int(done / total * 100) if total else 0
-            bar.progress(pct, text=f"Scanning stocks: {done:,}/{total:,}")
-            status.caption(f"{pct}% complete")
+            if phase == "download":
+                download_bar.progress(
+                    pct,
+                    text=f"Downloading 5-minute and daily candles: {pct}% · batch {done}/{total}",
+                )
+                download_status.caption(
+                    f"Market-data batches completed: {done:,}/{total:,} ({pct}%)"
+                )
+            elif phase == "scan":
+                scan_bar.progress(
+                    pct,
+                    text=f"Checking stock patterns: {pct}% · {done:,}/{total:,} stocks",
+                )
+                scan_status.caption(
+                    f"Stocks checked: {done:,}/{total:,} ({pct}%)"
+                )
         try:
             with st.spinner(f"Checking the first three 5-minute candles for {selected_date:%d %b %Y}…"):
                 result = scan_gapup_5m_patterns(

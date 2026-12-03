@@ -162,6 +162,9 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, se
             raise RuntimeError("The live opening pattern scan runs from 9:32 AM to 9:40 AM IST.")
     universe = load_nifty500()
     matches, errors, scanned = [], [], 0
+    total_batches = (len(universe) + BATCH_SIZE - 1) // BATCH_SIZE
+    if progress_callback:
+        progress_callback("download", 0, total_batches)
     for offset in range(0, len(universe), BATCH_SIZE):
         batch = universe[offset:offset + BATCH_SIZE]
         tickers = [item["ticker"] for item in batch]
@@ -183,8 +186,15 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, se
             errors.append(str(exc))
             scanned += len(batch)
             if progress_callback:
-                progress_callback(scanned, len(universe))
+                completed_batches = min(offset // BATCH_SIZE + 1, total_batches)
+                progress_callback("download", completed_batches, total_batches)
+                progress_callback("scan", scanned, len(universe))
             continue
+
+        if progress_callback:
+            completed_batches = min(offset // BATCH_SIZE + 1, total_batches)
+            progress_callback("download", completed_batches, total_batches)
+            progress_callback("scan", scanned, len(universe))
 
         for item in batch:
             ticker = item["ticker"]
@@ -211,7 +221,7 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, se
                 logger.exception("Could not evaluate gap-up pattern for %s", item["symbol"])
                 errors.append(f"{item['symbol']}: {exc}")
             if progress_callback and (scanned % 10 == 0 or scanned == len(universe)):
-                progress_callback(scanned, len(universe))
+                progress_callback("scan", scanned, len(universe))
 
     sent, failed = 0, 0
     if send_alerts and not historical:
