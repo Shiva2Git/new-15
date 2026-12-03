@@ -12,7 +12,25 @@ def get_global_settings():
     selected = get_selected_timeframes()
     flags = {key: str(get_app_setting(key, "1")).strip().lower() not in {"0","false","off","no"}
              for key in ("strategy_1_enabled","strategy_2_enabled","strategy_3_enabled","strategy_4_enabled","strategy_5_enabled")}
-    return {**flags, "selected_timeframes": selected, "timeframes": selected, "timeframe": selected[0]}
+    try:
+        minimum = float(get_app_setting("global_min_gain_pct", "3.0"))
+        maximum = float(get_app_setting("global_max_gain_pct", "9.0"))
+        min_volume = int(get_app_setting("global_min_opening_15m_volume", "10000"))
+    except (TypeError, ValueError):
+        minimum, maximum, min_volume = 3.0, 9.0, 10000
+    gain_mode = get_app_setting("opening_gain_mode", "open_close")
+    return {
+        **flags, "selected_timeframes": selected, "timeframes": selected,
+        "timeframe": selected[0], "timeframe_minutes": {"5m":5,"15m":15,"1h":60}[selected[0]],
+        "yfinance_interval": {"5m":"5m","15m":"15m","1h":"60m"}[selected[0]],
+        "min_gain_pct": minimum, "max_gain_pct": maximum, "gain_mode": gain_mode,
+        "min_opening_15m_volume": min_volume,
+        "bullish_15m_pattern_enabled": True,
+        "intraday_15m_gain_agent_enabled": False,
+        "intraday_gain_agent_timeframe": "15m",
+        "intraday_15m_gain_agent_min_pct": 3.0,
+        "intraday_15m_gain_agent_max_pct": 9.0,
+    }
 
 def save_global_settings(selected_timeframes, *args, **kwargs):
     selected = [selected_timeframes] if isinstance(selected_timeframes, str) else list(selected_timeframes or [])

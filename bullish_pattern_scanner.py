@@ -197,7 +197,8 @@ def scan_bullish_patterns(trade_date=None, progress_callback=None, send_alerts=F
                     level=float(reference["Close"])
                     eligible=five_rows[five_rows["Datetime"] >= ref_time+pd.Timedelta(minutes=TIMEFRAMES[tf][1])]
                     if eligible.empty: continue
-                    previous=level
+                    before = five_rows[five_rows["Datetime"] < ref_time + pd.Timedelta(minutes=TIMEFRAMES[tf][1])]
+                    previous = float(before.iloc[-1]["Close"]) if not before.empty else level
                     for _,candle in eligible.iterrows():
                         close=float(candle["Close"])
                         volume=int(candle["Volume"] or 0)
