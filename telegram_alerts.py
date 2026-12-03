@@ -462,11 +462,13 @@ def send_intraday_15m_gain_alert(alert):
 
 def send_three_candle_15m_alert(alert):
     import html
+    from datetime import timedelta
     url, chat_id, token = _telegram_api("sendMessage")
     symbol = html.escape(str(alert.get("symbol", "")))
     company = html.escape(str(alert.get("company", symbol)))
     signal_time = alert.get("signal_time")
-    signal_text = html.escape(str(signal_time))
+    signal_end = signal_time + timedelta(minutes=15) if signal_time is not None else None
+    signal_text = html.escape(str(signal_end or signal_time))
     first = alert.get("first_candle", {})
     second = alert.get("second_candle", {})
     third = alert.get("third_candle", {})
