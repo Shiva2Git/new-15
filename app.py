@@ -136,6 +136,9 @@ if result_date:
                         st.session_state["gapup_chart_key"] = chart_key
                         st.session_state["gapup_chart_source"] = source
                         st.session_state["gapup_chart_signal"] = selected_signal
+                except Exception as exc:
+                    logging.exception("Gap-up stock chart load failed")
+                    st.error(f"Chart load failed: {exc}")
 
         candles = st.session_state.get("gapup_chart_data")
         if candles is not None and not candles.empty and st.session_state.get("gapup_chart_key") == chart_key:

@@ -12,6 +12,7 @@ from scanner import load_nifty500
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 20
+MAX_INTRADAY_LOOKBACK_DAYS = 60
 SCAN_START = time(9, 32)
 SCAN_END = time(9, 40)
 
@@ -146,6 +147,12 @@ def scan_gapup_5m_patterns(trade_date=None, now=None, progress_callback=None, se
         raise TypeError("trade_date must be a date")
     if trade_date.weekday() >= 5:
         raise RuntimeError("NSE is closed on weekends.")
+    oldest_allowed = now.date() - timedelta(days=MAX_INTRADAY_LOOKBACK_DAYS - 1)
+    if trade_date < oldest_allowed:
+        raise RuntimeError(
+            f"Yahoo Finance 5-minute history is limited to about {MAX_INTRADAY_LOOKBACK_DAYS} days. "
+            f"Choose {oldest_allowed.isoformat()} or a later date."
+        )
     if historical:
         now = datetime.combine(trade_date, time(15, 31), tzinfo=IST)
     else:
