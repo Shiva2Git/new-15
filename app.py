@@ -9,7 +9,7 @@ import streamlit as st
 from database import init_db
 from scheduler import start_scheduler
 from bullish_pattern_scanner import scan_bullish_patterns, MIN_PRICE, MAX_PRICE
-from global_settings import get_selected_timeframes, get_bullish_manipulation_pattern_enabled
+from global_settings import get_selected_timeframes, get_bullish_manipulation_pattern_enabled, get_market_fall_manipulation_pattern_enabled
 from stock_chart import fetch_selected_stock_candles
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -38,7 +38,9 @@ with st.sidebar:
     st.write("• Universe: Nifty 500 · EQ")
     selected_timeframes = get_selected_timeframes()
     pattern_enabled = get_bullish_manipulation_pattern_enabled()
-    st.write("• Bullish manipulation scanner: " + ("ON" if pattern_enabled else "OFF"))
+    market_fall_enabled = get_market_fall_manipulation_pattern_enabled()
+    st.write("• Bullish impulse/manipulation scanner: " + ("ON" if pattern_enabled else "OFF"))
+    st.write("• Market Fall/manipulation/breakout scanner: " + ("ON" if market_fall_enabled else "OFF"))
     st.write("• Active pattern timeframe: " + ", ".join(selected_timeframes))
     st.write("• All Nifty 500 EQ stocks are scanned")
     st.write(f"• Stock price: ₹{MIN_PRICE:,.0f}–₹{MAX_PRICE:,.0f} (third candle close)")
@@ -53,9 +55,13 @@ with st.sidebar:
 
 st.markdown("### Select trading date")
 selected_date = st.date_input("Trading date", value=now.date(), max_value=now.date())
-if st.button("⚡ Fetch Bullish Pattern Stocks", type="primary", width="stretch"):
-    if not get_bullish_manipulation_pattern_enabled():
-        st.info("Bullish manipulation pattern scanner is OFF. No candles were downloaded or scanned. Turn it ON in Global Settings to enable it.")
+if st.button("⚡ Fetch Enabled Pattern Stocks", type="primary", width="stretch"):
+    bullish_enabled = get_bullish_manipulation_pattern_enabled()
+    market_fall_enabled = get_market_fall_manipulation_pattern_enabled()
+    if not bullish_enabled and not market_fall_enabled:
+        st.info("Both pattern scanners are OFF. Enable at least one in Global Settings.")
+    elif market_fall_enabled and not bullish_enabled:
+        st.warning("Market Fall → Manipulation → Breakout is ON, but its detector is not connected to the scan workflow yet. The Bullish Impulse scanner is OFF, so this fetch cannot scan either pattern yet.")
     elif selected_date.weekday() >= 5:
         st.warning("Choose an NSE trading day.")
     else:
