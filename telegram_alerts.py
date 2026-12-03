@@ -39,41 +39,11 @@ def send_telegram_test_message():
                 "✅ <b>Status:</b> Connected successfully\n"
                 "📊 <b>Scanner:</b> NSE Opening Momentum\n"
                 "🕯️ <b>Timeframe:</b> 15-minute candles\n"
-                "🎯 <b>Alerts:</b> Fibonacci 0.500 / 0.618 / 0.786"
+                "📊 <b>Alerts:</b> Telegram connection test"
             ),
             "parse_mode": "HTML",
         },
     )
-
-
-def send_fib_alert_photo(image_bytes, caption):
-    url, chat_id, token = _telegram_api("sendPhoto")
-    result = _post_telegram(
-        url,
-        token,
-        data={
-            "chat_id": chat_id,
-            "caption": caption[:1024],
-            "parse_mode": "HTML",
-        },
-        files={"photo": ("nse_fib_sweep.png", image_bytes, "image/png")},
-    )
-    message = result.get("result", {})
-    delivered_chat = message.get("chat", {}).get("id")
-    message_id = message.get("message_id")
-    if delivered_chat is None or message_id is None:
-        raise RuntimeError("Telegram returned success without a verifiable destination chat and message ID.")
-    try:
-        if str(int(delivered_chat)) != str(int(chat_id)):
-            raise RuntimeError(
-                f"Telegram delivered the Fibonacci alert to chat {delivered_chat}, "
-                f"but the configured chat is {chat_id}."
-            )
-    except ValueError:
-        if str(delivered_chat) != str(chat_id):
-            raise RuntimeError("Telegram delivered the Fibonacci alert to a different configured destination.")
-    return result
-
 
 
 def send_orderbook_alert(alert):
@@ -178,33 +148,6 @@ def send_agent_news_digest(items):
 
 
 
-def send_opening_range_alert(alert):
-    import html
-    url, chat_id, token = _telegram_api("sendMessage")
-    payload = alert.get("payload", {})
-    signal = payload
-    symbol = html.escape(str(alert.get("symbol", "")))
-    company = html.escape(str(payload.get("company", symbol)))
-    message = (
-        "🟢 <b>15M OPENING-RANGE BUY BREAKOUT</b>\n\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
-        f"🕯️ <b>First 15m candle:</b> bullish close ₹{float(signal['first_close']):.2f} "
-        f"inside ₹{float(signal['first_low']):.2f}–₹{float(signal['first_high']):.2f}\n"
-        f"🕯️ <b>Second 15m candle:</b> close ₹{float(signal['second_close']):.2f} inside first range; "
-        f"lower wick ₹{float(signal['sell_side_wick']):.2f}\n"
-        f"📍 <b>Second-candle range:</b> ₹{float(signal['range_low']):.2f}–₹{float(signal['range_high']):.2f}\n"
-        f"🚀 <b>Breakout:</b> 5m high ₹{float(signal['breakout_5m_high']):.2f} crossed above "
-        f"₹{float(signal['entry_level']):.2f}\n"
-        f"💰 <b>Entry reference:</b> ₹{float(signal['entry_level']):.2f}\n"
-        f"🛑 <b>Invalidation reference:</b> ₹{float(signal['invalidation_level']):.2f}\n"
-        f"🎯 <b>Illustrative 2R target:</b> ₹{float(signal['target_2r_reference']):.2f}\n"
-        f"🕒 <b>Breakout candle:</b> {html.escape(str(signal['breakout_5m_time']))}\n\n"
-        "⚠️ <b>Research alert only:</b> no order is placed. Confirm the live quote, spread and risk manually."
-    )
-    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
-
-
-
 def send_backtest_report(trade_date, results, scanned, missing, errors=None):
     import html
 
@@ -251,35 +194,6 @@ def send_backtest_report(trade_date, results, scanned, missing, errors=None):
         )
         sent += 1
     return {"messages_sent": sent, "matches": len(results)}
-
-
-
-def send_bullish_reversal_alert(alert):
-    import html
-    url, chat_id, token = _telegram_api("sendMessage")
-    payload = alert.get("payload", {})
-    symbol = html.escape(str(alert.get("symbol", "")))
-    company = html.escape(str(payload.get("company", symbol)))
-    relative_volume = payload.get("relative_breakout_volume")
-    volume_text = f"{float(relative_volume):.2f}x" if relative_volume is not None else "Unavailable"
-    factors = payload.get("quality_factors", {})
-    message = (
-        "🟢 <b>STRATEGY 3 · PRICE ACTION REVERSAL BUY</b>\n\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
-        f"📈 <b>09:15–09:30 gain:</b> <code>{float(payload['eligibility_candle_gain_pct']):.2f}%</code>\n"
-        f"📉 <b>Support rejection:</b> <code>₹{float(payload['support_level']):.2f}</code> · low ₹{float(payload['rejection_low']):.2f}\n"
-        f"🔄 <b>Structure shift:</b> close ₹{float(payload['structure_shift_close']):.2f} above prior swing ₹{float(payload['breakout_level']):.2f}\n"
-        f"🔁 <b>Retest hold:</b> low ₹{float(payload['retest_low']):.2f} · close ₹{float(payload['retest_close']):.2f}\n"
-        f"⭐ <b>Price-action quality:</b> <code>{int(payload.get('quality_score', 0))}/{int(payload.get('quality_max_score', 6))} · {html.escape(str(payload.get('quality_label', 'EARLY')))}</code>\n"
-        f"🧭 <b>Confirmed:</b> bearish structure {('✓' if factors.get('bearish_structure') else '—')} · support rejection {('✓' if factors.get('support_rejection') else '—')} · bullish structure shift {('✓' if factors.get('bullish_structure_shift') else '—')} · retest hold {('✓' if factors.get('breakout_retest_hold') else '—')}\n"
-        f"📦 <b>Retest relative volume:</b> <code>{volume_text}</code>\n"
-        f"💰 <b>BUY reference:</b> <code>₹{float(payload['entry_level']):.2f}</code>\n"
-        f"🛑 <b>Invalidation reference:</b> <code>₹{float(payload['invalidation_level']):.2f}</code>\n"
-        f"🎯 <b>Illustrative 2R target:</b> <code>₹{float(payload['target_2r_reference']):.2f}</code>\n"
-        f"🕒 <b>Retest confirmation:</b> <code>{html.escape(str(payload['confirmation_candle_time']))}</code>\n\n"
-        "⚠️ <b>Research alert only:</b> no order is placed. Confirm price, liquidity and risk manually."
-    )
-    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
 
 
 
@@ -371,71 +285,6 @@ def send_oxion_reversal_alert(alert):
 
 
 
-def send_opening_candle_breakout_alert(alert):
-    import html
-    payload = alert.get("payload", {})
-    timeframe = html.escape(str(alert.get("timeframe", payload.get("timeframe", ""))).upper())
-    symbol = html.escape(str(alert.get("symbol", "")))
-    company = html.escape(str(payload.get("company", symbol)))
-    breakout_time = html.escape(str(payload.get("breakout_candle_time", alert.get("candle_time", ""))))
-    opening_end = html.escape(str(payload.get("opening_candle_end", "")))
-    message = (
-        f"🟢 <b>STRATEGY 5 · {timeframe} OPENING BREAKOUT BUY</b>\n\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
-        f"🕯️ <b>Opening candle:</b> <code>09:15–{opening_end[11:16]}</code> IST\n"
-        f"🔵 <b>Opening breakout level ({html.escape(str(payload.get('breakout_level_type', 'high')))}):</b> <code>₹{float(payload.get('breakout_level', payload.get('opening_high', 0))):.2f}</code>\n"
-        f"🔵 <b>Opening low / invalidation:</b> <code>₹{float(payload.get('opening_low', 0)):.2f}</code>\n"
-        f"✅ <b>Breakout candle close:</b> <code>₹{float(payload.get('breakout_close', 0)):.2f}</code>\n"
-        f"🕒 <b>Confirmed candle:</b> <code>{breakout_time}</code> IST\n"
-        f"💰 <b>BUY reference:</b> <code>₹{float(payload.get('entry_price', 0)):.2f}</code>\n"
-        f"🛑 <b>Stop reference:</b> <code>₹{float(payload.get('stop_price', 0)):.2f}</code>\n\n"
-        "BUY condition: a completed 5-minute candle closed strictly above the first 15-minute candle close. "
-        "The 15-minute setup uses the opening close; the separate 1-hour setup continues to use its opening high.\n"
-        "⚠️ Research alert only. No broker order is placed; confirm price, liquidity and risk manually."
-    )
-    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
-
-
-def send_opening_5m_close_break_alert(alert):
-    import html
-    url, chat_id, token = _telegram_api("sendMessage")
-    payload = alert.get("payload", {})
-    symbol = html.escape(str(alert.get("symbol", "")))
-    candle_time = html.escape(str(payload.get("confirmation_candle", "")))
-    reference_tf = html.escape(str(payload.get("reference_timeframe", "15m")))
-    first_close = payload.get("first_reference_close", payload.get("first_15m_close", 0))
-    message = (
-        f"🟢 <b>5M CLOSE ABOVE FIRST {reference_tf.upper()} CLOSE · BUY ALERT</b>\n\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code> · {html.escape(str(payload.get('company', symbol)))}\n"
-        f"🕯️ <b>First {reference_tf} candle close:</b> <code>₹{float(first_close or 0):.2f}</code>\n"
-        f"✅ <b>Completed 5m candle close:</b> <code>₹{float(payload.get('confirmation_close') or 0):.2f}</code>\n"
-        f"🕒 <b>Confirmation candle:</b> <code>{candle_time}</code> IST\n\n"
-        f"BUY condition: a completed 5-minute candle closed strictly above the first {reference_tf} candle close. "
-        "A wick crossing without a 5-minute close above the level does not qualify.\n"
-        "⚠️ Research alert only. No broker order is placed; verify live price, liquidity and risk manually."
-    )
-    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
-
-
-def send_opening_15m_close_break_alert(alert):
-    import html
-    url, chat_id, token = _telegram_api("sendMessage")
-    payload = alert.get("payload", {})
-    symbol = html.escape(str(alert.get("symbol", "")))
-    candle_time = html.escape(str(payload.get("confirmation_candle", "")))
-    candle_number = int(payload.get("confirmation_candle_number", 0) or 0)
-    message = (
-        "🟢 <b>15M OPENING-CLOSE BUY ALERT</b>\n\n"
-        f"📌 <b>Stock:</b> <code>{symbol}</code>\n"
-        f"🕯️ <b>First 15m close:</b> <code>₹{float(payload.get('first_close') or 0):.2f}</code>\n"
-        f"✅ <b>Confirmation:</b> Candle {candle_number} closed above the first candle close\n"
-        f"💰 <b>Confirmation close:</b> <code>₹{float(payload.get('confirmation_close') or 0):.2f}</code>\n"
-        f"🕒 <b>Completed candle:</b> <code>{candle_time}</code>\n\n"
-        "⚠️ Research alert only. This is a close-based confirmation, not an order; verify live price, liquidity and risk manually."
-    )
-    return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
-
-
 def send_intraday_15m_gain_alert(alert):
     import html
     url, chat_id, token = _telegram_api("sendMessage")
@@ -457,6 +306,3 @@ def send_intraday_15m_gain_alert(alert):
         "⚠️ Research alert only. A gain-range match is not an independently confirmed entry or a guaranteed buy signal; no order is placed."
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
-
-
-
