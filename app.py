@@ -200,14 +200,6 @@ if result_date:
                 f"Chart source: {st.session_state.get('pattern_chart_source', 'Unknown')} · "
                 "The three pattern candles are marked on the chart."
             )
-        st.markdown("#### Matching stocks")
-        st.dataframe(view, width="stretch", hide_index=True, on_select="rerun",
-                     selection_mode="single-row", key="dashboard_signal_table",
-                     column_config={
-                         "Price (₹)": st.column_config.NumberColumn(format="₹%.2f"),
-                         "Breakout (₹)": st.column_config.NumberColumn(format="₹%.2f"),
-                         "Volume": st.column_config.NumberColumn(format="%d"),
-                     })
     else:
         st.info("No completed three-candle pattern matched the selected timeframe on this date.")
 else:
