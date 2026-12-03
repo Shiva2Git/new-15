@@ -7,7 +7,7 @@ import yfinance as yf
 
 from database import get_app_setting, set_app_setting
 from scanner import load_nifty500
-from telegram_alerts import send_pattern_breakout_alert
+# Telegram alert function is imported lazily after a valid three-candle setup is found.
 
 IST = ZoneInfo("Asia/Kolkata")
 TIMEFRAMES = {"5m": ("5m", 5), "15m": ("15m", 15), "1h": ("60m", 60)}
