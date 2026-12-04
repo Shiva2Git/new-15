@@ -7,7 +7,6 @@ import pandas as pd
 import yfinance as yf
 
 from pattern_detector import detect_bullish_impulse_pause
-from global_settings import get_global_settings
 
 IST = ZoneInfo("Asia/Kolkata")
 UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty.csv"
@@ -80,7 +79,6 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
     if trade_date < oldest:
         raise ValueError(f"Yahoo Finance 15-minute history is limited. Choose {oldest.isoformat()} or later.")
 
-    settings = get_global_settings()
     universe = load_stock_universe()
     tickers = [item["ticker"] for item in universe]
     metadata = {item["ticker"]: item for item in universe}
@@ -124,13 +122,7 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                     volume = int(third["Volume"]) if pd.notna(third["Volume"]) else 0
                     if not (MIN_PRICE <= close <= MAX_PRICE) or volume <= MIN_VOLUME:
                         continue
-                    detection = detect_bullish_impulse_pause(
-                        three,
-                        impulse_min_body_to_range=settings["impulse_min_body_to_range"],
-                        impulse_max_each_wick_to_range=settings["impulse_max_each_wick_to_range"],
-                        pause_max_body_to_range=settings["pause_max_body_to_range"],
-                        pause_max_each_wick_to_range=settings["pause_max_each_wick_to_range"],
-                    )
+                    detection = detect_bullish_impulse_pause(three)
                     if not detection["matched"]:
                         code = detection.get("rejection_code", "OTHER_REJECTION")
                         rejection_counts[code] = rejection_counts.get(code, 0) + 1
@@ -146,8 +138,7 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                         "trade_date": trade_date.isoformat(),
                         "signal_time": three.index[-1].isoformat(),
                         "price": close, "volume": volume,
-                        "pattern": "Bullish impulse + two candles holding above 0.5 Fib",
-                        "fib_0_5": detection.get("fib_0_5"),
+                        "pattern": "Bullish candle + two smaller-body candles",
                         "candle_directions": detection.get("candle_directions", []),
                         "candles": records, "metrics": detection.get("metrics", []),
                     })
