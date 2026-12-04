@@ -1,31 +1,33 @@
-# NEW-15 NSE Dashboard
+# NEW-15 · 15-Minute Bullish Pattern Scanner
 
-A Streamlit application for Nifty 500 EQ stock scanning, market-data research, AI-assisted analysis, replay, local model experiments, Telegram notifications and supporting monitoring tools.
+A Streamlit research scanner for NSE EQ stocks. The active detector is the three-candle bullish impulse-and-pause pattern.
 
-## Core stock scanner
+## Active scanner
 
-- Loads the local Nifty 500 universe and includes only EQ-series stocks.
-- Uses Yahoo Finance for the opening-momentum scan and stores qualifying stocks in SQLite.
-- Opening-stock eligibility is configurable in **Global Settings**: minimum and maximum opening-candle gain, plus minimum opening 15-minute volume.
-- The main dashboard displays scanner eligibility settings and application runtime status.
+- Reads the stock universe from `nifty.csv` and includes rows whose `SERIES` is `EQ`.
+- Uses completed 15-minute candles only.
+- Evaluates the latest three completed candles for the selected trading date.
+- Candle 1 must be bullish, with a strong body and short upper/lower wicks.
+- Candles 2 and 3 must both have small bodies and short upper/lower wicks. Either may be bullish or bearish.
+- Applies a price filter of ₹150–₹3,000 and requires the third candle's volume to be greater than 20,000.
+- Global Settings controls the body/wick proportion thresholds.
+- Dashboard displays matches, candle directions, OHLCV details, a chart, CSV export, and optional manual Telegram alerts.
 
-## Independent analysis tools
-
-The repository retains independent market-analysis and research features that are not the removed strategy engines, including three-agent intelligence, AI reversal research, historical market replay, the local model lab, order-book monitoring components, and Telegram notifications.
-
-These tools are research and alerting features. The application does not place broker orders.
-
-## Configuration
-
-Add broker, Telegram, and model credentials through Streamlit Secrets. Never commit real API keys, tokens, PINs, TOTP seeds, or other confidential values.
-
-## Run locally
+## Run
 
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## Reliability and limitations
+## Data and limits
 
-Scheduled tasks run inside the Streamlit Python process. Hosted-app sleep or restarts can interrupt monitoring. Market-data provider throttling, session expiry, missing candles, network failures, and model-provider availability can cause missed updates. Validate research signals independently before making trading decisions.
+Yahoo Finance supplies the 15-minute intraday candles. Its intraday history is limited, so the date picker restricts rescans to the available recent window. A scan only evaluates completed candles; an in-progress 15-minute candle is excluded.
+
+## Alerts and risk
+
+Telegram alerts are sent only when the user presses the dashboard alert button. The app does not place broker orders and does not guarantee that a chart pattern will lead to a price increase. Verify liquidity, current price and risk independently.
+
+## Secrets
+
+Configure Telegram credentials through Streamlit Secrets. Never commit real API keys, bot tokens, PINs, TOTP seeds or other confidential values.
