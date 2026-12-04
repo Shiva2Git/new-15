@@ -8,7 +8,7 @@ class BullishImpulsePauseTests(unittest.TestCase):
         self.valid_pattern = [
             {"Open": 100.0, "High": 110.0, "Low": 99.0, "Close": 109.0},
             {"Open": 109.0, "High": 109.7, "Low": 108.7, "Close": 109.4},
-            {"Open": 109.4, "High": 110.1, "Low": 109.1, "Close": 109.0},
+            {"Open": 109.4, "High": 109.7, "Low": 108.7, "Close": 109.0},
         ]
 
     def test_matches_bullish_impulse_and_two_small_pause_candles(self):
@@ -24,7 +24,7 @@ class BullishImpulsePauseTests(unittest.TestCase):
 
     def test_third_pause_candle_must_also_have_small_wicks(self):
         candles = [*self.valid_pattern]
-        candles[2] = {"Open": 109.4, "High": 112.0, "Low": 109.1, "Close": 109.0}
+        candles[2] = {"Open": 109.4, "High": 112.0, "Low": 108.7, "Close": 109.0}
         result = detect_bullish_impulse_pause(candles)
         self.assertFalse(result["matched"])
         self.assertIn("Candle 3", result["reason"])
