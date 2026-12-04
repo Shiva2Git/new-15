@@ -13,7 +13,7 @@ def get_global_settings():
         "min_volume": MIN_VOLUME,
         "impulse_min_body_to_range": float(get_app_setting("impulse_min_body_to_range", "0.60")),
         "impulse_max_each_wick_to_range": float(get_app_setting("impulse_max_each_wick_to_range", "0.20")),
-        "pause_max_body_to_range": float(get_app_setting("pause_max_body_to_range", "0.50")),
+        "pause_max_body_to_range": float(get_app_setting("pause_max_body_to_range", "0.40")),
         "pause_max_each_wick_to_range": float(get_app_setting("pause_max_each_wick_to_range", "0.30")),
     }
 
