@@ -87,6 +87,7 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
     start = trade_date.isoformat()
     end = (trade_date + timedelta(days=1)).isoformat()
     matches, scanned, errors = [], 0, []
+    rejection_counts = {}
 
     for offset in range(0, len(tickers), 20):
         batch = tickers[offset:offset + 20]
@@ -123,6 +124,8 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                     pause_max_each_wick_to_range=settings["pause_max_each_wick_to_range"],
                 )
                 if not detection["matched"]:
+                    code = detection.get("rejection_code", "OTHER_REJECTION")
+                    rejection_counts[code] = rejection_counts.get(code, 0) + 1
                     continue
                 third = last_three.iloc[-1]
                 close = float(third["Close"])
@@ -151,7 +154,13 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                 logger.exception("Could not evaluate %s", ticker)
                 errors.append(f"{ticker}: {exc}")
     matches.sort(key=lambda row: row["volume"], reverse=True)
-    return {"matches": matches, "scanned": scanned, "universe_count": len(tickers), "errors": errors}
+    return {
+        "matches": matches,
+        "scanned": scanned,
+        "universe_count": len(tickers),
+        "errors": errors,
+        "rejection_counts": rejection_counts,
+    }
 
 
 def fetch_pattern_chart(symbol, trade_date):
