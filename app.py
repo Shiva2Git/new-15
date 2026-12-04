@@ -72,6 +72,26 @@ if result:
     metrics[0].metric("Stocks scanned", f"{result['scanned']:,}")
     metrics[1].metric("Pattern matches", len(result["matches"]))
     metrics[2].metric("Timeframe", "15 minutes")
+    rejection_counts = result.get("rejection_counts", {})
+    with st.expander("Rejected patterns · why setups failed"):
+        rejection_labels = {
+            "C1_NOT_BULLISH": "Candle 1 was bearish or neutral",
+            "C1_BODY_TOO_SMALL": "Candle 1 bullish body was not strong enough",
+            "C1_WICK_TOO_LARGE": "Candle 1 had an oversized upper or lower wick",
+            "C2_BODY_TOO_LARGE": "Candle 2 body was too large",
+            "C2_WICK_TOO_LARGE": "Candle 2 had an oversized upper or lower wick",
+            "C3_BODY_TOO_LARGE": "Candle 3 body was too large",
+            "C3_WICK_TOO_LARGE": "Candle 3 had an oversized upper or lower wick",
+            "INVALID_CANDLES": "Three valid OHLC candles were not available",
+        }
+        if rejection_counts:
+            rejected_frame = pd.DataFrame([
+                {"Rejection reason": rejection_labels.get(code, code), "Stocks": count}
+                for code, count in sorted(rejection_counts.items())
+            ])
+            st.dataframe(rejected_frame, use_container_width=True, hide_index=True)
+        else:
+            st.caption("No candle-pattern rejections were recorded for this scan.")
     if result["matches"]:
         frame = pd.DataFrame([{
             "Symbol": x["symbol"], "Company": x["company"],
