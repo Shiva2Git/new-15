@@ -8,8 +8,8 @@ import pandas as pd
 DEFAULT_THRESHOLDS = {
     "impulse_min_body_to_range": 0.60,
     "impulse_max_each_wick_to_range": 0.20,
-    "pause_max_body_to_range": 0.35,
-    "pause_max_each_wick_to_range": 0.25,
+    "pause_max_body_to_range": 0.40,
+    "pause_max_each_wick_to_range": 0.30,
 }
 
 
