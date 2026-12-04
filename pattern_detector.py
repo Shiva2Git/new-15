@@ -8,7 +8,7 @@ import pandas as pd
 DEFAULT_THRESHOLDS = {
     "impulse_min_body_to_range": 0.60,
     "impulse_max_each_wick_to_range": 0.20,
-    "pause_max_body_to_range": 0.40,
+    "pause_max_body_to_range": 0.50,
     "pause_max_each_wick_to_range": 0.30,
 }
 
@@ -76,6 +76,8 @@ def detect_bullish_impulse_pause(
     impulse_max_each_wick_to_range: float = DEFAULT_THRESHOLDS["impulse_max_each_wick_to_range"],
     pause_max_body_to_range: float = DEFAULT_THRESHOLDS["pause_max_body_to_range"],
     pause_max_each_wick_to_range: float = DEFAULT_THRESHOLDS["pause_max_each_wick_to_range"],
+    pause_max_body_to_impulse: float = 0.60,
+    pause_max_range_to_impulse: float = 0.80,
 ) -> dict[str, Any]:
     """
     Detect the user's three-candle bullish setup on the final three supplied candles.
@@ -104,6 +106,12 @@ def detect_bullish_impulse_pause(
         return {"matched": False, "rejection_code": "C1_WICK_TOO_LARGE", "rejected_candle": 1, "reason": "Candle 1 has a wick that is too large.", "metrics": metrics}
 
     for index, pause in enumerate((pause_1, pause_2), start=2):
+        if pause["body"] > impulse["body"] * float(pause_max_body_to_impulse):
+            return {"matched": False, "rejection_code": f"C{index}_BODY_TOO_LARGE_RELATIVE", "rejected_candle": index, "reason": f"Candle {index} body is too large relative to Candle 1.", "metrics": metrics}
+        if pause["range"] > impulse["range"] * float(pause_max_range_to_impulse):
+            return {"matched": False, "rejection_code": f"C{index}_RANGE_TOO_LARGE", "rejected_candle": index, "reason": f"Candle {index} range is too large relative to Candle 1.", "metrics": metrics}
+        if pause["body"] == 0:
+            return {"matched": False, "rejection_code": f"C{index}_NEUTRAL", "rejected_candle": index, "reason": f"Candle {index} is neutral/doji, not bullish or bearish.", "metrics": metrics}
         if pause["body_ratio"] > float(pause_max_body_to_range):
             return {
                 "matched": False,
