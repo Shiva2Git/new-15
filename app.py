@@ -24,7 +24,7 @@ st.markdown("""
 </style>
 <div class="hero">
 <h1>📈 15-Minute Bullish Pattern Scanner</h1>
-<p>One strong bullish impulse candle followed by two small-body, small-wick candles · NSE EQ stocks</p>
+<p>Bullish impulse → one small bullish pause + one small bearish pause · NSE EQ stocks</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -32,9 +32,9 @@ now = datetime.now(IST)
 with st.sidebar:
     st.markdown("### Active pattern rules")
     st.write("• Timeframe: 15-minute only")
-    st.write("• Candle 1: strong bullish body; short upper and lower wicks")
-    st.write("• Candles 2 and 3: both small bodies and short upper and lower wicks")
-    st.write("• Candles 2 and 3 may be bullish or bearish")
+    st.write("• Candle 1: bullish; body ≥60%; each wick ≤20%")
+    st.write("• Candles 2 and 3: exactly one bullish and one bearish")
+    st.write("• Each pause body ≤40%; each wick ≤30%")
     st.write("• Price: ₹150–₹3,000")
     st.write("• Third-candle volume: greater than 20,000")
     st.divider()
@@ -76,18 +76,13 @@ if result:
     with st.expander("Rejected patterns · why setups failed"):
         rejection_labels = {
             "C1_NOT_BULLISH": "Candle 1 was bearish or neutral",
-            "C1_BODY_TOO_SMALL": "Candle 1 bullish body was not strong enough",
-            "C1_WICK_TOO_LARGE": "Candle 1 had an oversized upper or lower wick",
-            "C2_BODY_TOO_LARGE": "Candle 2 body was too large",
-            "C2_BODY_TOO_LARGE_RELATIVE": "Candle 2 body exceeded 60% of Candle 1 body",
-            "C2_RANGE_TOO_LARGE": "Candle 2 range exceeded 80% of Candle 1 range",
-            "C2_NEUTRAL": "Candle 2 was neutral/doji",
-            "C3_BODY_TOO_LARGE_RELATIVE": "Candle 3 body exceeded 60% of Candle 1 body",
-            "C3_RANGE_TOO_LARGE": "Candle 3 range exceeded 80% of Candle 1 range",
-            "C3_NEUTRAL": "Candle 3 was neutral/doji",
-            "C2_WICK_TOO_LARGE": "Candle 2 had an oversized upper or lower wick",
-            "C3_BODY_TOO_LARGE": "Candle 3 body was too large",
-            "C3_WICK_TOO_LARGE": "Candle 3 had an oversized upper or lower wick",
+            "C1_BODY_TOO_SMALL": "Candle 1 body was below 60% of its range",
+            "C1_WICK_TOO_LARGE": "Candle 1 upper or lower wick exceeded 20%",
+            "C2_C3_NOT_OPPOSITE": "Candles 2 and 3 were not one bullish and one bearish",
+            "C2_BODY_TOO_LARGE": "Candle 2 body exceeded 40% of its range",
+            "C3_BODY_TOO_LARGE": "Candle 3 body exceeded 40% of its range",
+            "C2_WICK_TOO_LARGE": "Candle 2 upper or lower wick exceeded 30%",
+            "C3_WICK_TOO_LARGE": "Candle 3 upper or lower wick exceeded 30%",
             "INVALID_CANDLES": "Three valid OHLC candles were not available",
         }
         if rejection_counts:
