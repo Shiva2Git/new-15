@@ -79,13 +79,12 @@ def detect_bullish_impulse_pause(
     pause_max_each_wick_to_range: float = DEFAULT_THRESHOLDS["pause_max_each_wick_to_range"],
 ) -> dict[str, Any]:
     """
-    Detect the requested three-candle pattern on the final three supplied candles.
+    Detect the requested three-candle bullish impulse and retracement pattern.
 
-    Candle 1: bullish; body >= 60% of its range; each wick <= 20%.
-    Candles 2 and 3: exactly one bullish and one bearish; each body <= 40%
-    of its range and each wick <= 30% of its range.
-
-    The caller must pass completed 15-minute candles only.
+    Candle 1: bullish gain candle; body >= 60% of range; each wick <= 20%.
+    Candles 2 and 3: either colour, each body <= 40% and each wick <= 30%.
+    Neither pause candle may trade below Candle 1's 0.5 Fibonacci retracement,
+    calculated as (Candle 1 high + Candle 1 low) / 2.
     """
     normalised = _normalise_candles(candles)
     if len(normalised) != 3:
@@ -98,28 +97,30 @@ def detect_bullish_impulse_pause(
 
     metrics = [_measure(candle) for candle in normalised]
     impulse, pause_1, pause_2 = metrics
+    impulse_candle = normalised[0]
+    fib_0_5 = (impulse_candle["high"] + impulse_candle["low"]) / 2.0
 
     if not impulse["bullish"]:
-        return {"matched": False, "rejection_code": "C1_NOT_BULLISH", "rejected_candle": 1, "reason": "Candle 1 is not bullish.", "metrics": metrics}
+        return {"matched": False, "rejection_code": "C1_NOT_BULLISH", "rejected_candle": 1, "reason": "Candle 1 is not bullish.", "metrics": metrics, "fib_0_5": fib_0_5}
     if impulse["body_ratio"] < float(impulse_min_body_to_range):
-        return {"matched": False, "rejection_code": "C1_BODY_TOO_SMALL", "rejected_candle": 1, "reason": "Candle 1 body is below the required 60% of its range.", "metrics": metrics}
+        return {"matched": False, "rejection_code": "C1_BODY_TOO_SMALL", "rejected_candle": 1, "reason": "Candle 1 body is below the required 60% of its range.", "metrics": metrics, "fib_0_5": fib_0_5}
     if (
         impulse["upper_wick_ratio"] > float(impulse_max_each_wick_to_range)
         or impulse["lower_wick_ratio"] > float(impulse_max_each_wick_to_range)
     ):
-        return {"matched": False, "rejection_code": "C1_WICK_TOO_LARGE", "rejected_candle": 1, "reason": "Candle 1 upper or lower wick exceeds 20% of its range.", "metrics": metrics}
-
-    if not ((pause_1["bullish"] and pause_2["bearish"]) or (pause_1["bearish"] and pause_2["bullish"])):
-        return {
-            "matched": False,
-            "rejection_code": "C2_C3_NOT_OPPOSITE",
-            "rejected_candle": None,
-            "reason": "Candle 2 and Candle 3 must be opposite colours: one bullish and one bearish.",
-            "metrics": metrics,
-        }
+        return {"matched": False, "rejection_code": "C1_WICK_TOO_LARGE", "rejected_candle": 1, "reason": "Candle 1 upper or lower wick exceeds 20% of its range.", "metrics": metrics, "fib_0_5": fib_0_5}
 
     effective_pause_body_limit = min(float(pause_max_body_to_range), 0.40)
-    for index, pause in enumerate((pause_1, pause_2), start=2):
+    for index, (pause, candle) in enumerate(zip((pause_1, pause_2), normalised[1:]), start=2):
+        if candle["low"] < fib_0_5:
+            return {
+                "matched": False,
+                "rejection_code": f"C{index}_BROKE_FIB_0_5",
+                "rejected_candle": index,
+                "reason": f"Candle {index} traded below Candle 1's 0.5 Fibonacci level ({fib_0_5:.4f}).",
+                "metrics": metrics,
+                "fib_0_5": fib_0_5,
+            }
         if pause["body_ratio"] > effective_pause_body_limit:
             return {
                 "matched": False,
@@ -127,6 +128,7 @@ def detect_bullish_impulse_pause(
                 "rejected_candle": index,
                 "reason": f"Candle {index} body exceeds 40% of its range.",
                 "metrics": metrics,
+                "fib_0_5": fib_0_5,
             }
         if (
             pause["upper_wick_ratio"] > float(pause_max_each_wick_to_range)
@@ -138,18 +140,20 @@ def detect_bullish_impulse_pause(
                 "rejected_candle": index,
                 "reason": f"Candle {index} upper or lower wick exceeds 30% of its range.",
                 "metrics": metrics,
+                "fib_0_5": fib_0_5,
             }
 
     directions = [
         "bullish",
-        "bullish" if pause_1["bullish"] else "bearish",
-        "bullish" if pause_2["bullish"] else "bearish",
+        "bullish" if pause_1["bullish"] else "bearish" if pause_1["bearish"] else "neutral",
+        "bullish" if pause_2["bullish"] else "bearish" if pause_2["bearish"] else "neutral",
     ]
     return {
         "matched": True,
         "rejection_code": None,
         "rejected_candle": None,
-        "reason": "Bullish impulse followed by one small bullish and one small bearish candle.",
+        "reason": "Bullish impulse followed by two controlled pause candles holding above its 0.5 Fibonacci level.",
         "metrics": metrics,
+        "fib_0_5": fib_0_5,
         "candle_directions": directions,
     }
