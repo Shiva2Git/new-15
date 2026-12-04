@@ -24,6 +24,7 @@ st.markdown("""
 </style>
 <div class="hero">
 <h1>📈 15-Minute Bullish Pattern Scanner</h1>
+<p>Latest three completed candles: bullish first candle followed by two smaller-body candles of either colour · NSE EQ stocks</p>
 </div>
 """, unsafe_allow_html=True)
 
