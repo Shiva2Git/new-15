@@ -24,7 +24,7 @@ st.markdown("""
 </style>
 <div class="hero">
 <h1>📈 15-Minute Bullish Pattern Scanner</h1>
-<p>Bullish impulse → one small bullish pause + one small bearish pause · NSE EQ stocks</p>
+<p>Bullish gain candle → two controlled candles holding above the 0.5 Fibonacci level · NSE EQ stocks</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -32,8 +32,9 @@ now = datetime.now(IST)
 with st.sidebar:
     st.markdown("### Active pattern rules")
     st.write("• Timeframe: 15-minute only")
-    st.write("• Candle 1: bullish; body ≥60%; each wick ≤20%")
-    st.write("• Candles 2 and 3: exactly one bullish and one bearish")
+    st.write("• Candle 1: bullish gain candle; body ≥60%; each wick ≤20%")
+    st.write("• Candles 2 and 3: bullish or bearish; colour does not matter")
+    st.write("• Neither Candle 2 nor Candle 3 may trade below Candle 1's 0.5 Fib level")
     st.write("• Each pause body ≤40%; each wick ≤30%")
     st.write("• Price: ₹150–₹3,000")
     st.write("• Third-candle volume: greater than 20,000")
@@ -78,7 +79,8 @@ if result:
             "C1_NOT_BULLISH": "Candle 1 was bearish or neutral",
             "C1_BODY_TOO_SMALL": "Candle 1 body was below 60% of its range",
             "C1_WICK_TOO_LARGE": "Candle 1 upper or lower wick exceeded 20%",
-            "C2_C3_NOT_OPPOSITE": "Candles 2 and 3 were not one bullish and one bearish",
+            "C2_BROKE_FIB_0_5": "Candle 2 traded below Candle 1's 0.5 Fibonacci level",
+            "C3_BROKE_FIB_0_5": "Candle 3 traded below Candle 1's 0.5 Fibonacci level",
             "C2_BODY_TOO_LARGE": "Candle 2 body exceeded 40% of its range",
             "C3_BODY_TOO_LARGE": "Candle 3 body exceeded 40% of its range",
             "C2_WICK_TOO_LARGE": "Candle 2 upper or lower wick exceeded 30%",
@@ -100,6 +102,7 @@ if result:
             "Price": x["price"], "Third candle volume": x["volume"],
             "Candle 2": x["candle_directions"][1],
             "Candle 3": x["candle_directions"][2],
+            "Candle 1 Fib 0.5": x.get("fib_0_5"),
         } for x in result["matches"]])
         st.dataframe(frame, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download CSV", frame.to_csv(index=False).encode("utf-8"),
@@ -128,6 +131,8 @@ if result:
             low=candles["low"], close=candles["close"], name="15m",
             increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
         ))
+        fig.add_hline(y=selected["fib_0_5"], line_dash="dash", line_color="#f59e0b",
+                      annotation_text="Candle 1 · 0.5 Fib")
         fig.add_vrect(x0=candles["timestamp"].iloc[0], x1=candles["timestamp"].iloc[-1] + pd.Timedelta(minutes=15),
                       fillcolor="#2563eb", opacity=0.12, line_width=0,
                       annotation_text="Detected 3-candle pattern")
@@ -135,7 +140,7 @@ if result:
                           title=f"{selected['symbol']} · 15-minute pattern")
         st.plotly_chart(fig, use_container_width=True)
         with st.expander("Pattern candle measurements"):
-            st.json(selected["metrics"])
+            st.json({"fib_0_5": selected.get("fib_0_5"), "candles": selected["metrics"]})
     else:
         st.info("No matching three-candle patterns were found.")
     if result.get("errors"):
