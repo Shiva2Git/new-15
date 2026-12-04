@@ -6,7 +6,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
-from pattern_detector import detect_bullish_impulse_pause\nfrom global_settings import get_global_settings
+from pattern_detector import detect_bullish_impulse_pause
+from global_settings import get_global_settings
 
 IST = ZoneInfo("Asia/Kolkata")
 UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty.csv"
@@ -79,7 +80,8 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
     if trade_date < oldest:
         raise ValueError(f"Yahoo Finance 15-minute history is limited. Choose {oldest.isoformat()} or later.")
 
-    settings = get_global_settings()\n    universe = load_stock_universe()
+    settings = get_global_settings()
+    universe = load_stock_universe()
     tickers = [item["ticker"] for item in universe]
     metadata = {item["ticker"]: item for item in universe}
     start = trade_date.isoformat()
@@ -113,7 +115,13 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                 if len(candles) < 3:
                     continue
                 last_three = candles.tail(3)
-                detection = detect_bullish_impulse_pause(\n                    last_three,\n                    impulse_min_body_to_range=settings["impulse_min_body_to_range"],\n                    impulse_max_each_wick_to_range=settings["impulse_max_each_wick_to_range"],\n                    pause_max_body_to_range=settings["pause_max_body_to_range"],\n                    pause_max_each_wick_to_range=settings["pause_max_each_wick_to_range"],\n                )
+                detection = detect_bullish_impulse_pause(
+                    last_three,
+                    impulse_min_body_to_range=settings["impulse_min_body_to_range"],
+                    impulse_max_each_wick_to_range=settings["impulse_max_each_wick_to_range"],
+                    pause_max_body_to_range=settings["pause_max_body_to_range"],
+                    pause_max_each_wick_to_range=settings["pause_max_each_wick_to_range"],
+                )
                 if not detection["matched"]:
                     continue
                 third = last_three.iloc[-1]
