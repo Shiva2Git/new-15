@@ -336,3 +336,35 @@ def send_gapup_5m_pattern_alert(alert):
     )
     return _post_telegram(url, token, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"})
 
+
+
+def send_pattern_alert(match):
+    import html
+
+    url, chat_id, token = _telegram_api("sendMessage")
+    symbol = html.escape(str(match.get("symbol", "")))
+    company = html.escape(str(match.get("company", "")))
+    directions = match.get("candle_directions", [])
+    direction_text = " / ".join(str(x).upper() for x in directions)
+    candles = match.get("candles", [])
+    candle_lines = []
+    for index, candle in enumerate(candles, start=1):
+        candle_lines.append(
+            f"<b>Candle {index}:</b> O ₹{float(candle['open']):.2f} · "
+            f"H ₹{float(candle['high']):.2f} · L ₹{float(candle['low']):.2f} · "
+            f"C ₹{float(candle['close']):.2f} · Vol {int(candle.get('volume', 0)):,}"
+        )
+    message = (
+        "🟢 <b>15-MINUTE BULLISH PATTERN MATCH</b>\\n\\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
+        f"💰 <b>Third candle close:</b> <code>₹{float(match['price']):.2f}</code>\\n"
+        f"📦 <b>Third candle volume:</b> <code>{int(match['volume']):,}</code>\\n"
+        f"🕯️ <b>Directions:</b> <code>{html.escape(direction_text)}</code>\\n"
+        f"🕒 <b>Signal candle:</b> <code>{html.escape(str(match.get('signal_time', '')))}</code>\\n\\n"
+        + "\\n".join(candle_lines)
+        + "\\n\\n⚠️ Research alert only. Verify live market conditions before trading."
+    )
+    return _post_telegram(
+        url, token,
+        json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"},
+    )
