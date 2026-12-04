@@ -47,6 +47,20 @@ class BullishImpulsePauseTests(unittest.TestCase):
         self.assertTrue(result["matched"])
         self.assertEqual(result["candle_directions"], ["bullish", "bullish", "bearish"])
 
+    def test_rejects_neutral_pause_candle(self):
+        candles = [*self.valid_pattern]
+        candles[1] = {"Open": 109.0, "High": 109.5, "Low": 108.5, "Close": 109.0}
+        result = detect_bullish_impulse_pause(candles)
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["rejection_code"], "C2_NEUTRAL")
+
+    def test_rejects_pause_candle_with_excessive_relative_range(self):
+        candles = [*self.valid_pattern]
+        candles[1] = {"Open": 109.0, "High": 112.0, "Low": 106.0, "Close": 109.2}
+        result = detect_bullish_impulse_pause(candles)
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["rejection_code"], "C2_RANGE_TOO_LARGE")
+
     def test_requires_exactly_three_valid_candles(self):
         result = detect_bullish_impulse_pause(self.valid_pattern[:2])
         self.assertFalse(result["matched"])
