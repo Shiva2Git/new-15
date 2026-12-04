@@ -8,7 +8,7 @@ import pandas as pd
 DEFAULT_THRESHOLDS = {
     "impulse_min_body_to_range": 0.60,
     "impulse_max_each_wick_to_range": 0.20,
-    "pause_max_body_to_range": 0.50,
+    "pause_max_body_to_range": 0.40,
     "pause_max_each_wick_to_range": 0.30,
 }
 
@@ -66,6 +66,7 @@ def _measure(candle: dict[str, float]) -> dict[str, float]:
         "upper_wick_ratio": upper_wick / candle_range,
         "lower_wick_ratio": lower_wick / candle_range,
         "bullish": close > open_price,
+        "bearish": close < open_price,
     }
 
 
@@ -76,21 +77,24 @@ def detect_bullish_impulse_pause(
     impulse_max_each_wick_to_range: float = DEFAULT_THRESHOLDS["impulse_max_each_wick_to_range"],
     pause_max_body_to_range: float = DEFAULT_THRESHOLDS["pause_max_body_to_range"],
     pause_max_each_wick_to_range: float = DEFAULT_THRESHOLDS["pause_max_each_wick_to_range"],
-    pause_max_body_to_impulse: float = 0.60,
-    pause_max_range_to_impulse: float = 0.80,
 ) -> dict[str, Any]:
     """
-    Detect the user's three-candle bullish setup on the final three supplied candles.
+    Detect the requested three-candle pattern on the final three supplied candles.
 
-    Candle 1: bullish impulse with a large body and short upper/lower wicks.
-    Candles 2 and 3: each has a small body and short upper/lower wicks;
-    either candle may be bullish or bearish.
+    Candle 1: bullish; body >= 60% of its range; each wick <= 20%.
+    Candles 2 and 3: exactly one bullish and one bearish; each body <= 40%
+    of its range and each wick <= 30% of its range.
 
     The caller must pass completed 15-minute candles only.
     """
     normalised = _normalise_candles(candles)
     if len(normalised) != 3:
-        return {"matched": False, "rejection_code": "INVALID_CANDLES", "rejected_candle": None, "reason": "Exactly three valid candles are required."}
+        return {
+            "matched": False,
+            "rejection_code": "INVALID_CANDLES",
+            "rejected_candle": None,
+            "reason": "Exactly three valid candles are required.",
+        }
 
     metrics = [_measure(candle) for candle in normalised]
     impulse, pause_1, pause_2 = metrics
@@ -98,26 +102,30 @@ def detect_bullish_impulse_pause(
     if not impulse["bullish"]:
         return {"matched": False, "rejection_code": "C1_NOT_BULLISH", "rejected_candle": 1, "reason": "Candle 1 is not bullish.", "metrics": metrics}
     if impulse["body_ratio"] < float(impulse_min_body_to_range):
-        return {"matched": False, "rejection_code": "C1_BODY_TOO_SMALL", "rejected_candle": 1, "reason": "Candle 1 body is not strong enough.", "metrics": metrics}
+        return {"matched": False, "rejection_code": "C1_BODY_TOO_SMALL", "rejected_candle": 1, "reason": "Candle 1 body is below the required 60% of its range.", "metrics": metrics}
     if (
         impulse["upper_wick_ratio"] > float(impulse_max_each_wick_to_range)
         or impulse["lower_wick_ratio"] > float(impulse_max_each_wick_to_range)
     ):
-        return {"matched": False, "rejection_code": "C1_WICK_TOO_LARGE", "rejected_candle": 1, "reason": "Candle 1 has a wick that is too large.", "metrics": metrics}
+        return {"matched": False, "rejection_code": "C1_WICK_TOO_LARGE", "rejected_candle": 1, "reason": "Candle 1 upper or lower wick exceeds 20% of its range.", "metrics": metrics}
 
+    if not ((pause_1["bullish"] and pause_2["bearish"]) or (pause_1["bearish"] and pause_2["bullish"])):
+        return {
+            "matched": False,
+            "rejection_code": "C2_C3_NOT_OPPOSITE",
+            "rejected_candle": None,
+            "reason": "Candle 2 and Candle 3 must be opposite colours: one bullish and one bearish.",
+            "metrics": metrics,
+        }
+
+    effective_pause_body_limit = min(float(pause_max_body_to_range), 0.40)
     for index, pause in enumerate((pause_1, pause_2), start=2):
-        if pause["body"] > impulse["body"] * float(pause_max_body_to_impulse):
-            return {"matched": False, "rejection_code": f"C{index}_BODY_TOO_LARGE_RELATIVE", "rejected_candle": index, "reason": f"Candle {index} body is too large relative to Candle 1.", "metrics": metrics}
-        if pause["range"] > impulse["range"] * float(pause_max_range_to_impulse):
-            return {"matched": False, "rejection_code": f"C{index}_RANGE_TOO_LARGE", "rejected_candle": index, "reason": f"Candle {index} range is too large relative to Candle 1.", "metrics": metrics}
-        if pause["body"] == 0:
-            return {"matched": False, "rejection_code": f"C{index}_NEUTRAL", "rejected_candle": index, "reason": f"Candle {index} is neutral/doji, not bullish or bearish.", "metrics": metrics}
-        if pause["body_ratio"] > float(pause_max_body_to_range):
+        if pause["body_ratio"] > effective_pause_body_limit:
             return {
                 "matched": False,
                 "rejection_code": f"C{index}_BODY_TOO_LARGE",
                 "rejected_candle": index,
-                "reason": f"Candle {index} body is too large.",
+                "reason": f"Candle {index} body exceeds 40% of its range.",
                 "metrics": metrics,
             }
         if (
@@ -128,19 +136,20 @@ def detect_bullish_impulse_pause(
                 "matched": False,
                 "rejection_code": f"C{index}_WICK_TOO_LARGE",
                 "rejected_candle": index,
-                "reason": f"Candle {index} has a wick that is too large.",
+                "reason": f"Candle {index} upper or lower wick exceeds 30% of its range.",
                 "metrics": metrics,
             }
 
+    directions = [
+        "bullish",
+        "bullish" if pause_1["bullish"] else "bearish",
+        "bullish" if pause_2["bullish"] else "bearish",
+    ]
     return {
         "matched": True,
         "rejection_code": None,
         "rejected_candle": None,
-        "reason": "Bullish impulse followed by two small-body, small-wick candles.",
+        "reason": "Bullish impulse followed by one small bullish and one small bearish candle.",
         "metrics": metrics,
-        "candle_directions": [
-            "bullish",
-            "bullish" if pause_1["bullish"] else "bearish" if normalised[1]["close"] < normalised[1]["open"] else "neutral",
-            "bullish" if pause_2["bullish"] else "bearish" if normalised[2]["close"] < normalised[2]["open"] else "neutral",
-        ],
+        "candle_directions": directions,
     }
