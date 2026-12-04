@@ -146,7 +146,8 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                         "trade_date": trade_date.isoformat(),
                         "signal_time": three.index[-1].isoformat(),
                         "price": close, "volume": volume,
-                        "pattern": "Bullish impulse + two controlled pause candles",
+                        "pattern": "Bullish impulse + two candles holding above 0.5 Fib",
+                        "fib_0_5": detection.get("fib_0_5"),
                         "candle_directions": detection.get("candle_directions", []),
                         "candles": records, "metrics": detection.get("metrics", []),
                     })
