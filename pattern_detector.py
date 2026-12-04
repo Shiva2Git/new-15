@@ -88,25 +88,27 @@ def detect_bullish_impulse_pause(
     """
     normalised = _normalise_candles(candles)
     if len(normalised) != 3:
-        return {"matched": False, "reason": "Exactly three valid candles are required."}
+        return {"matched": False, "rejection_code": "INVALID_CANDLES", "rejected_candle": None, "reason": "Exactly three valid candles are required."}
 
     metrics = [_measure(candle) for candle in normalised]
     impulse, pause_1, pause_2 = metrics
 
     if not impulse["bullish"]:
-        return {"matched": False, "reason": "Candle 1 is not bullish.", "metrics": metrics}
+        return {"matched": False, "rejection_code": "C1_NOT_BULLISH", "rejected_candle": 1, "reason": "Candle 1 is not bullish.", "metrics": metrics}
     if impulse["body_ratio"] < float(impulse_min_body_to_range):
-        return {"matched": False, "reason": "Candle 1 body is not strong enough.", "metrics": metrics}
+        return {"matched": False, "rejection_code": "C1_BODY_TOO_SMALL", "rejected_candle": 1, "reason": "Candle 1 body is not strong enough.", "metrics": metrics}
     if (
         impulse["upper_wick_ratio"] > float(impulse_max_each_wick_to_range)
         or impulse["lower_wick_ratio"] > float(impulse_max_each_wick_to_range)
     ):
-        return {"matched": False, "reason": "Candle 1 has a wick that is too large.", "metrics": metrics}
+        return {"matched": False, "rejection_code": "C1_WICK_TOO_LARGE", "rejected_candle": 1, "reason": "Candle 1 has a wick that is too large.", "metrics": metrics}
 
     for index, pause in enumerate((pause_1, pause_2), start=2):
         if pause["body_ratio"] > float(pause_max_body_to_range):
             return {
                 "matched": False,
+                "rejection_code": f"C{index}_BODY_TOO_LARGE",
+                "rejected_candle": index,
                 "reason": f"Candle {index} body is too large.",
                 "metrics": metrics,
             }
@@ -116,12 +118,16 @@ def detect_bullish_impulse_pause(
         ):
             return {
                 "matched": False,
+                "rejection_code": f"C{index}_WICK_TOO_LARGE",
+                "rejected_candle": index,
                 "reason": f"Candle {index} has a wick that is too large.",
                 "metrics": metrics,
             }
 
     return {
         "matched": True,
+        "rejection_code": None,
+        "rejected_candle": None,
         "reason": "Bullish impulse followed by two small-body, small-wick candles.",
         "metrics": metrics,
         "candle_directions": [
