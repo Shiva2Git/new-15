@@ -6,7 +6,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from scanner import MAX_HISTORY_DAYS, fetch_pattern_chart, scan_nifty_patterns
+from scanner import MAX_HISTORY_DAYS, scan_nifty_patterns
+from telegram_alerts import send_pattern_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -82,6 +83,20 @@ if result:
         st.dataframe(frame, use_container_width=True, hide_index=True)
         st.download_button("⬇️ Download CSV", frame.to_csv(index=False).encode("utf-8"),
                            f"15m_pattern_matches_{st.session_state.get('pattern_scan_date')}.csv", "text/csv")
+        if st.button("📨 Send matching alerts to Telegram", type="secondary"):
+            sent = 0
+            failures = []
+            with st.spinner("Sending pattern alerts…"):
+                for match in result["matches"]:
+                    try:
+                        send_pattern_alert(match)
+                        sent += 1
+                    except Exception as exc:
+                        failures.append(f"{match['symbol']}: {exc}")
+            if sent:
+                st.success(f"Sent {sent} Telegram alerts.")
+            for failure in failures[:10]:
+                st.warning(failure)
         labels = [f"{x['symbol']} · ₹{x['price']:.2f}" for x in result["matches"]]
         choice = st.selectbox("View matching stock chart", range(len(labels)), format_func=lambda i: labels[i])
         selected = result["matches"][choice]
