@@ -5,85 +5,56 @@ from pattern_detector import detect_bullish_impulse_pause
 
 class BullishImpulsePauseTests(unittest.TestCase):
     def setUp(self):
-        self.c1 = {"Open": 100.0, "High": 110.0, "Low": 99.0, "Close": 109.0}
-        # Candle 1's 0.5 Fib level is 104.5. Both pause candles hold above it.
-        self.valid = [
-            self.c1,
-            {"Open": 109.0, "High": 109.7, "Low": 108.7, "Close": 109.4},
-            {"Open": 109.4, "High": 109.7, "Low": 108.7, "Close": 109.0},
-        ]
+        self.c1 = {"Open": 100.0, "High": 112.0, "Low": 99.0, "Close": 110.0}
+        self.small_bull = {"Open": 110.0, "High": 113.0, "Low": 109.0, "Close": 112.0}
+        self.medium_bear = {"Open": 112.0, "High": 113.0, "Low": 106.0, "Close": 108.0}
 
-    def test_matches_bullish_then_bullish_bearish(self):
-        result = detect_bullish_impulse_pause(self.valid)
+    def test_bullish_c1_with_bullish_and_bearish_pause_candles(self):
+        result = detect_bullish_impulse_pause([self.c1, self.small_bull, self.medium_bear])
         self.assertTrue(result["matched"])
         self.assertEqual(result["candle_directions"], ["bullish", "bullish", "bearish"])
-        self.assertEqual(result["fib_0_5"], 104.5)
 
-    def test_matches_bullish_then_bearish_bullish(self):
-        candles = [self.c1, self.valid[2], self.valid[1]]
-        result = detect_bullish_impulse_pause(candles)
-        self.assertTrue(result["matched"])
-        self.assertEqual(result["candle_directions"], ["bullish", "bearish", "bullish"])
-
-    def test_matches_pause_candles_with_same_colour(self):
-        candles = [self.c1, self.valid[1], {"Open": 109.0, "High": 109.7, "Low": 108.7, "Close": 109.3}]
-        result = detect_bullish_impulse_pause(candles)
+    def test_both_pause_candles_can_be_bullish(self):
+        result = detect_bullish_impulse_pause([self.c1, self.small_bull, self.small_bull])
         self.assertTrue(result["matched"])
 
-    def test_rejects_candle_2_wick_below_half_fib_even_if_close_is_above(self):
-        candles = [self.c1, {"Open": 109.0, "High": 109.7, "Low": 104.4, "Close": 109.4}, self.valid[2]]
-        result = detect_bullish_impulse_pause(candles)
+    def test_both_pause_candles_can_be_bearish(self):
+        bear = {"Open": 112.0, "High": 113.0, "Low": 109.0, "Close": 110.0}
+        result = detect_bullish_impulse_pause([self.c1, bear, bear])
+        self.assertTrue(result["matched"])
+
+    def test_pause_candles_can_have_large_wicks(self):
+        c2 = {"Open": 110.0, "High": 115.0, "Low": 100.0, "Close": 111.0}
+        c3 = {"Open": 111.0, "High": 116.0, "Low": 101.0, "Close": 109.0}
+        result = detect_bullish_impulse_pause([self.c1, c2, c3])
+        self.assertTrue(result["matched"])
+
+    def test_no_fibonacci_restriction_on_pause_lows(self):
+        c2 = {"Open": 110.0, "High": 111.0, "Low": 90.0, "Close": 109.0}
+        c3 = {"Open": 109.0, "High": 110.0, "Low": 95.0, "Close": 108.0}
+        result = detect_bullish_impulse_pause([self.c1, c2, c3])
+        self.assertTrue(result["matched"])
+
+    def test_rejects_pause_body_equal_to_c1_body(self):
+        c2 = {"Open": 100.0, "High": 112.0, "Low": 99.0, "Close": 110.0}
+        result = detect_bullish_impulse_pause([self.c1, c2, self.small_bull])
         self.assertFalse(result["matched"])
-        self.assertEqual(result["rejection_code"], "C2_BROKE_FIB_0_5")
+        self.assertEqual(result["rejection_code"], "C2_BODY_NOT_SMALLER_THAN_C1")
 
-    def test_rejects_candle_3_wick_below_half_fib(self):
-        candles = [self.c1, self.valid[1], {"Open": 109.4, "High": 109.7, "Low": 104.4, "Close": 109.0}]
-        result = detect_bullish_impulse_pause(candles)
+    def test_rejects_pause_body_larger_than_c1_body(self):
+        c3 = {"Open": 110.0, "High": 122.0, "Low": 109.0, "Close": 121.0}
+        result = detect_bullish_impulse_pause([self.c1, self.small_bull, c3])
         self.assertFalse(result["matched"])
-        self.assertEqual(result["rejection_code"], "C3_BROKE_FIB_0_5")
-
-    def test_touching_half_fib_without_break_is_allowed(self):
-        candles = [self.c1, {"Open": 109.0, "High": 109.7, "Low": 104.5, "Close": 109.4}, self.valid[2]]
-        result = detect_bullish_impulse_pause(candles)
-        self.assertTrue(result["matched"])
+        self.assertEqual(result["rejection_code"], "C3_BODY_NOT_SMALLER_THAN_C1")
 
     def test_first_candle_must_be_bullish(self):
-        candles = [{"Open": 109.0, "High": 110.0, "Low": 99.0, "Close": 100.0}, *self.valid[1:]]
-        result = detect_bullish_impulse_pause(candles)
+        bearish = {"Open": 110.0, "High": 112.0, "Low": 99.0, "Close": 100.0}
+        result = detect_bullish_impulse_pause([bearish, self.small_bull, self.medium_bear])
         self.assertFalse(result["matched"])
         self.assertEqual(result["rejection_code"], "C1_NOT_BULLISH")
 
-    def test_first_candle_body_must_be_at_least_60_percent(self):
-        candles = [{"Open": 100.0, "High": 110.0, "Low": 99.0, "Close": 106.0}, *self.valid[1:]]
-        result = detect_bullish_impulse_pause(candles)
-        self.assertFalse(result["matched"])
-        self.assertEqual(result["rejection_code"], "C1_BODY_TOO_SMALL")
-
-    def test_first_candle_wicks_must_each_be_at_most_20_percent(self):
-        candles = [{"Open": 100.0, "High": 110.0, "Low": 97.0, "Close": 109.0}, *self.valid[1:]]
-        result = detect_bullish_impulse_pause(candles)
-        self.assertFalse(result["matched"])
-        self.assertEqual(result["rejection_code"], "C1_WICK_TOO_LARGE")
-
-    def test_pause_body_must_not_exceed_40_percent_even_if_setting_is_higher(self):
-        candles = [self.c1, {"Open": 109.0, "High": 110.0, "Low": 108.0, "Close": 109.9}, self.valid[2]]
-        result = detect_bullish_impulse_pause(candles, pause_max_body_to_range=0.50)
-        self.assertFalse(result["matched"])
-        self.assertEqual(result["rejection_code"], "C2_BODY_TOO_LARGE")
-
-    def test_pause_wicks_must_each_be_at_most_30_percent(self):
-        candles = [self.c1, self.valid[1], {"Open": 109.4, "High": 110.0, "Low": 108.7, "Close": 109.0}]
-        result = detect_bullish_impulse_pause(candles)
-        self.assertFalse(result["matched"])
-        self.assertEqual(result["rejection_code"], "C3_WICK_TOO_LARGE")
-
-    def test_neutral_pause_candle_is_allowed_if_it_holds_fib(self):
-        candles = [self.c1, {"Open": 109.0, "High": 109.5, "Low": 108.5, "Close": 109.0}, self.valid[2]]
-        result = detect_bullish_impulse_pause(candles)
-        self.assertTrue(result["matched"])
-
-    def test_requires_exactly_three_valid_candles(self):
-        result = detect_bullish_impulse_pause(self.valid[:2])
+    def test_requires_three_valid_candles(self):
+        result = detect_bullish_impulse_pause([self.c1, self.small_bull])
         self.assertFalse(result["matched"])
         self.assertEqual(result["rejection_code"], "INVALID_CANDLES")
 
