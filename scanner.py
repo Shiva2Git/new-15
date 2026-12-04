@@ -114,36 +114,32 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                 if len(candles) < 3:
                     continue
                 item = metadata[ticker]
-                ticker_matches = []
-                for end_index in range(3, len(candles) + 1):
-                    three = candles.iloc[end_index - 3:end_index]
-                    third = three.iloc[-1]
-                    close = float(third["Close"])
-                    volume = int(third["Volume"]) if pd.notna(third["Volume"]) else 0
-                    if not (MIN_PRICE <= close <= MAX_PRICE) or volume <= MIN_VOLUME:
-                        continue
-                    detection = detect_bullish_impulse_pause(three)
-                    if not detection["matched"]:
-                        code = detection.get("rejection_code", "OTHER_REJECTION")
-                        rejection_counts[code] = rejection_counts.get(code, 0) + 1
-                        continue
-                    records = [{
-                        "timestamp": timestamp.isoformat(),
-                        "open": float(candle["Open"]), "high": float(candle["High"]),
-                        "low": float(candle["Low"]), "close": float(candle["Close"]),
-                        "volume": int(candle["Volume"]) if pd.notna(candle["Volume"]) else 0,
-                    } for timestamp, candle in three.iterrows()]
-                    ticker_matches.append({
-                        "symbol": item["symbol"], "company": item["company"],
-                        "trade_date": trade_date.isoformat(),
-                        "signal_time": three.index[-1].isoformat(),
-                        "price": close, "volume": volume,
-                        "pattern": "Bullish candle + two smaller-body candles",
-                        "candle_directions": detection.get("candle_directions", []),
-                        "candles": records, "metrics": detection.get("metrics", []),
-                    })
-                if ticker_matches:
-                    matches.append(ticker_matches[-1])
+                three = candles.tail(3)
+                third = three.iloc[-1]
+                close = float(third["Close"])
+                volume = int(third["Volume"]) if pd.notna(third["Volume"]) else 0
+                if not (MIN_PRICE <= close <= MAX_PRICE) or volume <= MIN_VOLUME:
+                    continue
+                detection = detect_bullish_impulse_pause(three)
+                if not detection["matched"]:
+                    code = detection.get("rejection_code", "OTHER_REJECTION")
+                    rejection_counts[code] = rejection_counts.get(code, 0) + 1
+                    continue
+                records = [{
+                    "timestamp": timestamp.isoformat(),
+                    "open": float(candle["Open"]), "high": float(candle["High"]),
+                    "low": float(candle["Low"]), "close": float(candle["Close"]),
+                    "volume": int(candle["Volume"]) if pd.notna(candle["Volume"]) else 0,
+                } for timestamp, candle in three.iterrows()]
+                matches.append({
+                    "symbol": item["symbol"], "company": item["company"],
+                    "trade_date": trade_date.isoformat(),
+                    "signal_time": three.index[-1].isoformat(),
+                    "price": close, "volume": volume,
+                    "pattern": "Bullish candle + two smaller-body candles",
+                    "candle_directions": detection.get("candle_directions", []),
+                    "candles": records, "metrics": detection.get("metrics", []),
+                })
             except Exception as exc:
                 logger.exception("Could not evaluate %s", ticker)
                 errors.append(f"{ticker}: {exc}")
