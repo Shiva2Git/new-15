@@ -21,6 +21,8 @@ class BullishImpulsePauseTests(unittest.TestCase):
         result = detect_bullish_impulse_pause(candles)
         self.assertFalse(result["matched"])
         self.assertIn("Candle 2", result["reason"])
+        self.assertEqual(result["rejection_code"], "C2_BODY_TOO_LARGE")
+        self.assertEqual(result["rejected_candle"], 2)
 
     def test_third_pause_candle_must_also_have_small_wicks(self):
         candles = [*self.valid_pattern]
@@ -28,6 +30,8 @@ class BullishImpulsePauseTests(unittest.TestCase):
         result = detect_bullish_impulse_pause(candles)
         self.assertFalse(result["matched"])
         self.assertIn("Candle 3", result["reason"])
+        self.assertEqual(result["rejection_code"], "C3_WICK_TOO_LARGE")
+        self.assertEqual(result["rejected_candle"], 3)
 
     def test_first_candle_must_be_bullish(self):
         candles = [*self.valid_pattern]
@@ -35,6 +39,8 @@ class BullishImpulsePauseTests(unittest.TestCase):
         result = detect_bullish_impulse_pause(candles)
         self.assertFalse(result["matched"])
         self.assertIn("not bullish", result["reason"])
+        self.assertEqual(result["rejection_code"], "C1_NOT_BULLISH")
+        self.assertEqual(result["rejected_candle"], 1)
 
     def test_pause_candles_may_be_bullish_or_bearish(self):
         result = detect_bullish_impulse_pause(self.valid_pattern)
