@@ -6,16 +6,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from database import init_db
-from scheduler import start_scheduler
-from gapup_5m_pattern import scan_gapup_5m_patterns, MAX_INTRADAY_LOOKBACK_DAYS, fetch_gapup_5m_chart
+from scanner import MAX_HISTORY_DAYS, fetch_pattern_chart, scan_nifty_patterns
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
-st.set_page_config(page_title="Gap-up 5m Pattern Scanner", page_icon="📈", layout="wide")
-init_db()
-scheduler = start_scheduler()
-now = datetime.now(IST)
+st.set_page_config(page_title="15m Bullish Pattern Scanner", page_icon="📈", layout="wide")
 
 st.markdown("""
 <style>
@@ -27,180 +22,91 @@ st.markdown("""
 [data-testid="stMetric"]{background:#111c30;border:1px solid #263653;padding:14px;border-radius:12px}
 </style>
 <div class="hero">
-<h1>📈 Gap-up 5-Minute Pattern Scanner</h1>
-<p>Nifty 500 EQ · Opening gap-up · Two bullish 5-minute candles · No lower wick</p>
+<h1>📈 15-Minute Bullish Pattern Scanner</h1>
+<p>One strong bullish impulse candle followed by two small-body, small-wick candles · NSE EQ stocks</p>
 </div>
 """, unsafe_allow_html=True)
 
+now = datetime.now(IST)
 with st.sidebar:
-    st.markdown("### Scanner rules")
-    st.write("• Universe: Nifty 500 · EQ")
-    st.write("• Timeframe: 5-minute candles only")
-    st.write("• Candle 1 (09:15–09:20): bullish, opens above previous close, no lower wick")
-    st.write("• Candle 2 (09:20–09:25): bullish, no lower wick, closes above Candle 1")
-    st.write("• BUY alert after Candle 2 closes, around 09:25")
-    st.write("• Live scanner stops at 09:30 AM IST")
+    st.markdown("### Active pattern rules")
+    st.write("• Timeframe: 15-minute only")
+    st.write("• Candle 1: strong bullish body; short upper and lower wicks")
+    st.write("• Candles 2 and 3: both small bodies and short upper and lower wicks")
+    st.write("• Candles 2 and 3 may be bullish or bearish")
+    st.write("• Price: ₹150–₹3,000")
+    st.write("• Third-candle volume: greater than 20,000")
     st.divider()
-    st.caption("Data: Yahoo Finance OHLCV")
-    st.caption("Historical intraday availability: about 60 days")
-    st.caption("Scheduler: running" if scheduler.running else "Scheduler: stopped")
+    st.caption("Universe: nifty.csv · EQ series only")
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
 
-st.markdown("### Select trading date")
-min_date = now.date() - timedelta(days=MAX_INTRADAY_LOOKBACK_DAYS - 1)
-selected_date = st.date_input(
-    "Trading date",
-    value=now.date(),
-    min_value=min_date,
-    max_value=now.date(),
-    help="Yahoo Finance 5-minute history is generally available for approximately the last 60 days.",
-)
-fetch_col, info_col = st.columns([1, 3])
-with fetch_col:
-    fetch_clicked = st.button("⚡ Scan selected date", type="primary", width="stretch")
-with info_col:
-    st.caption("The dashboard scan uses the same two-candle detector as the live Telegram scanner. Historical scans do not send Telegram alerts.")
-
-if fetch_clicked:
+st.subheader("Scan a trading date")
+minimum_date = now.date() - timedelta(days=MAX_HISTORY_DAYS)
+selected_date = st.date_input("Trading date", value=now.date(), min_value=minimum_date, max_value=now.date())
+if st.button("🔍 Scan 15-minute patterns", type="primary", use_container_width=True):
     if selected_date.weekday() >= 5:
         st.warning("Choose an NSE trading day.")
     else:
-        st.markdown("#### Market-data download")
-        download_bar = st.progress(0, text="Waiting to download candle data…")
-        download_status = st.empty()
-        st.markdown("#### Stock pattern scan")
-        scan_bar = st.progress(0, text="Waiting for market data…")
-        scan_status = st.empty()
-
-        def update(phase, done, total):
+        progress = st.progress(0, text="Preparing stock universe…")
+        status = st.empty()
+        def update(done, total):
             pct = int(done / total * 100) if total else 0
-            if phase == "download":
-                download_bar.progress(
-                    pct,
-                    text=f"Downloading 5-minute and daily candles: {pct}% · batch {done}/{total}",
-                )
-                download_status.caption(
-                    f"Market-data batches completed: {done:,}/{total:,} ({pct}%)"
-                )
-            elif phase == "scan":
-                scan_bar.progress(
-                    pct,
-                    text=f"Checking stock patterns: {pct}% · {done:,}/{total:,} stocks",
-                )
-                scan_status.caption(
-                    f"Stocks checked: {done:,}/{total:,} ({pct}%)"
-                )
+            progress.progress(pct, text=f"Scanning NSE EQ stocks: {done:,}/{total:,}")
+            status.caption(f"Stocks checked: {done:,}/{total:,}")
         try:
-            with st.spinner(f"Checking the first two 5-minute candles for {selected_date:%d %b %Y}…"):
-                result = scan_gapup_5m_patterns(
-                    trade_date=selected_date,
-                    progress_callback=update,
-                    send_alerts=False,
-                    historical=True,
-                )
-            st.session_state["gapup_scan_date"] = selected_date.isoformat()
-            st.session_state["gapup_scan_results"] = result["matches"]
-            st.session_state["gapup_scan_count"] = result["scanned"]
-            st.session_state["gapup_scan_universe"] = result["universe_count"]
-            st.session_state["gapup_scan_errors"] = result["errors"]
-            st.success(f"Checked {result['scanned']:,} stocks · Found {len(result['matches'])} matching patterns.")
+            with st.spinner("Downloading completed 15-minute candles and checking the latest three candles…"):
+                result = scan_nifty_patterns(selected_date, update)
+            st.session_state["pattern_scan_result"] = result
+            st.session_state["pattern_scan_date"] = selected_date.isoformat()
+            st.success(f"Scanned {result['scanned']:,} stocks · {len(result['matches'])} matches.")
         except Exception as exc:
-            logging.exception("Manual gap-up 5m scan failed")
+            logging.exception("15-minute pattern scan failed")
             st.error(f"Scan failed: {exc}")
 
-result_date = st.session_state.get("gapup_scan_date")
-results = st.session_state.get("gapup_scan_results", [])
-if result_date:
-    st.markdown(f"### Results · {date.fromisoformat(result_date):%A, %d %B %Y}")
-    st.caption(f"{st.session_state.get('gapup_scan_count', 0):,} / {st.session_state.get('gapup_scan_universe', 0):,} stocks checked · 5-minute opening pattern")
-    if results:
-        frame = pd.DataFrame(results)
-        metrics = st.columns(4)
-        metrics[0].metric("Matching stocks", len(frame))
-        metrics[1].metric("Two-candle bullish setups", len(frame))
-        metrics[2].metric("Average first-candle gap", f"{frame['gap_pct'].mean():.2f}%")
-        metrics[3].metric("Confirmed by", "09:25 AM")
-        view = frame[["symbol", "company", "pattern_type", "gap_pct", "previous_close", "gap_open", "first_lower_wick", "second_lower_wick", "signal_time"]].copy()
-        view.columns = ["Symbol", "Company", "Pattern", "Gap %", "Previous close", "Opening price", "1st lower wick", "2nd lower wick", "Signal time"]
-        st.dataframe(view, width="stretch", hide_index=True, column_config={
-            "Gap %": st.column_config.NumberColumn(format="%.2f%%"),
-            "Previous close": st.column_config.NumberColumn(format="₹%.2f"),
-            "Opening price": st.column_config.NumberColumn(format="₹%.2f"),
-            "1st lower wick": st.column_config.NumberColumn(format="%.2f"),
-            "2nd lower wick": st.column_config.NumberColumn(format="%.2f"),
-        })
-        st.download_button(
-            "⬇️ Download results",
-            frame.drop(columns=["candles"], errors="ignore").to_csv(index=False).encode("utf-8"),
-            f"gapup_5m_patterns_{result_date}.csv",
-            "text/csv",
-        )
-
-        st.markdown("### Stock chart")
-        choices = {
-            f"{row['symbol']} · {row['pattern_type'].replace('_', ' ').title()}": idx
-            for idx, row in enumerate(results)
-        }
-        selected_label = st.selectbox("Choose a matching stock", list(choices))
-        selected_signal = results[choices[selected_label]]
-        chart_key = (selected_signal["symbol"], result_date)
-        if st.button("📊 Load selected stock chart", type="secondary"):
-            with st.spinner(f"Loading {selected_signal['symbol']} 5-minute candles…"):
-                try:
-                    candles, source = fetch_gapup_5m_chart(selected_signal["symbol"], date.fromisoformat(result_date))
-                    if candles.empty:
-                        st.warning("No chart candles were returned for this stock and date.")
-                    else:
-                        st.session_state["gapup_chart_data"] = candles
-                        st.session_state["gapup_chart_key"] = chart_key
-                        st.session_state["gapup_chart_source"] = source
-                        st.session_state["gapup_chart_signal"] = selected_signal
-                except Exception as exc:
-                    logging.exception("Gap-up stock chart load failed")
-                    st.error(f"Chart load failed: {exc}")
-
-        candles = st.session_state.get("gapup_chart_data")
-        if candles is not None and not candles.empty and st.session_state.get("gapup_chart_key") == chart_key:
-            signal = st.session_state["gapup_chart_signal"]
-            fig = go.Figure(data=[go.Candlestick(
-                x=candles["timestamp"], open=candles["open"], high=candles["high"],
-                low=candles["low"], close=candles["close"], name="5m candles",
-                increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
-            )])
-            fig.add_trace(go.Bar(
-                x=candles["timestamp"], y=candles["volume"], name="Volume",
-                marker_color=["#16a34a" if c >= o else "#ef4444" for o, c in zip(candles["open"], candles["close"])],
-                opacity=0.45, yaxis="y2",
-            ))
-            fig.add_hline(y=float(signal["previous_close"]), line_dash="dash", line_color="#f59e0b",
-                          annotation_text="Previous close")
-            fig.add_vrect(
-                x0=pd.Timestamp(f"{result_date} 09:15:00", tz=IST),
-                x1=pd.Timestamp(f"{result_date} 09:25:00", tz=IST),
-                fillcolor="#2563eb", opacity=0.10, line_width=0,
-                annotation_text="Pattern candles", annotation_position="top left",
-            )
-            fig.update_layout(
-                title=f"{signal['symbol']} · 5m · {result_date}",
-                template="plotly_dark", height=680, xaxis_rangeslider_visible=False,
-                paper_bgcolor="#0b1220", plot_bgcolor="#0f172a",
-                yaxis={"title":"Price (₹)", "domain":[0.25,1]},
-                yaxis2={"title":"Volume", "overlaying":"y", "side":"right", "domain":[0,0.18]},
-                legend={"orientation":"h", "y":1.02},
-            )
-            st.plotly_chart(fig, width="stretch")
-            st.caption(f"Chart source: {st.session_state.get('gapup_chart_source', 'Yahoo Finance')} · Blue region highlights the two candles used by the detector.")
-            st.markdown("#### Pattern candle values")
-            candle_rows = pd.DataFrame(signal["candles"], index=["09:15–09:20", "09:20–09:25"])
-            st.dataframe(candle_rows, width="stretch")
+result = st.session_state.get("pattern_scan_result")
+if result:
+    st.divider()
+    st.subheader(f"Matches · {st.session_state.get('pattern_scan_date')}")
+    metrics = st.columns(3)
+    metrics[0].metric("Stocks scanned", f"{result['scanned']:,}")
+    metrics[1].metric("Pattern matches", len(result["matches"]))
+    metrics[2].metric("Timeframe", "15 minutes")
+    if result["matches"]:
+        frame = pd.DataFrame([{
+            "Symbol": x["symbol"], "Company": x["company"],
+            "Signal time": pd.Timestamp(x["signal_time"]).strftime("%H:%M"),
+            "Price": x["price"], "Third candle volume": x["volume"],
+            "Candle 2": x["candle_directions"][1],
+            "Candle 3": x["candle_directions"][2],
+        } for x in result["matches"]])
+        st.dataframe(frame, use_container_width=True, hide_index=True)
+        st.download_button("⬇️ Download CSV", frame.to_csv(index=False).encode("utf-8"),
+                           f"15m_pattern_matches_{st.session_state.get('pattern_scan_date')}.csv", "text/csv")
+        labels = [f"{x['symbol']} · ₹{x['price']:.2f}" for x in result["matches"]]
+        choice = st.selectbox("View matching stock chart", range(len(labels)), format_func=lambda i: labels[i])
+        selected = result["matches"][choice]
+        candles = pd.DataFrame(selected["candles"])
+        candles["timestamp"] = pd.to_datetime(candles["timestamp"])
+        fig = go.Figure(go.Candlestick(
+            x=candles["timestamp"], open=candles["open"], high=candles["high"],
+            low=candles["low"], close=candles["close"], name="15m",
+            increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
+        ))
+        fig.add_vrect(x0=candles["timestamp"].iloc[0], x1=candles["timestamp"].iloc[-1] + pd.Timedelta(minutes=15),
+                      fillcolor="#2563eb", opacity=0.12, line_width=0,
+                      annotation_text="Detected 3-candle pattern")
+        fig.update_layout(template="plotly_dark", height=520, xaxis_rangeslider_visible=False,
+                          title=f"{selected['symbol']} · 15-minute pattern")
+        st.plotly_chart(fig, use_container_width=True)
+        with st.expander("Pattern candle measurements"):
+            st.json(selected["metrics"])
     else:
-        st.info("No matching gap-up three-candle patterns were found on this date.")
-    errors = st.session_state.get("gapup_scan_errors", [])
-    if errors:
-        with st.expander(f"Scan warnings ({len(errors)})"):
-            for error in errors[:30]:
+        st.info("No matching three-candle patterns were found.")
+    if result.get("errors"):
+        with st.expander(f"Download warnings ({len(result['errors'])})"):
+            for error in result["errors"][:30]:
                 st.warning(error)
 else:
-    st.info("Choose a trading date and press Scan selected date. Matching stocks will appear here with their 5-minute charts.")
+    st.info("Select a trading date and scan. Only completed 15-minute candles are evaluated.")
 
-st.caption("Historical 5-minute data availability is limited by Yahoo Finance. Dates older than the available intraday window cannot be rescanned unless a local candle archive is added.")
+st.caption("This is a research scanner, not an automatic order system. Confirm live price, liquidity and risk before trading.")
