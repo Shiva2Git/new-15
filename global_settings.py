@@ -1,59 +1,39 @@
 from database import get_app_setting, set_app_setting
 
-TIMEFRAME_OPTIONS = ("5m", "15m", "1h")
-DEFAULT_SELECTED_TIMEFRAMES = ("15m",)
-YFINANCE_INTERVALS = {"5m": "5m", "15m": "15m", "1h": "60m"}
-TIMEFRAME_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
-
-
-def get_selected_timeframes():
-    raw = str(get_app_setting("selected_timeframe", "15m")).strip()
-    selected = raw if raw in TIMEFRAME_OPTIONS else "15m"
-    if raw != selected:
-        set_app_setting("selected_timeframe", selected)
-    return (selected,)
+MIN_PRICE = 150.0
+MAX_PRICE = 3000.0
+MIN_VOLUME = 20000
 
 
 def get_global_settings():
-    try:
-        minimum = float(get_app_setting("global_min_gain_pct", "3.0"))
-        maximum = float(get_app_setting("global_max_gain_pct", "9.0"))
-        min_volume = int(get_app_setting("global_min_opening_15m_volume", "10000"))
-    except (TypeError, ValueError):
-        minimum, maximum, min_volume = 3.0, 9.0, 10000
-    selected = get_selected_timeframes()
     return {
-        "selected_timeframes": selected,
-        "timeframes": selected,
-        "timeframe": selected[0],
-        "timeframe_minutes": TIMEFRAME_MINUTES[selected[0]],
-        "yfinance_interval": YFINANCE_INTERVALS[selected[0]],
-        "min_gain_pct": minimum,
-        "max_gain_pct": maximum,
-        "gain_mode": "open_close",
-        "min_opening_15m_volume": min_volume,
+        "timeframe": "15m",
+        "min_price": MIN_PRICE,
+        "max_price": MAX_PRICE,
+        "min_volume": MIN_VOLUME,
+        "impulse_min_body_to_range": float(get_app_setting("impulse_min_body_to_range", "0.60")),
+        "impulse_max_each_wick_to_range": float(get_app_setting("impulse_max_each_wick_to_range", "0.20")),
+        "pause_max_body_to_range": float(get_app_setting("pause_max_body_to_range", "0.40")),
+        "pause_max_each_wick_to_range": float(get_app_setting("pause_max_each_wick_to_range", "0.30")),
     }
 
 
 def save_global_settings(
-    min_gain_pct=None,
-    max_gain_pct=None,
-    min_opening_15m_volume=None,
-    selected_timeframe=None,
-    **kwargs,
+    impulse_min_body_to_range=None,
+    impulse_max_each_wick_to_range=None,
+    pause_max_body_to_range=None,
+    pause_max_each_wick_to_range=None,
 ):
-    if min_gain_pct is not None and max_gain_pct is not None and float(min_gain_pct) > float(max_gain_pct):
-        raise ValueError("Minimum gain cannot exceed maximum gain.")
     values = {
-        "global_min_gain_pct": min_gain_pct,
-        "global_max_gain_pct": max_gain_pct,
-        "global_min_opening_15m_volume": min_opening_15m_volume,
+        "impulse_min_body_to_range": impulse_min_body_to_range,
+        "impulse_max_each_wick_to_range": impulse_max_each_wick_to_range,
+        "pause_max_body_to_range": pause_max_body_to_range,
+        "pause_max_each_wick_to_range": pause_max_each_wick_to_range,
     }
     for key, value in values.items():
         if value is not None:
-            set_app_setting(key, str(value))
-    if selected_timeframe is not None:
-        if selected_timeframe not in TIMEFRAME_OPTIONS:
-            raise ValueError("Select a supported timeframe.")
-        set_app_setting("selected_timeframe", selected_timeframe)
+            number = float(value)
+            if not 0 <= number <= 1:
+                raise ValueError(f"{key} must be between 0 and 1.")
+            set_app_setting(key, str(number))
     return get_global_settings()
