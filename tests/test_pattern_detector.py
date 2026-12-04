@@ -56,7 +56,7 @@ class BullishImpulsePauseTests(unittest.TestCase):
 
     def test_rejects_pause_candle_with_excessive_relative_range(self):
         candles = [*self.valid_pattern]
-        candles[1] = {"Open": 109.0, "High": 112.0, "Low": 106.0, "Close": 109.2}
+        candles[1] = {"Open": 109.0, "High": 115.4, "Low": 106.5, "Close": 112.9}
         result = detect_bullish_impulse_pause(candles)
         self.assertFalse(result["matched"])
         self.assertEqual(result["rejection_code"], "C2_RANGE_TOO_LARGE")
