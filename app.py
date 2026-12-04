@@ -55,7 +55,7 @@ if st.button("🔍 Scan 15-minute patterns", type="primary", use_container_width
             progress.progress(pct, text=f"Scanning NSE EQ stocks: {done:,}/{total:,}")
             status.caption(f"Stocks checked: {done:,}/{total:,}")
         try:
-            with st.spinner("Downloading completed 15-minute candles and checking the latest three candles…"):
+            with st.spinner("Downloading completed 15-minute candles and checking every completed three-candle sequence…"):
                 result = scan_nifty_patterns(selected_date, update)
             st.session_state["pattern_scan_result"] = result
             st.session_state["pattern_scan_date"] = selected_date.isoformat()
@@ -79,6 +79,12 @@ if result:
             "C1_BODY_TOO_SMALL": "Candle 1 bullish body was not strong enough",
             "C1_WICK_TOO_LARGE": "Candle 1 had an oversized upper or lower wick",
             "C2_BODY_TOO_LARGE": "Candle 2 body was too large",
+            "C2_BODY_TOO_LARGE_RELATIVE": "Candle 2 body exceeded 60% of Candle 1 body",
+            "C2_RANGE_TOO_LARGE": "Candle 2 range exceeded 80% of Candle 1 range",
+            "C2_NEUTRAL": "Candle 2 was neutral/doji",
+            "C3_BODY_TOO_LARGE_RELATIVE": "Candle 3 body exceeded 60% of Candle 1 body",
+            "C3_RANGE_TOO_LARGE": "Candle 3 range exceeded 80% of Candle 1 range",
+            "C3_NEUTRAL": "Candle 3 was neutral/doji",
             "C2_WICK_TOO_LARGE": "Candle 2 had an oversized upper or lower wick",
             "C3_BODY_TOO_LARGE": "Candle 3 body was too large",
             "C3_WICK_TOO_LARGE": "Candle 3 had an oversized upper or lower wick",
