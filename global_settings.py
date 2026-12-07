@@ -3,11 +3,15 @@ from database import get_app_setting, set_app_setting
 MIN_PRICE = 150.0
 MAX_PRICE = 3000.0
 MIN_VOLUME = 20000
+SUPPORTED_TIMEFRAMES = ("15m", "1h", "1d")
 
 
 def get_global_settings():
+    timeframe = str(get_app_setting("pattern_scan_timeframe", "15m")).strip().lower()
+    if timeframe not in SUPPORTED_TIMEFRAMES:
+        timeframe = "15m"
     return {
-        "timeframe": "15m",
+        "timeframe": timeframe,
         "min_price": MIN_PRICE,
         "max_price": MAX_PRICE,
         "min_volume": MIN_VOLUME,
@@ -19,11 +23,17 @@ def get_global_settings():
 
 
 def save_global_settings(
+    timeframe=None,
     impulse_min_body_to_range=None,
     impulse_max_each_wick_to_range=None,
     pause_max_body_to_range=None,
     pause_max_each_wick_to_range=None,
 ):
+    if timeframe is not None:
+        timeframe = str(timeframe).strip().lower()
+        if timeframe not in SUPPORTED_TIMEFRAMES:
+            raise ValueError("Timeframe must be 15m, 1h, or 1d.")
+        set_app_setting("pattern_scan_timeframe", timeframe)
     values = {
         "impulse_min_body_to_range": impulse_min_body_to_range,
         "impulse_max_each_wick_to_range": impulse_max_each_wick_to_range,
