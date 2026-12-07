@@ -74,7 +74,14 @@ def get_completed_candles(frame, trade_date, timeframe, now=None):
         return day.sort_index()
     day = day[(day.index.time >= time(9, 15)) & (day.index.time < time(15, 30))]
     duration = TIMEFRAME_CONFIG[timeframe]["duration"]
-    day = day[day.index + duration <= now]
+    if timeframe == "1h":
+        session_close = datetime.combine(trade_date, time(15, 30), tzinfo=IST)
+        candle_ends = pd.DatetimeIndex([
+            min(stamp.to_pydatetime() + duration, session_close) for stamp in day.index
+        ])
+        day = day[candle_ends <= now]
+    else:
+        day = day[day.index + duration <= now]
     return day.sort_index()
 
 
