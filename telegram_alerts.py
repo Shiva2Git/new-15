@@ -338,10 +338,14 @@ def send_gapup_5m_pattern_alert(alert):
 
 
 
+
 def send_pattern_alert(match):
     import html
 
     url, chat_id, token = _telegram_api("sendMessage")
+    timeframe = str(match.get("timeframe", "15m")).lower()
+    timeframe_names = {"15m": "15-MINUTE", "1h": "1-HOUR", "1d": "DAILY"}
+    timeframe_label = timeframe_names.get(timeframe, timeframe.upper())
     symbol = html.escape(str(match.get("symbol", "")))
     company = html.escape(str(match.get("company", "")))
     directions = match.get("candle_directions", [])
@@ -355,7 +359,7 @@ def send_pattern_alert(match):
             f"C ₹{float(candle['close']):.2f} · Vol {int(candle.get('volume', 0)):,}"
         )
     message = (
-        "🟢 <b>15-MINUTE BULLISH PATTERN MATCH</b>\\n\\n"
+        f"🟢 <b>{timeframe_label} BULLISH PATTERN MATCH</b>\\n\\n"
         f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\\n"
         f"💰 <b>Third candle close:</b> <code>₹{float(match['price']):.2f}</code>\\n"
         f"📦 <b>Third candle volume:</b> <code>{int(match['volume']):,}</code>\\n"
