@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -13,6 +13,11 @@ UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty.csv"
 MIN_PRICE = 150.0
 MAX_PRICE = 3000.0
 MIN_VOLUME = 20000
+TIMEFRAME_CONFIG = {
+    "15m": {"interval": "15m", "duration": pd.Timedelta(minutes=15), "max_history_days": 59, "label": "15-minute"},
+    "1h": {"interval": "1h", "duration": pd.Timedelta(hours=1), "max_history_days": 729, "label": "1-hour"},
+    "1d": {"interval": "1d", "duration": None, "max_history_days": 3650, "label": "daily"},
+}
 MAX_HISTORY_DAYS = 59
 logger = logging.getLogger(__name__)
 
@@ -55,18 +60,28 @@ def _extract_ticker_frame(data, ticker):
     return frame
 
 
-def get_completed_15m_candles(frame, trade_date, now=None):
+def get_completed_candles(frame, trade_date, timeframe, now=None):
+    if timeframe not in TIMEFRAME_CONFIG:
+        raise ValueError("Unsupported timeframe. Choose 15m, 1h, or 1d.")
     if frame is None or frame.empty:
         return frame.iloc[0:0] if frame is not None else pd.DataFrame()
     now = now or datetime.now(IST)
     day = frame[frame.index.date == trade_date].copy()
-    day = day[(day.index.time >= datetime.strptime("09:15", "%H:%M").time()) &
-              (day.index.time < datetime.strptime("15:30", "%H:%M").time())]
-    day = day[day.index + pd.Timedelta(minutes=15) <= now]
+    if timeframe == "1d":
+        session_close = datetime.combine(trade_date, time(15, 30), tzinfo=IST)
+        if trade_date == now.date() and now < session_close:
+            return day.iloc[0:0]
+        return day.sort_index()
+    day = day[(day.index.time >= time(9, 15)) & (day.index.time < time(15, 30))]
+    duration = TIMEFRAME_CONFIG[timeframe]["duration"]
+    day = day[day.index + duration <= now]
     return day.sort_index()
 
 
-def scan_nifty_patterns(trade_date=None, progress_callback=None):
+def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"):
+    if timeframe not in TIMEFRAME_CONFIG:
+        raise ValueError("Unsupported timeframe. Choose 15m, 1h, or 1d.")
+    config = TIMEFRAME_CONFIG[timeframe]
     now = datetime.now(IST)
     trade_date = trade_date or now.date()
     if isinstance(trade_date, datetime):
@@ -75,9 +90,9 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
         raise TypeError("trade_date must be a datetime.date value")
     if trade_date > now.date():
         raise ValueError("Future dates cannot be scanned.")
-    oldest = now.date() - timedelta(days=MAX_HISTORY_DAYS)
+    oldest = now.date() - timedelta(days=config["max_history_days"])
     if trade_date < oldest:
-        raise ValueError(f"Yahoo Finance 15-minute history is limited. Choose {oldest.isoformat()} or later.")
+        raise ValueError(f"{config['label']} history is limited. Choose {oldest.isoformat()} or later.")
 
     universe = load_stock_universe()
     tickers = [item["ticker"] for item in universe]
@@ -91,12 +106,12 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
         batch = tickers[offset:offset + 20]
         try:
             downloaded = yf.download(
-                tickers=batch, start=start, end=end, interval="15m",
+                tickers=batch, start=start, end=end, interval=config["interval"],
                 group_by="ticker", auto_adjust=False, prepost=False,
                 progress=False, threads=min(4, len(batch)), timeout=25,
             )
         except Exception as exc:
-            logger.exception("15-minute download failed for batch")
+            logger.exception("%s download failed for batch", timeframe)
             errors.append(f"Batch {offset // 20 + 1}: {exc}")
             scanned += len(batch)
             if progress_callback:
@@ -109,8 +124,10 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                 progress_callback(scanned, len(tickers))
             try:
                 frame = _extract_ticker_frame(downloaded, ticker)
-                candles = get_completed_15m_candles(frame, trade_date, now if trade_date == now.date() else
-                    datetime.combine(trade_date, datetime.max.time(), tzinfo=IST))
+                historical_now = now if trade_date == now.date() else datetime.combine(
+                    trade_date, time(23, 59, 59), tzinfo=IST
+                )
+                candles = get_completed_candles(frame, trade_date, timeframe, historical_now)
                 if len(candles) < 3:
                     continue
                 item = metadata[ticker]
@@ -134,6 +151,8 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
                 matches.append({
                     "symbol": item["symbol"], "company": item["company"],
                     "trade_date": trade_date.isoformat(),
+                    "timeframe": timeframe,
+                    "timeframe_label": config["label"],
                     "signal_time": three.index[-1].isoformat(),
                     "price": close, "volume": volume,
                     "pattern": "Bullish candle + two smaller-body candles",
@@ -148,18 +167,23 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None):
         "matches": matches,
         "scanned": scanned,
         "universe_count": len(tickers),
+        "timeframe": timeframe,
+        "timeframe_label": config["label"],
         "errors": errors,
         "rejection_counts": rejection_counts,
     }
 
 
-def fetch_pattern_chart(symbol, trade_date):
+def fetch_pattern_chart(symbol, trade_date, timeframe="15m"):
+    if timeframe not in TIMEFRAME_CONFIG:
+        raise ValueError("Unsupported timeframe. Choose 15m, 1h, or 1d.")
     trade_date = date.fromisoformat(trade_date) if isinstance(trade_date, str) else trade_date
+    config = TIMEFRAME_CONFIG[timeframe]
     data = yf.download(
         f"{str(symbol).upper()}.NS",
         start=trade_date.isoformat(),
         end=(trade_date + timedelta(days=1)).isoformat(),
-        interval="15m", auto_adjust=False, prepost=False,
+        interval=config["interval"], auto_adjust=False, prepost=False,
         progress=False, threads=False, timeout=25,
     )
     if data is None or data.empty:
