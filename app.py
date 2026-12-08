@@ -6,20 +6,31 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from cloud_state import (
+    claim_daily_buy_alert,
+    configure_from_streamlit_secrets,
+    finish_daily_buy_alert,
+    is_configured as persistent_database_configured,
+)
 from global_settings import get_global_settings
 from scanner import TIMEFRAME_CONFIG, scan_nifty_patterns
-from scheduler import start_scheduler
+from scheduler import start_scheduler, scheduler_owned_elsewhere
 from telegram_alerts import send_pattern_alert, send_pattern_breakout_buy_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
 st.set_page_config(page_title="NSE Bullish Pattern Scanner", page_icon="📈", layout="wide")
 
+configure_from_streamlit_secrets(st.secrets)
+
 try:
-    scheduler_running = start_scheduler().running
+    scheduler_instance = start_scheduler()
+    scheduler_running = bool(scheduler_instance and scheduler_instance.running)
 except Exception:
     scheduler_running = False
     logging.exception("Could not start automatic pattern scheduler")
+
+persistent_db_ready = persistent_database_configured()
 
 settings = get_global_settings()
 timeframe = settings["timeframe"]
@@ -45,10 +56,16 @@ st.markdown(f"""
 with st.sidebar:
     st.markdown("### Active scanner settings")
     st.write(f"**Timeframe:** {timeframe_label}")
-    if settings.get("scheduler_enabled", True) and scheduler_running:
+    if not persistent_db_ready:
+        st.error("Persistent PostgreSQL is not configured. Automatic scheduler and breakout BUY alerts are disabled.")
+        st.caption('Add DATABASE_URL in Streamlit app settings → Secrets. See the setup instructions in the app README.')
+    elif settings.get("scheduler_enabled", True) and scheduler_running:
         st.success(f"Automatic scheduler ON · {timeframe_label}")
+        st.caption("Scheduler ownership is protected by a PostgreSQL advisory lock.")
+    elif settings.get("scheduler_enabled", True) and scheduler_owned_elsewhere():
+        st.info("Another Streamlit process owns the single scheduler. This process will not start a duplicate.")
     elif settings.get("scheduler_enabled", True):
-        st.error("Automatic scheduler could not start")
+        st.error("Automatic scheduler could not start; check PostgreSQL connection and Cloud logs.")
     else:
         st.warning("Automatic scheduler OFF in Global Settings")
     st.write("• Candle 1: must be bullish")
@@ -147,13 +164,9 @@ if result and result_timeframe == timeframe:
     else:
         st.info("No current pattern matches or breakout BUY setups were found.")
 
-    if breakout_matches and st.button("📨 Send breakout BUY alerts to Telegram", type="secondary"):
-        from database import (
-            claim_pattern_breakout_daily_alert,
-            claim_pattern_scheduler_alert,
-            finish_pattern_breakout_daily_alert,
-            finish_pattern_scheduler_alert,
-        )
+    if breakout_matches and not persistent_db_ready:
+        st.warning("Breakout BUY alerts are disabled until DATABASE_URL is configured. This prevents duplicate alerts after Community Cloud restarts.")
+    elif breakout_matches and st.button("📨 Send breakout BUY alerts to Telegram", type="secondary"):
         sent = 0
         skipped = 0
         failures = []
@@ -164,38 +177,31 @@ if result and result_timeframe == timeframe:
                 trade_date = str(match.get("trade_date", st.session_state.get("pattern_scan_date", "")))
                 signal_time = str(match.get("signal_time", ""))
                 alert_key = f"BREAKOUT|{match_timeframe}|{trade_date}|{symbol}|{signal_time}"
-                if not claim_pattern_breakout_daily_alert(
+                if not claim_daily_buy_alert(
                     trade_date=trade_date,
                     symbol=symbol,
                     timeframe=match_timeframe,
                     signal_time=signal_time,
                     alert_key=alert_key,
                 ):
-                    skipped += 1
-                    continue
-                if not claim_pattern_scheduler_alert(
-                    alert_key=alert_key,
-                    timeframe=match_timeframe,
-                    trade_date=trade_date,
-                    symbol=symbol,
-                    signal_time=signal_time,
-                ):
-                    finish_pattern_breakout_daily_alert(trade_date, symbol, "sent")
                     skipped += 1
                     continue
                 try:
                     send_pattern_breakout_buy_alert(match)
-                    finish_pattern_scheduler_alert(alert_key, "sent")
-                    finish_pattern_breakout_daily_alert(trade_date, symbol, "sent")
+                    finish_daily_buy_alert(trade_date, symbol, "sent")
                     sent += 1
                 except Exception as exc:
-                    finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
-                    finish_pattern_breakout_daily_alert(trade_date, symbol, "failed", str(exc))
-                    failures.append(f"{symbol}: {exc}")
+                    finish_daily_buy_alert(
+                        trade_date,
+                        symbol,
+                        "uncertain",
+                        f"Delivery could not be verified; duplicate blocked for today: {exc}",
+                    )
+                    failures.append(f"{symbol}: delivery status uncertain; suppressed for today.")
         if sent:
             st.success(f"Sent {sent} breakout BUY alert(s).")
         if skipped:
-            st.info(f"Skipped {skipped} alert(s) already sent or currently being sent.")
+            st.info(f"Skipped {skipped} BUY alert(s): this stock already has a sent, in-progress or uncertain alert for today.")
         for failure in failures[:10]:
             st.warning(failure)
 
