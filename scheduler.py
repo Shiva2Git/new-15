@@ -211,7 +211,8 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
             match
             for match in all_breakout_matches
             if (
-                _match_candle_close_time(match, timeframe, trade_date) == candle_close
+                _match_candle_close_time(match, timeframe, trade_date) is not None
+                and _PROCESS_STARTED_AT < _match_candle_close_time(match, timeframe, trade_date) <= candle_close
                 and str(match.get("symbol", "")).strip().upper() not in prior_breakout_symbols
             )
         ]
