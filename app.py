@@ -91,6 +91,7 @@ def render_automatic_scheduler_panel():
             if latest.get("matches"):
                 st.caption("Latest automatic scan matches")
                 st.dataframe(pd.DataFrame([{
+                    "Signal type": "BREAKOUT BUY" if item.get("combination") else "3-candle pattern",
                     "Symbol": item.get("symbol", ""),
                     "Company": item.get("company", ""),
                     "Price": item.get("price", 0),
@@ -120,12 +121,12 @@ if st.button(f"🔍 Scan {timeframe_label} patterns", type="primary", use_contai
             progress.progress(pct, text=f"Scanning NSE EQ stocks: {done:,}/{total:,}")
             status.caption(f"Stocks checked: {done:,}/{total:,}")
         try:
-            with st.spinner(f"Downloading completed {timeframe_label} candles and checking the latest three-candle sequence…"):
+            with st.spinner(f"Downloading completed {timeframe_label} candles and checking existing patterns plus breakout combinations…"):
                 result = scan_nifty_patterns(selected_date, update, timeframe=timeframe)
             st.session_state["pattern_scan_result"] = result
             st.session_state["pattern_scan_date"] = selected_date.isoformat()
             st.session_state["pattern_scan_timeframe"] = timeframe
-            st.success(f"Scanned {result['scanned']:,} stocks · {len(result['matches'])} matches.")
+            st.success(f"Scanned {result['scanned']:,} stocks · {len(result['matches'])} existing pattern match(es) · {len(result.get('breakout_matches', []))} breakout BUY setup(s).")
         except Exception as exc:
             logging.exception("%s pattern scan failed", timeframe)
             st.error(f"Scan failed: {exc}")
