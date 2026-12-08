@@ -126,7 +126,7 @@ if st.button(f"🔍 Scan {timeframe_label} patterns", type="primary", use_contai
             st.session_state["pattern_scan_result"] = result
             st.session_state["pattern_scan_date"] = selected_date.isoformat()
             st.session_state["pattern_scan_timeframe"] = timeframe
-            st.success(f"Scanned {result['scanned']:,} stocks · {len(result['matches'])} existing pattern match(es) · {len(result.get('breakout_matches', []))} breakout BUY setup(s).")
+            st.success(f"Scanned {result['scanned']:,} eligible stocks · {len(result['matches'])} existing pattern match(es) · {len(result.get('breakout_matches', []))} breakout BUY setup(s) · {result.get('excluded_after_buy_alert', 0)} stock(s) skipped after today's BUY alert.")
         except Exception as exc:
             logging.exception("%s pattern scan failed", timeframe)
             st.error(f"Scan failed: {exc}")
