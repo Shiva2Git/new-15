@@ -1,7 +1,7 @@
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -1447,15 +1447,17 @@ def finish_pattern_breakout_daily_alert(trade_date, symbol, status, error=""):
 
 
 def get_pattern_breakout_daily_alerted_symbols(trade_date):
-    """Return symbols already sent or currently reserved for a BUY alert that day."""
+    """Return sent symbols and symbols with a fresh in-progress BUY alert."""
     init_db()
+    sending_since = (datetime.now(IST) - timedelta(minutes=10)).isoformat(timespec="seconds")
     with connection() as conn:
         rows = conn.execute(
             """
             SELECT symbol FROM pattern_breakout_daily_alerts
-            WHERE trade_date=? AND status IN ('sending','sent')
+            WHERE trade_date=?
+              AND (status='sent' OR (status='sending' AND updated_at>=?))
             """,
-            (str(trade_date),),
+            (str(trade_date), sending_since),
         ).fetchall()
     return {str(row["symbol"]).strip().upper() for row in rows}
 
