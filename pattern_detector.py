@@ -56,23 +56,6 @@ def _measure(candle: dict[str, float]) -> dict[str, float]:
     }
 
 
-def _filter_reason(metrics: dict[str, float], role: str, filters: dict[str, float]) -> str | None:
-    if role == "impulse":
-        if metrics["body_ratio"] < filters["impulse_min_body_to_range"]:
-            return "BODY_RATIO_BELOW_IMPULSE_MIN"
-        wick_limit = filters["impulse_max_each_wick_to_range"]
-    else:
-        if metrics["body_ratio"] > filters["pause_max_body_to_range"]:
-            return "BODY_RATIO_ABOVE_PAUSE_MAX"
-        wick_limit = filters["pause_max_each_wick_to_range"]
-
-    if metrics["upper_wick_ratio"] > wick_limit:
-        return "UPPER_WICK_ABOVE_MAX"
-    if metrics["lower_wick_ratio"] > wick_limit:
-        return "LOWER_WICK_ABOVE_MAX"
-    return None
-
-
 def detect_bullish_impulse_pause(candles: Any) -> dict[str, Any]:
     """
     Candle 1 must be bullish. Candles 2 and 3 can be either colour, and each
