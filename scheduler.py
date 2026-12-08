@@ -312,7 +312,9 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
 def scheduler_tick():
     try:
         if not scheduler_lock_is_healthy() and not acquire_scheduler_lock():
-            logger.warning("This process does not own the persistent scheduler lock; scan skipped.")
+            logger.warning("This process does not own the persistent scheduler lock; pausing its scheduler.")
+            if _scheduler is not None and _scheduler.running:
+                _scheduler.pause()
             return
         settings = get_global_settings()
         if not settings.get("scheduler_enabled", True):
