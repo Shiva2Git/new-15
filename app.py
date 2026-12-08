@@ -157,7 +157,12 @@ if result and result_timeframe == timeframe:
         } for item in breakout_matches])
         st.dataframe(breakout_frame, use_container_width=True, hide_index=True)
         if st.button("📨 Send breakout BUY alerts to Telegram", type="secondary"):
-            from database import claim_pattern_scheduler_alert, finish_pattern_scheduler_alert
+            from database import (
+                claim_pattern_breakout_daily_alert,
+                claim_pattern_scheduler_alert,
+                finish_pattern_breakout_daily_alert,
+                finish_pattern_scheduler_alert,
+            )
             sent = 0
             skipped = 0
             failures = []
@@ -168,6 +173,15 @@ if result and result_timeframe == timeframe:
                     trade_date = str(match.get("trade_date", st.session_state.get("pattern_scan_date", "")))
                     signal_time = str(match.get("signal_time", ""))
                     alert_key = f"BREAKOUT|{match_timeframe}|{trade_date}|{symbol}|{signal_time}"
+                    if not claim_pattern_breakout_daily_alert(
+                        trade_date=trade_date,
+                        symbol=symbol,
+                        timeframe=match_timeframe,
+                        signal_time=signal_time,
+                        alert_key=alert_key,
+                    ):
+                        skipped += 1
+                        continue
                     if not claim_pattern_scheduler_alert(
                         alert_key=alert_key,
                         timeframe=match_timeframe,
@@ -175,14 +189,17 @@ if result and result_timeframe == timeframe:
                         symbol=symbol,
                         signal_time=signal_time,
                     ):
+                        finish_pattern_breakout_daily_alert(trade_date, symbol, "sent")
                         skipped += 1
                         continue
                     try:
                         send_pattern_breakout_buy_alert(match)
                         finish_pattern_scheduler_alert(alert_key, "sent")
+                        finish_pattern_breakout_daily_alert(trade_date, symbol, "sent")
                         sent += 1
                     except Exception as exc:
                         finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
+                        finish_pattern_breakout_daily_alert(trade_date, symbol, "failed", str(exc))
                         failures.append(f"{symbol}: {exc}")
             if sent:
                 st.success(f"Sent {sent} breakout BUY alert(s).")
