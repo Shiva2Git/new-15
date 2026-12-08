@@ -1348,16 +1348,17 @@ def claim_pattern_scheduler_alert(alert_key, timeframe, trade_date, symbol, sign
             "SELECT status, updated_at FROM pattern_scheduler_alerts WHERE alert_key=?",
             (str(alert_key),)
         ).fetchone()
-        if existing and existing["status"] == "sent":
+        # Once a BUY alert is reserved, never auto-retry an in-progress
+        # send after a restart. Telegram may already have accepted the message
+        # before the app lost its connection or process.
+        if existing and existing["status"] in {"sent", "sending"}:
             return False
-        if existing:
+        if existing and existing["status"] == "failed":
             try:
                 age = (now_dt - datetime.fromisoformat(existing["updated_at"])).total_seconds()
             except (TypeError, ValueError):
                 age = retry_after_seconds
-            if existing["status"] == "sending" and age < stale_after_minutes * 60:
-                return False
-            if existing["status"] == "failed" and age < retry_after_seconds:
+            if age < retry_after_seconds:
                 return False
         conn.execute("""
             INSERT INTO pattern_scheduler_alerts
@@ -1447,17 +1448,15 @@ def finish_pattern_breakout_daily_alert(trade_date, symbol, status, error=""):
 
 
 def get_pattern_breakout_daily_alerted_symbols(trade_date):
-    """Return sent symbols and symbols with a fresh in-progress BUY alert."""
+    """Return stocks already alerted or reserved for an alert on this trading day."""
     init_db()
-    sending_since = (datetime.now(IST) - timedelta(minutes=10)).isoformat(timespec="seconds")
     with connection() as conn:
         rows = conn.execute(
             """
             SELECT symbol FROM pattern_breakout_daily_alerts
-            WHERE trade_date=?
-              AND (status='sent' OR (status='sending' AND updated_at>=?))
+            WHERE trade_date=? AND status IN ('sending','sent')
             """,
-            (str(trade_date), sending_since),
+            (str(trade_date),),
         ).fetchall()
     return {str(row["symbol"]).strip().upper() for row in rows}
 
