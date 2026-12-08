@@ -16,7 +16,8 @@ A Streamlit research scanner for NSE EQ stocks. The selected timeframe is contro
 
 ## Automatic scheduler
 
-- APScheduler is started by the main dashboard and checks the saved Global Settings timeframe every 15 seconds.
+- APScheduler is started by the main dashboard and checks the saved Global Settings timeframe every 15 seconds. This 15-second check is only a clock/settings check; it does not download all timeframe datasets.
+- At any moment, only the single timeframe saved in Global Settings is active. The NIFTY availability check and stock-universe download both use that selected timeframe's interval; the other three intervals are not requested by the pattern scheduler.
 - A scan is triggered 45 seconds after the selected timeframe's candle closes, allowing the data feed time to publish the completed candle.
 - 5m: checks each 5-minute close from 09:20 through 15:30 IST.
 - 15m: checks each 15-minute close from 09:30 through 15:30 IST.
