@@ -23,14 +23,14 @@ A Streamlit research scanner for NSE EQ stocks. The selected timeframe is contro
 - 15m: checks each 15-minute close from 09:30 through 15:30 IST.
 - 1h: checks hourly closes from 10:15, then each hour, with the final session close at 15:30 IST.
 - 1d: checks after the 15:30 IST session close.
-- Existing pattern notifications use the app's local run ledger. Breakout BUY alerts use a separate persistent PostgreSQL ledger keyed by trading date + stock symbol, shared across timeframes and app processes.
-- The automatic scheduler uses a PostgreSQL session advisory lock. Only the Streamlit process holding that lock may execute scheduled market scans; other app processes do not start another scheduler.
-- When a breakout BUY is reserved, it is marked `sending` before contacting Telegram. A verified response marks it `sent`; an interrupted/ambiguous delivery is marked `uncertain` and remains blocked for the rest of that trading day to avoid duplicate messages.
-- If the PostgreSQL connection is not configured or unavailable, the automatic scheduler and breakout BUY sending fail closed. The scanner will not silently fall back to ephemeral SQLite for the daily BUY lock.
+- Existing pattern notifications use the SQLite run/alert ledger. Breakout BUY alerts use the SQLite `pattern_breakout_daily_alerts` table keyed by trading date + stock symbol, shared across all timeframes in the same app filesystem.
+- The automatic scheduler uses a Linux `fcntl` lock file under the SQLite data directory. Only one process sharing that filesystem can own and run the scheduler; competing processes do not start another scheduler.
+- When a breakout BUY is reserved, SQLite marks it `sending` before contacting Telegram. A verified response marks it `sent`; interrupted or ambiguous delivery is marked `uncertain`. Both statuses block further BUY alerts for that stock for the rest of the trading day.
+- Telegram sends only when an actual completed-candle pattern/breakout match passes all configured price and volume conditions. No match means no pattern alert.
 - The scheduler can be switched on or off in Global Settings. It is enabled by default.
 - The existing 15:35 weekday storage-maintenance job remains enabled.
 
-The scheduler still runs inside the Streamlit application process. PostgreSQL prevents multiple app processes from running it at once and preserves BUY-alert locks across restarts, but PostgreSQL does not keep the scheduler alive when Community Cloud hibernates or stops the app. The app must be awake during market hours. This is not a guaranteed 24/7 worker; continuous scanning during app sleep requires a separate always-on worker service.
+The scheduler still runs inside the Streamlit application process. The SQLite lock prevents duplicate schedulers only when app processes share the same local filesystem. Streamlit Community Cloud does not guarantee that files written inside the app container survive a full container replacement/rebuild. The startup candle-history guard prevents the automatic scheduler from replaying older same-day signals after a normal process restart, but the daily SQLite ledger itself may be lost if the local database file is reset. Keep backups if long-term alert history is important. The app must also be awake during market hours; an in-app scheduler cannot scan while Community Cloud hibernates or stops the app. Continuous scanning while the dashboard sleeps requires a separate always-on worker.
 
 ## Run
 
@@ -45,27 +45,6 @@ Yahoo Finance supplies the intraday candles. The date picker limits manual resca
 
 Automatic and manual Telegram alerts are research notifications only. The app does not place broker orders and does not guarantee that a chart pattern will lead to a price increase. Verify liquidity, current price and risk independently.
 
-## Streamlit Community Cloud persistent database
-
-Community Cloud does not guarantee persistence for files written into the app container. To preserve one-BUY-alert-per-stock-per-day protection across restarts, configure an external PostgreSQL database.
-
-1. Create a PostgreSQL database with a provider you trust (for example, a managed PostgreSQL service).
-2. Copy its connection URL. Use the provider's TLS/SSL connection string. Because scheduler ownership uses a PostgreSQL session advisory lock, use a direct or session-pooled connection URL; do not use a transaction-pooling URL that changes the database session between statements.
-3. In Streamlit Community Cloud, open the app settings, then **Secrets**, and add:
-
-```toml
-DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require"
-```
-
-4. Save the secrets and reboot the app. Do not commit the real URL to GitHub.
-5. Check the dashboard sidebar. It should show **Automatic scheduler ON** and say scheduler ownership is protected by a PostgreSQL advisory lock.
-
-The app creates these tables automatically:
-- `new15_daily_buy_alerts`: one persistent breakout BUY claim per trading date + symbol.
-- `new15_scheduler_heartbeat`: identifies the active scheduler lock holder.
-
-The remaining application tables continue to use the existing local SQLite database. For guaranteed 24/7 scanning, run the scheduler as a separate always-on worker; Community Cloud may hibernate the dashboard after inactivity.
-
 ## Secrets
 
-Configure PostgreSQL, Telegram and any other credentials through Streamlit Secrets. Never commit real database URLs, API keys, bot tokens, PINs, TOTP seeds or other confidential values.
+Configure Telegram and any other credentials through Streamlit Secrets. The scanner uses SQLite at `data/market_watch.db` and requires no `DATABASE_URL`. Never commit API keys, bot tokens, PINs, TOTP seeds or other confidential values.
