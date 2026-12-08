@@ -8,7 +8,6 @@ import pandas as pd
 import yfinance as yf
 
 from database import get_pattern_breakout_daily_alerted_symbols
-from global_settings import get_global_settings
 from pattern_detector import detect_bullish_breakout_combinations, detect_bullish_impulse_pause
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -98,11 +97,6 @@ def _scan_nifty_patterns_impl(trade_date=None, progress_callback=None, timeframe
     if timeframe not in TIMEFRAME_CONFIG:
         raise ValueError("Unsupported timeframe. Choose 5m, 15m, 1h, or 1d.")
     config = TIMEFRAME_CONFIG[timeframe]
-    settings = get_global_settings()
-    candle_filters = {key: settings[key] for key in (
-        "impulse_min_body_to_range", "impulse_max_each_wick_to_range",
-        "pause_max_body_to_range", "pause_max_each_wick_to_range",
-    )}
     now = datetime.now(IST)
     trade_date = trade_date or now.date()
     if isinstance(trade_date, datetime):
@@ -158,7 +152,7 @@ def _scan_nifty_patterns_impl(trade_date=None, progress_callback=None, timeframe
                 # Reconstruct breakout setups from completed candles on the selected
                 # interval. Intraday patterns are restricted to the current session;
                 # daily patterns use preceding daily bars as their setup context.
-                for breakout in detect_bullish_breakout_combinations(candles, max_consolidation=5, filters=candle_filters):
+                for breakout in detect_bullish_breakout_combinations(candles, max_consolidation=5):
                     signal_timestamp = pd.Timestamp(breakout["signal_time"])
                     if signal_timestamp.date() != trade_date:
                         continue
@@ -194,7 +188,7 @@ def _scan_nifty_patterns_impl(trade_date=None, progress_callback=None, timeframe
                 volume = int(third["Volume"]) if pd.notna(third["Volume"]) else 0
                 if not (MIN_PRICE <= close <= MAX_PRICE) or volume <= MIN_VOLUME:
                     continue
-                detection = detect_bullish_impulse_pause(three, filters=candle_filters)
+                detection = detect_bullish_impulse_pause(three)
                 if not detection["matched"]:
                     code = detection.get("rejection_code", "OTHER_REJECTION")
                     rejection_counts[code] = rejection_counts.get(code, 0) + 1
@@ -214,7 +208,7 @@ def _scan_nifty_patterns_impl(trade_date=None, progress_callback=None, timeframe
                     "price": close, "volume": volume,
                     "pattern": "Bullish candle + two smaller-body candles",
                     "candle_directions": detection.get("candle_directions", []),
-                    "candles": records, "metrics": detection.get("metrics", []), "candle_filters": candle_filters,
+                    "candles": records, "metrics": detection.get("metrics", []),
                 })
             except Exception as exc:
                 logger.exception("Could not evaluate %s", ticker)
