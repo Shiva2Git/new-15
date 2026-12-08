@@ -46,7 +46,9 @@ if submitted:
             pause_max_each_wick_to_range=pause_wick,
             scheduler_enabled=scheduler_enabled,
         )
-        st.success(f"Settings saved. Scanner timeframe: {timeframe_labels[selected_timeframe]}.")
+        for key in ("pattern_scan_result", "pattern_scan_date", "pattern_scan_timeframe"):
+            st.session_state.pop(key, None)
+        st.success(f"Settings saved. Scanner timeframe: {timeframe_labels[selected_timeframe]}. Old scan results cleared; run a fresh scan.")
         st.rerun()
     except Exception as exc:
         st.error(f"Could not save settings: {exc}")
