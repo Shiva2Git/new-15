@@ -8,7 +8,9 @@ import yfinance as yf
 
 from database import (
     claim_pattern_scheduler_alert,
+    claim_pattern_breakout_daily_alert,
     claim_pattern_scheduler_run,
+    finish_pattern_breakout_daily_alert,
     finish_pattern_scheduler_alert,
     finish_pattern_scheduler_run,
     get_pattern_scheduler_runs,
@@ -179,6 +181,18 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
             signal_time = str(match.get("signal_time", ""))
             symbol = str(match.get("symbol", "")).strip().upper()
             alert_key = f"BREAKOUT|{timeframe}|{trade_date.isoformat()}|{symbol}|{signal_time}"
+
+            # Reserve this stock for today's one permitted breakout BUY alert.
+            # The reservation is unique by trade_date + symbol, not timeframe.
+            if not claim_pattern_breakout_daily_alert(
+                trade_date=trade_date.isoformat(),
+                symbol=symbol,
+                timeframe=timeframe,
+                signal_time=signal_time,
+                alert_key=alert_key,
+            ):
+                continue
+
             if not claim_pattern_scheduler_alert(
                 alert_key=alert_key,
                 timeframe=timeframe,
@@ -186,15 +200,23 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
                 symbol=symbol,
                 signal_time=signal_time,
             ):
+                # This exact event was already claimed/sent by an earlier run.
+                finish_pattern_breakout_daily_alert(
+                    trade_date.isoformat(), symbol, "sent",
+                    "This breakout event was already claimed by the scheduler.",
+                )
                 continue
+
             try:
                 send_pattern_breakout_buy_alert(match)
                 finish_pattern_scheduler_alert(alert_key, "sent")
+                finish_pattern_breakout_daily_alert(trade_date.isoformat(), symbol, "sent")
                 alerts_sent += 1
             except Exception as exc:
                 alert_failures = True
                 errors.append(f"Breakout Telegram {symbol}: {exc}")
                 finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
+                finish_pattern_breakout_daily_alert(trade_date.isoformat(), symbol, "failed", str(exc))
                 logger.exception("Automatic breakout Telegram alert failed for %s", symbol)
 
         all_matches = matches + breakout_matches
