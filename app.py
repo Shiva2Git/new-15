@@ -133,7 +133,9 @@ if result and result_timeframe == timeframe:
             low=candles["low"], close=candles["close"], name=timeframe_label,
             increasing_line_color="#16a34a", decreasing_line_color="#ef4444",
         ))
-        if timeframe == "15m":
+        if timeframe == "5m":
+            marker_duration = pd.Timedelta(minutes=5)
+        elif timeframe == "15m":
             marker_duration = pd.Timedelta(minutes=15)
         elif timeframe == "1h":
             marker_duration = pd.Timedelta(hours=1)
