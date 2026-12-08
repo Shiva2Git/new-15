@@ -1,18 +1,32 @@
-# NEW-15 · 15-Minute Bullish Pattern Scanner
+# NEW-15 · Timeframe-Driven Bullish Pattern Scanner
 
-A Streamlit research scanner for NSE EQ stocks. The detector checks the latest three completed 15-minute candles.
+A Streamlit research scanner for NSE EQ stocks. The selected timeframe is controlled from Global Settings and is shared by manual scans, the automatic scheduler, charts and Telegram alerts.
 
 ## Active scanner
 
 - Reads the stock universe from nifty.csv and includes rows whose SERIES is EQ.
-- Uses completed 15-minute candles only; an in-progress candle is never evaluated.
-- Checks each rolling sequence of three completed 15-minute candles during the selected trading date and keeps the latest valid match per stock.
+- Global Settings supports 5-minute, 15-minute, 1-hour and daily candles. The scanner uses only the one selected timeframe.
+- Evaluates completed candles only; an in-progress candle is never used.
+- Checks the latest three completed candles for the selected trading date.
 - Candle 1 must be bullish (close greater than open).
 - Candle 2 and Candle 3 may each be bullish or bearish; their colours do not need to be different.
 - Each of Candles 2 and 3 must have a real body smaller than Candle 1's real body.
-- No Fibonacci retracement, wick-size, candle-colour-alternation, or separate body-to-range filters apply.
 - Applies a price filter of ₹150–₹3,000 and requires the third candle's volume to be greater than 20,000.
-- Dashboard displays matches, candle directions, OHLCV details, CSV export, and optional manual Telegram alerts.
+- The dashboard displays matches, candle directions, OHLCV details, CSV export and recent automatic scheduler activity.
+
+## Automatic scheduler
+
+- APScheduler is started by the main dashboard and checks the saved Global Settings timeframe every 15 seconds.
+- A scan is triggered 45 seconds after the selected timeframe's candle closes, allowing the data feed time to publish the completed candle.
+- 5m: checks each 5-minute close from 09:20 through 15:30 IST.
+- 15m: checks each 15-minute close from 09:30 through 15:30 IST.
+- 1h: checks hourly closes from 10:15, then each hour, with the final session close at 15:30 IST.
+- 1d: checks after the 15:30 IST session close.
+- New matches are sent automatically to the configured Telegram chat. Scan runs and alert keys are stored in SQLite to avoid duplicate scans and duplicate alerts.
+- The scheduler can be switched on or off in Global Settings. It is enabled by default.
+- The existing 15:35 weekday storage-maintenance job remains enabled.
+
+The scheduler runs inside the Streamlit application process. It can scan while that process is awake, but a sleeping, stopped or restarted hosting process cannot execute jobs while it is unavailable. The app must be awake during market hours for automatic scans. This in-app scheduler is not a guaranteed 24/7 external worker.
 
 ## Run
 
@@ -21,11 +35,11 @@ A Streamlit research scanner for NSE EQ stocks. The detector checks the latest t
 
 ## Data and limits
 
-Yahoo Finance supplies the 15-minute intraday candles. Its intraday history is limited, so the date picker restricts rescans to the available recent window. Only completed candles are evaluated.
+Yahoo Finance supplies the intraday candles. The date picker limits manual rescans to the available history window for the selected interval. Only completed candles are evaluated.
 
 ## Alerts and risk
 
-Telegram alerts are sent when the user presses the dashboard alert button. The app does not place broker orders and does not guarantee that a chart pattern will lead to a price increase. Verify liquidity, current price and risk independently.
+Automatic and manual Telegram alerts are research notifications only. The app does not place broker orders and does not guarantee that a chart pattern will lead to a price increase. Verify liquidity, current price and risk independently.
 
 ## Secrets
 
