@@ -193,9 +193,27 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
             match for match in result.get("matches", [])
             if _match_candle_close_time(match, timeframe, trade_date) == candle_close
         ]
+
+        all_breakout_matches = result.get("breakout_matches", [])
+        # SQLite on Community Cloud is not guaranteed to survive a container
+        # restart. Use the candle history itself as a restart safety check:
+        # if this stock already had a completed breakout before this process
+        # started today, do not generate another BUY alert for it today.
+        prior_breakout_symbols = {
+            str(match.get("symbol", "")).strip().upper()
+            for match in all_breakout_matches
+            if (
+                _match_candle_close_time(match, timeframe, trade_date) is not None
+                and _match_candle_close_time(match, timeframe, trade_date) <= _PROCESS_STARTED_AT
+            )
+        }
         breakout_matches = [
-            match for match in result.get("breakout_matches", [])
-            if _match_candle_close_time(match, timeframe, trade_date) == candle_close
+            match
+            for match in all_breakout_matches
+            if (
+                _match_candle_close_time(match, timeframe, trade_date) == candle_close
+                and str(match.get("symbol", "")).strip().upper() not in prior_breakout_symbols
+            )
         ]
         errors.extend(result.get("errors", []))
 
