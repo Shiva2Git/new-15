@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.schedulers.base import STATE_PAUSED
 import yfinance as yf
 
 from cloud_state import (
@@ -390,7 +391,10 @@ def start_scheduler():
                 coalesce=True,
                 misfire_grace_time=30,
             )
-        if not _scheduler.running:
+        if _scheduler.state == STATE_PAUSED:
+            _scheduler.resume()
+            logger.info("Persistent scheduler ownership restored; scheduler resumed.")
+        elif not _scheduler.running:
             _scheduler.start()
             logger.info("Global timeframe pattern scheduler started.")
     return _scheduler
