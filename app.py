@@ -6,12 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from cloud_state import (
-    claim_daily_buy_alert,
-    configure_from_streamlit_secrets,
-    finish_daily_buy_alert,
-    is_configured as persistent_database_configured,
-)
+from database import claim_pattern_breakout_daily_alert, finish_pattern_breakout_daily_alert
 from global_settings import get_global_settings
 from scanner import TIMEFRAME_CONFIG, scan_nifty_patterns
 from scheduler import start_scheduler, scheduler_owned_elsewhere
@@ -22,19 +17,11 @@ logging.basicConfig(level=logging.INFO)
 st.set_page_config(page_title="NSE Bullish Pattern Scanner", page_icon="📈", layout="wide")
 
 try:
-    configure_from_streamlit_secrets(st.secrets)
-except Exception:
-    logging.exception("Could not read Streamlit secrets for persistent PostgreSQL.")
-    configure_from_streamlit_secrets({})
-
-try:
     scheduler_instance = start_scheduler()
     scheduler_running = bool(scheduler_instance and scheduler_instance.running)
 except Exception:
     scheduler_running = False
     logging.exception("Could not start automatic pattern scheduler")
-
-persistent_db_ready = persistent_database_configured()
 
 settings = get_global_settings()
 timeframe = settings["timeframe"]
@@ -60,10 +47,7 @@ st.markdown(f"""
 with st.sidebar:
     st.markdown("### Active scanner settings")
     st.write(f"**Timeframe:** {timeframe_label}")
-    if not persistent_db_ready:
-        st.error("Persistent PostgreSQL is not configured. Automatic scheduler and breakout BUY alerts are disabled.")
-        st.caption('Add DATABASE_URL in Streamlit app settings → Secrets. See the setup instructions in the app README.')
-    elif settings.get("scheduler_enabled", True) and scheduler_running:
+    if settings.get("scheduler_enabled", True) and scheduler_running:
         st.success(f"Automatic scheduler ON · {timeframe_label}")
         st.caption("Scheduler ownership is protected by a PostgreSQL advisory lock.")
     elif settings.get("scheduler_enabled", True) and scheduler_owned_elsewhere():
@@ -168,9 +152,7 @@ if result and result_timeframe == timeframe:
     else:
         st.info("No current pattern matches or breakout BUY setups were found.")
 
-    if breakout_matches and not persistent_db_ready:
-        st.warning("Breakout BUY alerts are disabled until DATABASE_URL is configured. This prevents duplicate alerts after Community Cloud restarts.")
-    elif breakout_matches and st.button("📨 Send breakout BUY alerts to Telegram", type="secondary"):
+    if breakout_matches and st.button("📨 Send breakout BUY alerts to Telegram", type="secondary"):
         sent = 0
         skipped = 0
         failures = []
@@ -182,7 +164,7 @@ if result and result_timeframe == timeframe:
                 signal_time = str(match.get("signal_time", ""))
                 alert_key = f"BREAKOUT|{match_timeframe}|{trade_date}|{symbol}|{signal_time}"
                 try:
-                    claimed = claim_daily_buy_alert(
+                    claimed = claim_pattern_breakout_daily_alert(
                         trade_date=trade_date,
                         symbol=symbol,
                         timeframe=match_timeframe,
@@ -190,25 +172,25 @@ if result and result_timeframe == timeframe:
                         alert_key=alert_key,
                     )
                 except Exception as exc:
-                    failures.append(f"{symbol}: persistent database check failed; BUY alert was not sent: {exc}")
+                    failures.append(f"{symbol}: SQLite daily BUY lock failed; alert was not sent: {exc}")
                     continue
                 if not claimed:
                     skipped += 1
                     continue
                 try:
                     send_pattern_breakout_buy_alert(match)
-                    finish_daily_buy_alert(trade_date, symbol, "sent")
+                    finish_pattern_breakout_daily_alert(trade_date, symbol, "sent")
                     sent += 1
                 except Exception as exc:
                     try:
-                        finish_daily_buy_alert(
+                        finish_pattern_breakout_daily_alert(
                             trade_date,
                             symbol,
                             "uncertain",
                             f"Delivery could not be verified; duplicate blocked for today: {exc}",
                         )
                     except Exception:
-                        logging.exception("Could not update the persistent BUY status for %s", symbol)
+                        logging.exception("Could not update the SQLite BUY status for %s", symbol)
                     failures.append(f"{symbol}: delivery status uncertain; suppressed for today.")
         if sent:
             st.success(f"Sent {sent} breakout BUY alert(s).")
