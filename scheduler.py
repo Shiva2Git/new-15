@@ -7,18 +7,15 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.schedulers.base import STATE_PAUSED
 import yfinance as yf
 
-from cloud_state import (
-    acquire_scheduler_lock,
-    claim_daily_buy_alert,
-    finish_daily_buy_alert,
-    is_configured as persistent_database_configured,
-    scheduler_lock_is_healthy,
-)
 from database import (
+    acquire_scheduler_process_lock,
     claim_pattern_scheduler_alert,
+    claim_pattern_breakout_daily_alert,
     claim_pattern_scheduler_run,
+    finish_pattern_breakout_daily_alert,
     finish_pattern_scheduler_alert,
     finish_pattern_scheduler_run,
+    scheduler_process_lock_is_held,
     get_pattern_scheduler_runs,
     init_db,
     run_storage_maintenance,
@@ -252,8 +249,8 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
             symbol = str(match.get("symbol", "")).strip().upper()
             alert_key = f"BREAKOUT|{timeframe}|{trade_date.isoformat()}|{symbol}|{signal_time}"
 
-            # Persistent PostgreSQL key is trade_date + symbol, shared across timeframes.
-            if not claim_daily_buy_alert(
+            # SQLite reserves one breakout BUY alert per symbol + trading day across timeframes.
+            if not claim_pattern_breakout_daily_alert(
                 trade_date=trade_date.isoformat(),
                 symbol=symbol,
                 timeframe=timeframe,
@@ -264,21 +261,20 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
 
             try:
                 send_pattern_breakout_buy_alert(match)
-                finish_daily_buy_alert(trade_date.isoformat(), symbol, "sent")
+                finish_pattern_breakout_daily_alert(trade_date.isoformat(), symbol, "sent")
                 alerts_sent += 1
             except Exception as exc:
-                # Telegram may have accepted the message before a network/process failure.
-                # Mark uncertain and block another BUY alert for this stock today.
+                # Delivery might have reached Telegram even if the response was lost.
+                # Keep the daily lock in an uncertain state instead of risking duplicates.
                 try:
-                    finish_daily_buy_alert(
+                    finish_pattern_breakout_daily_alert(
                         trade_date.isoformat(),
                         symbol,
                         "uncertain",
                         f"Delivery could not be verified; duplicate blocked for today: {exc}",
                     )
                 except Exception:
-                    # The original 'sending' reservation also blocks another alert.
-                    logger.exception("Could not update uncertain BUY delivery state for %s", symbol)
+                    logger.exception("Could not update uncertain SQLite BUY state for %s", symbol)
                 alert_failures = True
                 errors.append(f"Breakout Telegram {symbol}: delivery uncertain; suppressed for today.")
                 logger.exception("Automatic breakout Telegram delivery uncertain for %s", symbol)
@@ -316,8 +312,8 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
 
 def scheduler_tick():
     try:
-        if not scheduler_lock_is_healthy() and not acquire_scheduler_lock():
-            logger.warning("This process does not own the persistent scheduler lock; pausing its scheduler.")
+        if not scheduler_process_lock_is_held():
+            logger.warning("This process does not own the SQLite scheduler lock; scan skipped.")
             if _scheduler is not None and _scheduler.running:
                 _scheduler.pause()
             return
@@ -344,24 +340,13 @@ def start_scheduler():
     global _scheduler, _scheduler_owner_elsewhere
     init_db()
     with _start_lock:
-        if not persistent_database_configured():
-            logger.error(
-                "Automatic scheduler disabled: set DATABASE_URL to a persistent PostgreSQL database in Streamlit secrets."
-            )
-            _scheduler_owner_elsewhere = False
-            return None
-
         if _scheduler is not None and _scheduler.running:
-            if scheduler_lock_is_healthy():
-                _scheduler_owner_elsewhere = False
-                return _scheduler
-            if not acquire_scheduler_lock():
-                _scheduler_owner_elsewhere = True
-                return None
+            _scheduler_owner_elsewhere = False
+            return _scheduler
 
-        if not acquire_scheduler_lock():
+        if not acquire_scheduler_process_lock():
             _scheduler_owner_elsewhere = True
-            logger.info("Another Streamlit process owns the scheduler; this process will not start another.")
+            logger.info("Another Streamlit process owns the SQLite scheduler lock; no duplicate scheduler started.")
             return None
 
         _scheduler_owner_elsewhere = False
