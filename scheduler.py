@@ -17,7 +17,7 @@ from database import (
 )
 from global_settings import get_global_settings
 from scanner import TIMEFRAME_CONFIG, scan_nifty_patterns
-from telegram_alerts import send_pattern_alert
+from telegram_alerts import send_pattern_alert, send_pattern_breakout_buy_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 POLL_SECONDS = 15
@@ -150,6 +150,7 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
         )
         result = scan_nifty_patterns(trade_date=trade_date, timeframe=timeframe)
         matches = result.get("matches", [])
+        breakout_matches = result.get("breakout_matches", [])
         errors.extend(result.get("errors", []))
 
         for match in matches:
@@ -174,16 +175,40 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
                 finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
                 logger.exception("Automatic Telegram alert failed for %s", symbol)
 
+        for match in breakout_matches:
+            signal_time = str(match.get("signal_time", ""))
+            symbol = str(match.get("symbol", "")).strip().upper()
+            alert_key = f"BREAKOUT|{timeframe}|{trade_date.isoformat()}|{symbol}|{signal_time}"
+            if not claim_pattern_scheduler_alert(
+                alert_key=alert_key,
+                timeframe=timeframe,
+                trade_date=trade_date.isoformat(),
+                symbol=symbol,
+                signal_time=signal_time,
+            ):
+                continue
+            try:
+                send_pattern_breakout_buy_alert(match)
+                finish_pattern_scheduler_alert(alert_key, "sent")
+                alerts_sent += 1
+            except Exception as exc:
+                alert_failures = True
+                errors.append(f"Breakout Telegram {symbol}: {exc}")
+                finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
+                logger.exception("Automatic breakout Telegram alert failed for %s", symbol)
+
+        all_matches = matches + breakout_matches
         status = "failed" if alert_failures else ("partial" if errors else "success")
         message = (
             f"Automatic {timeframe} scan completed at {datetime.now(IST):%H:%M:%S} IST. "
-            f"{len(matches)} pattern match(es), {alerts_sent} Telegram alert(s)."
+            f"{len(matches)} existing pattern match(es), "
+            f"{len(breakout_matches)} breakout setup(s), {alerts_sent} Telegram alert(s)."
         )
         finish_pattern_scheduler_run(
             run_key=run_key,
             status=status,
             scanned_count=result.get("scanned", 0),
-            matches=matches,
+            matches=all_matches,
             alerts_sent=alerts_sent,
             message=message,
             errors=errors,
