@@ -382,7 +382,7 @@ def start_scheduler():
             )
         if _scheduler.state == STATE_PAUSED:
             _scheduler.resume()
-            logger.info("Persistent scheduler ownership restored; scheduler resumed.")
+            logger.info("SQLite scheduler lock ownership restored; scheduler resumed.")
         elif not _scheduler.running:
             _scheduler.start()
             logger.info("Global timeframe pattern scheduler started.")
