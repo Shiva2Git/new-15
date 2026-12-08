@@ -1,5 +1,9 @@
 import sqlite3
 import threading
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -10,6 +14,8 @@ IST = ZoneInfo("Asia/Kolkata")
 DB_PATH = Path(__file__).resolve().parent / "data" / "market_watch.db"
 _DB_INITIALIZED = False
 _DB_INIT_LOCK = threading.Lock()
+_SCHEDULER_FILE_LOCK = None
+_SCHEDULER_FILE_LOCK_GUARD = threading.Lock()
 
 @contextmanager
 def connection():
@@ -25,6 +31,42 @@ def connection():
         conn.commit()
     finally:
         conn.close()
+
+
+def acquire_scheduler_process_lock():
+    """Hold one OS file lock per shared Community Cloud app filesystem."""
+    global _SCHEDULER_FILE_LOCK
+    if fcntl is None:
+        return False
+    with _SCHEDULER_FILE_LOCK_GUARD:
+        if _SCHEDULER_FILE_LOCK is not None:
+            return True
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(DB_PATH.parent / "scheduler.lock", "a+")
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, OSError):
+            handle.close()
+            return False
+        _SCHEDULER_FILE_LOCK = handle
+        return True
+
+
+def scheduler_process_lock_is_held():
+    return _SCHEDULER_FILE_LOCK is not None
+
+
+def release_scheduler_process_lock():
+    global _SCHEDULER_FILE_LOCK
+    with _SCHEDULER_FILE_LOCK_GUARD:
+        handle = _SCHEDULER_FILE_LOCK
+        _SCHEDULER_FILE_LOCK = None
+        if handle is not None:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
 
 
 def _ensure_columns(conn, table_name, migrations):
@@ -1351,7 +1393,7 @@ def claim_pattern_scheduler_alert(alert_key, timeframe, trade_date, symbol, sign
         # Once a BUY alert is reserved, never auto-retry an in-progress
         # send after a restart. Telegram may already have accepted the message
         # before the app lost its connection or process.
-        if existing and existing["status"] in {"sent", "sending"}:
+        if existing and existing["status"] in {"sent", "sending", "uncertain"}:
             return False
         if existing and existing["status"] == "failed":
             try:
@@ -1457,7 +1499,7 @@ def get_pattern_breakout_daily_alerted_symbols(trade_date):
         rows = conn.execute(
             """
             SELECT symbol FROM pattern_breakout_daily_alerts
-            WHERE trade_date=? AND status IN ('sending','sent')
+            WHERE trade_date=? AND status IN ('sending','sent','uncertain')
             """,
             (str(trade_date),),
         ).fetchall()
