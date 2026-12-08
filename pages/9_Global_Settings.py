@@ -30,9 +30,9 @@ with st.form("pattern_settings"):
     pause_body = st.slider("Maximum body / full candle range", 0.05, 0.70, settings["pause_max_body_to_range"], 0.01)
     pause_wick = st.slider("Maximum size of each wick / full range", 0.01, 0.50, settings["pause_max_each_wick_to_range"], 0.01)
     scheduler_enabled = st.checkbox(
-        "Enable automatic scheduler",
+        "Enable automatic pattern scanner",
         value=settings["scheduler_enabled"],
-        help="Automatically scan after each completed candle using the timeframe selected above, and send Telegram alerts for new matches.",
+        help="Scan the stock universe after each completed candle using the selected timeframe, then send Telegram alerts for new pattern matches.",
     )
     submitted = st.form_submit_button("💾 Save global settings", type="primary", use_container_width=True)
 
