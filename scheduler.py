@@ -24,6 +24,7 @@ from telegram_alerts import send_pattern_alert, send_pattern_breakout_buy_alert
 IST = ZoneInfo("Asia/Kolkata")
 POLL_SECONDS = 15
 CANDLE_GRACE_SECONDS = 45
+_PROCESS_STARTED_AT = datetime.now(IST)
 _scheduler = None
 _start_lock = threading.Lock()
 _market_probe_cache = {}
@@ -67,19 +68,25 @@ def _session_close_times(trade_date, timeframe):
     raise ValueError("Unsupported scheduler timeframe.")
 
 
-def get_latest_due_candle(now=None, timeframe=None):
+def get_latest_due_candle(now=None, timeframe=None, not_before=None):
     now = now or datetime.now(IST)
     if now.tzinfo is None:
         now = now.replace(tzinfo=IST)
     else:
         now = now.astimezone(IST)
+    if not_before is not None:
+        if not_before.tzinfo is None:
+            not_before = not_before.replace(tzinfo=IST)
+        else:
+            not_before = not_before.astimezone(IST)
     if timeframe not in {"5m", "15m", "1h", "1d"} or now.weekday() >= 5:
         return None
 
     grace = timedelta(seconds=CANDLE_GRACE_SECONDS)
     due = [
-        close_at for close_at in _session_close_times(now.date(), timeframe)
-        if now >= close_at + grace
+        close_at
+        for close_at in _session_close_times(now.date(), timeframe)
+        if now >= close_at + grace and (not_before is None or close_at > not_before)
     ]
     if not due:
         return None
@@ -94,6 +101,35 @@ def get_latest_due_candle(now=None, timeframe=None):
     if now - close_at > catch_up_window:
         return None
     return close_at
+
+
+def _match_candle_close_time(match, timeframe, trade_date):
+    """Convert the source candle-start timestamp to its NSE candle close."""
+    raw_time = str(match.get("signal_time", ""))
+    try:
+        candle_start = datetime.fromisoformat(raw_time)
+    except ValueError:
+        return None
+    if candle_start.tzinfo is None:
+        candle_start = candle_start.replace(tzinfo=IST)
+    else:
+        candle_start = candle_start.astimezone(IST)
+
+    if timeframe == "1d":
+        return datetime.combine(trade_date, time(15, 30), tzinfo=IST)
+
+    duration = {
+        "5m": timedelta(minutes=5),
+        "15m": timedelta(minutes=15),
+        "1h": timedelta(hours=1),
+    }.get(timeframe)
+    if duration is None:
+        return None
+    candle_close = candle_start + duration
+    if timeframe == "1h":
+        session_close = datetime.combine(trade_date, time(15, 30), tzinfo=IST)
+        candle_close = min(candle_close, session_close)
+    return candle_close
 
 
 def _market_data_available(trade_date, timeframe, now=None):
@@ -151,8 +187,16 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
             selected_interval,
         )
         result = scan_nifty_patterns(trade_date=trade_date, timeframe=timeframe)
-        matches = result.get("matches", [])
-        breakout_matches = result.get("breakout_matches", [])
+        # Never replay historical matches after a restart. Only alert for the
+        # candle close that caused this scheduler run.
+        matches = [
+            match for match in result.get("matches", [])
+            if _match_candle_close_time(match, timeframe, trade_date) == candle_close
+        ]
+        breakout_matches = [
+            match for match in result.get("breakout_matches", [])
+            if _match_candle_close_time(match, timeframe, trade_date) == candle_close
+        ]
         errors.extend(result.get("errors", []))
 
         for match in matches:
@@ -257,7 +301,11 @@ def scheduler_tick():
             return
         timeframe = settings["timeframe"]
         now = datetime.now(IST)
-        candle_close = get_latest_due_candle(now=now, timeframe=timeframe)
+        candle_close = get_latest_due_candle(
+            now=now,
+            timeframe=timeframe,
+            not_before=_PROCESS_STARTED_AT,
+        )
         if candle_close is None:
             return
         if not _market_data_available(now.date(), timeframe, now=now):
