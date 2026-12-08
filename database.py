@@ -352,6 +352,24 @@ def _initialize_database_schema():
                 updated_at TEXT NOT NULL
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pattern_breakout_daily_alerts (
+                trade_date TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                signal_time TEXT NOT NULL,
+                alert_key TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (trade_date, symbol)
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_pattern_breakout_daily_alerts_status
+            ON pattern_breakout_daily_alerts(trade_date, status)
+        """)
 
 
 
@@ -1359,6 +1377,84 @@ def finish_pattern_scheduler_alert(alert_key, status, error=""):
             SET status=?, error=?, updated_at=?
             WHERE alert_key=?
         """, (str(status), str(error)[:1000], now, str(alert_key)))
+
+
+def claim_pattern_breakout_daily_alert(
+    trade_date,
+    symbol,
+    timeframe,
+    signal_time,
+    alert_key,
+    retry_after_seconds=30,
+    stale_after_minutes=10,
+):
+    """Reserve one breakout BUY alert per stock per trading day, across timeframes."""
+    now_dt = datetime.now(IST)
+    now = now_dt.isoformat(timespec="seconds")
+    trade_date = str(trade_date)
+    symbol = str(symbol).strip().upper()
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            """
+            SELECT status, updated_at FROM pattern_breakout_daily_alerts
+            WHERE trade_date=? AND symbol=?
+            """,
+            (trade_date, symbol),
+        ).fetchone()
+        if existing and existing["status"] == "sent":
+            return False
+        if existing:
+            try:
+                age = (now_dt - datetime.fromisoformat(existing["updated_at"])).total_seconds()
+            except (TypeError, ValueError):
+                age = retry_after_seconds
+            if existing["status"] == "sending" and age < stale_after_minutes * 60:
+                return False
+            if existing["status"] == "failed" and age < retry_after_seconds:
+                return False
+        conn.execute(
+            """
+            INSERT INTO pattern_breakout_daily_alerts
+            (trade_date,symbol,timeframe,signal_time,alert_key,status,error,created_at,updated_at)
+            VALUES(?,?,?,?,?,'sending','',?,?)
+            ON CONFLICT(trade_date,symbol) DO UPDATE SET
+                timeframe=excluded.timeframe,
+                signal_time=excluded.signal_time,
+                alert_key=excluded.alert_key,
+                status='sending',
+                error='',
+                updated_at=excluded.updated_at
+            """,
+            (trade_date, symbol, str(timeframe), str(signal_time), str(alert_key), now, now),
+        )
+        return True
+
+
+def finish_pattern_breakout_daily_alert(trade_date, symbol, status, error=""):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute(
+            """
+            UPDATE pattern_breakout_daily_alerts
+            SET status=?, error=?, updated_at=?
+            WHERE trade_date=? AND symbol=?
+            """,
+            (str(status), str(error)[:1000], now, str(trade_date), str(symbol).strip().upper()),
+        )
+
+
+def get_pattern_breakout_daily_alerted_symbols(trade_date):
+    """Return symbols already sent or currently reserved for a BUY alert that day."""
+    with connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT symbol FROM pattern_breakout_daily_alerts
+            WHERE trade_date=? AND status IN ('sending','sent')
+            """,
+            (str(trade_date),),
+        ).fetchall()
+    return {str(row["symbol"]).strip().upper() for row in rows}
 
 
 def get_pattern_scheduler_runs(limit=20):
