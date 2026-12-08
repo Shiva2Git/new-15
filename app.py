@@ -70,33 +70,39 @@ with st.sidebar:
     st.caption("Change the timeframe in Global Settings.")
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
 
-with st.expander("Automatic scheduler · recent scans", expanded=False):
-    if automatic_runs:
-        auto_frame = pd.DataFrame([{
-            "Started (IST)": row.get("started_at", ""),
-            "Timeframe": row.get("timeframe", ""),
-            "Candle close": row.get("candle_close", ""),
-            "Status": row.get("status", ""),
-            "Stocks scanned": row.get("scanned_count", 0),
-            "Matches": row.get("matches_count", 0),
-            "Telegram alerts": row.get("alerts_sent", 0),
-        } for row in automatic_runs])
-        st.dataframe(auto_frame, use_container_width=True, hide_index=True)
-        latest = automatic_runs[0]
-        if latest.get("matches"):
-            st.caption("Latest automatic scan matches")
-            st.dataframe(pd.DataFrame([{
-                "Symbol": item.get("symbol", ""),
-                "Company": item.get("company", ""),
-                "Price": item.get("price", 0),
-                "Volume": item.get("volume", 0),
-                "Signal time": item.get("signal_time", ""),
-            } for item in latest["matches"]]), use_container_width=True, hide_index=True)
-        if latest.get("errors"):
-            for error in latest["errors"][:10]:
-                st.warning(error)
-    else:
-        st.caption("The scheduler is waiting for the next completed candle in the selected timeframe.")
+@st.fragment(run_every="30s")
+def render_automatic_scheduler_panel():
+    recent_runs = get_pattern_scheduler_runs(limit=10)
+    with st.expander("Automatic scheduler · recent scans", expanded=False):
+        if recent_runs:
+            auto_frame = pd.DataFrame([{
+                "Started (IST)": row.get("started_at", ""),
+                "Timeframe": row.get("timeframe", ""),
+                "Candle close": row.get("candle_close", ""),
+                "Status": row.get("status", ""),
+                "Stocks scanned": row.get("scanned_count", 0),
+                "Matches": row.get("matches_count", 0),
+                "Telegram alerts": row.get("alerts_sent", 0),
+            } for row in recent_runs])
+            st.dataframe(auto_frame, use_container_width=True, hide_index=True)
+            latest = recent_runs[0]
+            if latest.get("matches"):
+                st.caption("Latest automatic scan matches")
+                st.dataframe(pd.DataFrame([{
+                    "Symbol": item.get("symbol", ""),
+                    "Company": item.get("company", ""),
+                    "Price": item.get("price", 0),
+                    "Volume": item.get("volume", 0),
+                    "Signal time": item.get("signal_time", ""),
+                } for item in latest["matches"]]), use_container_width=True, hide_index=True)
+            if latest.get("errors"):
+                for error in latest["errors"][:10]:
+                    st.warning(error)
+        else:
+            st.caption("The scheduler is waiting for the next completed candle in the selected timeframe.")
+
+
+render_automatic_scheduler_panel()
 
 st.subheader(f"Scan a trading date · {timeframe_label}")
 minimum_date = now.date() - timedelta(days=config["max_history_days"])
