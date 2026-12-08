@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
+import yfinance as yf
 
 from database import (
     claim_pattern_scheduler_alert,
@@ -15,7 +16,7 @@ from database import (
     run_storage_maintenance,
 )
 from global_settings import get_global_settings
-from scanner import scan_nifty_patterns
+from scanner import TIMEFRAME_CONFIG, scan_nifty_patterns
 from telegram_alerts import send_pattern_alert
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -23,6 +24,8 @@ POLL_SECONDS = 15
 CANDLE_GRACE_SECONDS = 45
 _scheduler = None
 _start_lock = threading.Lock()
+_market_probe_cache = {}
+MARKET_PROBE_RETRY_SECONDS = 180
 logger = logging.getLogger(__name__)
 
 
@@ -89,6 +92,38 @@ def get_latest_due_candle(now=None, timeframe=None):
     if now - close_at > catch_up_window:
         return None
     return close_at
+
+
+def _market_data_available(trade_date, timeframe, now=None):
+    now = now or datetime.now(IST)
+    cache = _market_probe_cache.get(trade_date.isoformat())
+    if cache:
+        available, checked_at = cache
+        if available:
+            return True
+        if (now - checked_at).total_seconds() < MARKET_PROBE_RETRY_SECONDS:
+            return False
+
+    interval = TIMEFRAME_CONFIG[timeframe]["interval"]
+    try:
+        frame = yf.download(
+            "^NSEI",
+            start=trade_date.isoformat(),
+            end=(trade_date + timedelta(days=1)).isoformat(),
+            interval=interval,
+            auto_adjust=False,
+            prepost=False,
+            progress=False,
+            threads=False,
+            timeout=12,
+        )
+        available = frame is not None and not frame.empty
+    except Exception:
+        available = False
+        logger.exception("Could not verify current-session NIFTY data")
+
+    _market_probe_cache[trade_date.isoformat()] = (available, now)
+    return available
 
 
 def _run_automatic_scan(timeframe, trade_date, candle_close):
@@ -170,6 +205,8 @@ def scheduler_tick():
         now = datetime.now(IST)
         candle_close = get_latest_due_candle(now=now, timeframe=timeframe)
         if candle_close is None:
+            return
+        if not _market_data_available(now.date(), timeframe, now=now):
             return
         _run_automatic_scan(timeframe, now.date(), candle_close)
     except Exception:
