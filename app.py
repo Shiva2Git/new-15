@@ -21,7 +21,11 @@ IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
 st.set_page_config(page_title="NSE Bullish Pattern Scanner", page_icon="📈", layout="wide")
 
-configure_from_streamlit_secrets(st.secrets)
+try:
+    configure_from_streamlit_secrets(st.secrets)
+except Exception:
+    logging.exception("Could not read Streamlit secrets for persistent PostgreSQL.")
+    configure_from_streamlit_secrets({})
 
 try:
     scheduler_instance = start_scheduler()
@@ -177,13 +181,18 @@ if result and result_timeframe == timeframe:
                 trade_date = str(match.get("trade_date", st.session_state.get("pattern_scan_date", "")))
                 signal_time = str(match.get("signal_time", ""))
                 alert_key = f"BREAKOUT|{match_timeframe}|{trade_date}|{symbol}|{signal_time}"
-                if not claim_daily_buy_alert(
-                    trade_date=trade_date,
-                    symbol=symbol,
-                    timeframe=match_timeframe,
-                    signal_time=signal_time,
-                    alert_key=alert_key,
-                ):
+                try:
+                    claimed = claim_daily_buy_alert(
+                        trade_date=trade_date,
+                        symbol=symbol,
+                        timeframe=match_timeframe,
+                        signal_time=signal_time,
+                        alert_key=alert_key,
+                    )
+                except Exception as exc:
+                    failures.append(f"{symbol}: persistent database check failed; BUY alert was not sent: {exc}")
+                    continue
+                if not claimed:
                     skipped += 1
                     continue
                 try:
@@ -191,12 +200,15 @@ if result and result_timeframe == timeframe:
                     finish_daily_buy_alert(trade_date, symbol, "sent")
                     sent += 1
                 except Exception as exc:
-                    finish_daily_buy_alert(
-                        trade_date,
-                        symbol,
-                        "uncertain",
-                        f"Delivery could not be verified; duplicate blocked for today: {exc}",
-                    )
+                    try:
+                        finish_daily_buy_alert(
+                            trade_date,
+                            symbol,
+                            "uncertain",
+                            f"Delivery could not be verified; duplicate blocked for today: {exc}",
+                        )
+                    except Exception:
+                        logging.exception("Could not update the persistent BUY status for %s", symbol)
                     failures.append(f"{symbol}: delivery status uncertain; suppressed for today.")
         if sent:
             st.success(f"Sent {sent} breakout BUY alert(s).")
