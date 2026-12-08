@@ -67,12 +67,13 @@ def get_completed_candles(frame, trade_date, timeframe, now=None):
     if frame is None or frame.empty:
         return frame.iloc[0:0] if frame is not None else pd.DataFrame()
     now = now or datetime.now(IST)
-    day = frame[frame.index.date == trade_date].copy()
     if timeframe == "1d":
+        history = frame[frame.index.date <= trade_date].copy()
         session_close = datetime.combine(trade_date, time(15, 30), tzinfo=IST)
         if trade_date == now.date() and now < session_close:
-            return day.iloc[0:0]
-        return day.sort_index()
+            history = history[history.index.date < trade_date]
+        return history.sort_index()
+    day = frame[frame.index.date == trade_date].copy()
     day = day[(day.index.time >= time(9, 15)) & (day.index.time < time(15, 30))]
     duration = TIMEFRAME_CONFIG[timeframe]["duration"]
     if timeframe == "1h":
@@ -105,7 +106,8 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
     universe = load_stock_universe()
     tickers = [item["ticker"] for item in universe]
     metadata = {item["ticker"]: item for item in universe}
-    start = trade_date.isoformat()
+    start_date = trade_date - timedelta(days=45) if timeframe == "1d" else trade_date
+    start = start_date.isoformat()
     end = (trade_date + timedelta(days=1)).isoformat()
     matches, breakout_matches, scanned, errors = [], [], 0, []
     rejection_counts = {}
@@ -140,10 +142,9 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
                     continue
                 item = metadata[ticker]
 
-                # Additional stateful-style breakout combinations are reconstructed
-                # from the completed candles for this session on each scheduler scan.
-                # This keeps setup context across 1-5 pause candles without needing
-                # to redownload any other timeframe or lose state on app restarts.
+                # Reconstruct breakout setups from completed candles on the selected
+                # interval. Intraday patterns are restricted to the current session;
+                # daily patterns use preceding daily bars as their setup context.
                 for breakout in detect_bullish_breakout_combinations(candles, max_consolidation=5):
                     signal_timestamp = pd.Timestamp(breakout["signal_time"])
                     if signal_timestamp.date() != trade_date:
@@ -173,6 +174,8 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
                     })
 
                 three = candles.tail(3)
+                if three.index[-1].date() != trade_date:
+                    continue
                 third = three.iloc[-1]
                 close = float(third["Close"])
                 volume = int(third["Volume"]) if pd.notna(third["Volume"]) else 0
