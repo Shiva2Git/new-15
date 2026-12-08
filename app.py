@@ -49,11 +49,11 @@ with st.sidebar:
     st.write(f"**Timeframe:** {timeframe_label}")
     if settings.get("scheduler_enabled", True) and scheduler_running:
         st.success(f"Automatic scheduler ON · {timeframe_label}")
-        st.caption("Scheduler ownership is protected by a PostgreSQL advisory lock.")
+        st.caption("Scheduler ownership is protected by a local SQLite-filesystem lock.")
     elif settings.get("scheduler_enabled", True) and scheduler_owned_elsewhere():
         st.info("Another Streamlit process owns the single scheduler. This process will not start a duplicate.")
     elif settings.get("scheduler_enabled", True):
-        st.error("Automatic scheduler could not start; check PostgreSQL connection and Cloud logs.")
+        st.error("Automatic scheduler could not start; check the SQLite lock and Cloud logs.")
     else:
         st.warning("Automatic scheduler OFF in Global Settings")
     st.write("• Candle 1: must be bullish")
@@ -64,6 +64,7 @@ with st.sidebar:
     st.write("• BUY trigger: a completed candle closes above the first bullish candle close")
     st.divider()
     st.caption("Change the timeframe in Global Settings.")
+    st.caption("Daily BUY-alert duplicate records are stored in SQLite. Streamlit Community Cloud may reset local files during a container rebuild, so keep a backup if you need long-term alert history.")
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
 
 st.subheader(f"Scan a trading date · {timeframe_label}")
