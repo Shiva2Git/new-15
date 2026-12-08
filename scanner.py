@@ -14,6 +14,7 @@ MIN_PRICE = 150.0
 MAX_PRICE = 3000.0
 MIN_VOLUME = 20000
 TIMEFRAME_CONFIG = {
+    "5m": {"interval": "5m", "duration": pd.Timedelta(minutes=5), "max_history_days": 59, "label": "5-minute"},
     "15m": {"interval": "15m", "duration": pd.Timedelta(minutes=15), "max_history_days": 59, "label": "15-minute"},
     "1h": {"interval": "1h", "duration": pd.Timedelta(hours=1), "max_history_days": 729, "label": "1-hour"},
     "1d": {"interval": "1d", "duration": None, "max_history_days": 3650, "label": "daily"},
@@ -62,7 +63,7 @@ def _extract_ticker_frame(data, ticker):
 
 def get_completed_candles(frame, trade_date, timeframe, now=None):
     if timeframe not in TIMEFRAME_CONFIG:
-        raise ValueError("Unsupported timeframe. Choose 15m, 1h, or 1d.")
+        raise ValueError("Unsupported timeframe. Choose 5m, 15m, 1h, or 1d.")
     if frame is None or frame.empty:
         return frame.iloc[0:0] if frame is not None else pd.DataFrame()
     now = now or datetime.now(IST)
