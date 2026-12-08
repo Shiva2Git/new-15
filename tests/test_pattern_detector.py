@@ -56,9 +56,9 @@ class CandleFilterTests(unittest.TestCase):
     def test_breakout_detector_applies_pause_wick_limit(self):
         rows = [
             [100, 112, 99, 110, 50000],
-            [110, 115, 109, 111, 30000],
-            [110, 112, 109, 111, 30000],
-            [111, 114, 110, 113, 50000],
+            [110, 115, 108, 109, 30000],
+            [109, 112, 108, 110, 30000],
+            [110, 114, 109, 113, 50000],
         ]
         frame = pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"])
         frame.index = pd.date_range("2026-01-01 09:15", periods=4, freq="15min")
