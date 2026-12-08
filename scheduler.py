@@ -96,7 +96,8 @@ def get_latest_due_candle(now=None, timeframe=None):
 
 def _market_data_available(trade_date, timeframe, now=None):
     now = now or datetime.now(IST)
-    cache = _market_probe_cache.get(trade_date.isoformat())
+    cache_key = (trade_date.isoformat(), timeframe)
+    cache = _market_probe_cache.get(cache_key)
     if cache:
         available, checked_at = cache
         if available:
@@ -122,7 +123,7 @@ def _market_data_available(trade_date, timeframe, now=None):
         available = False
         logger.exception("Could not verify current-session NIFTY data")
 
-    _market_probe_cache[trade_date.isoformat()] = (available, now)
+    _market_probe_cache[cache_key] = (available, now)
     return available
 
 
@@ -141,6 +142,12 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
     alerts_sent = 0
     alert_failures = False
     try:
+        selected_interval = TIMEFRAME_CONFIG[timeframe]["interval"]
+        logger.info(
+            "Starting one %s scan only; market-data interval=%s",
+            timeframe,
+            selected_interval,
+        )
         result = scan_nifty_patterns(trade_date=trade_date, timeframe=timeframe)
         matches = result.get("matches", [])
         errors.extend(result.get("errors", []))
@@ -254,8 +261,13 @@ def start_scheduler():
 
 
 def get_scheduler_status():
+    settings = get_global_settings()
+    active_timeframe = settings["timeframe"]
     return {
         "running": bool(_scheduler and _scheduler.running),
+        "enabled": bool(settings.get("scheduler_enabled", True)),
+        "active_timeframe": active_timeframe,
+        "active_interval": TIMEFRAME_CONFIG[active_timeframe]["interval"],
         "poll_seconds": POLL_SECONDS,
         "latest_runs": get_pattern_scheduler_runs(limit=10),
     }
