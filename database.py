@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -7,6 +8,8 @@ from zoneinfo import ZoneInfo
 IST = ZoneInfo("Asia/Kolkata")
 
 DB_PATH = Path(__file__).resolve().parent / "data" / "market_watch.db"
+_DB_INITIALIZED = False
+_DB_INIT_LOCK = threading.Lock()
 
 @contextmanager
 def connection():
@@ -45,7 +48,7 @@ def _ensure_columns(conn, table_name, migrations):
     return columns
 
 
-def init_db():
+def _initialize_database_schema():
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
@@ -349,6 +352,19 @@ def init_db():
                 updated_at TEXT NOT NULL
             )
         """)
+
+
+
+def init_db():
+    global _DB_INITIALIZED
+    if _DB_INITIALIZED:
+        return
+    with _DB_INIT_LOCK:
+        if _DB_INITIALIZED:
+            return
+        _initialize_database_schema()
+        _DB_INITIALIZED = True
+
 
 def save_scan(rows, scanned_count, source, status="success", message="", trade_date=None):
     now_dt = datetime.now(IST)
