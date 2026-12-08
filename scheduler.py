@@ -178,6 +178,7 @@ def scheduler_tick():
 
 def start_scheduler():
     global _scheduler
+    init_db()
     with _start_lock:
         if _scheduler is None:
             _scheduler = BackgroundScheduler(
