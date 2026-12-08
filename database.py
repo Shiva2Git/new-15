@@ -1387,7 +1387,6 @@ def claim_pattern_breakout_daily_alert(
     signal_time,
     alert_key,
     retry_after_seconds=30,
-    stale_after_minutes=10,
 ):
     """Reserve one breakout BUY alert per stock per trading day, across timeframes."""
     init_db()
@@ -1404,17 +1403,21 @@ def claim_pattern_breakout_daily_alert(
             """,
             (trade_date, symbol),
         ).fetchone()
-        if existing and existing["status"] == "sent":
+
+        # A sent or in-progress alert permanently locks this stock for today.
+        # Do not expire "sending": Telegram may have accepted the message just
+        # before the Streamlit process restarted or lost its connection.
+        if existing and existing["status"] in {"sent", "sending"}:
             return False
-        if existing:
+
+        if existing and existing["status"] == "failed":
             try:
                 age = (now_dt - datetime.fromisoformat(existing["updated_at"])).total_seconds()
             except (TypeError, ValueError):
                 age = retry_after_seconds
-            if existing["status"] == "sending" and age < stale_after_minutes * 60:
+            if age < retry_after_seconds:
                 return False
-            if existing["status"] == "failed" and age < retry_after_seconds:
-                return False
+
         conn.execute(
             """
             INSERT INTO pattern_breakout_daily_alerts
