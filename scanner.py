@@ -88,7 +88,7 @@ def get_completed_candles(frame, trade_date, timeframe, now=None):
 
 def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"):
     if timeframe not in TIMEFRAME_CONFIG:
-        raise ValueError("Unsupported timeframe. Choose 15m, 1h, or 1d.")
+        raise ValueError("Unsupported timeframe. Choose 5m, 15m, 1h, or 1d.")
     config = TIMEFRAME_CONFIG[timeframe]
     now = datetime.now(IST)
     trade_date = trade_date or now.date()
@@ -184,7 +184,7 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
 
 def fetch_pattern_chart(symbol, trade_date, timeframe="15m"):
     if timeframe not in TIMEFRAME_CONFIG:
-        raise ValueError("Unsupported timeframe. Choose 15m, 1h, or 1d.")
+        raise ValueError("Unsupported timeframe. Choose 5m, 15m, 1h, or 1d.")
     trade_date = date.fromisoformat(trade_date) if isinstance(trade_date, str) else trade_date
     config = TIMEFRAME_CONFIG[timeframe]
     data = yf.download(
