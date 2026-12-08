@@ -23,8 +23,31 @@ def connection():
     finally:
         conn.close()
 
+
+def _ensure_columns(conn, table_name, migrations):
+    columns = {
+        row["name"] for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    }
+    for column, definition in migrations.items():
+        if column in columns:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {column} {definition}")
+            columns.add(column)
+        except sqlite3.OperationalError as exc:
+            refreshed = {
+                row["name"] for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+            }
+            if column in refreshed and "duplicate column name" in str(exc).lower():
+                columns = refreshed
+                continue
+            raise
+    return columns
+
+
 def init_db():
     with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS daily_watchlist (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,17 +67,13 @@ def init_db():
             )
         """)
 
-        columns = {row["name"] for row in conn.execute("PRAGMA table_info(daily_watchlist)").fetchall()}
         migrations = {
             "gain_mode": "TEXT NOT NULL DEFAULT 'open_close'",
             "analysis_timeframe": "TEXT NOT NULL DEFAULT '15m'",
             "min_gain_pct": "REAL NOT NULL DEFAULT 3.0",
             "max_gain_pct": "REAL NOT NULL DEFAULT 9.0",
         }
-        for column, definition in migrations.items():
-            if column not in columns:
-                conn.execute(f"ALTER TABLE daily_watchlist ADD COLUMN {column} {definition}")
-                columns.add(column)
+        columns = _ensure_columns(conn, "daily_watchlist", migrations)
 
         verified_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(daily_watchlist)").fetchall()
@@ -96,17 +115,14 @@ def init_db():
             )
         """)
 
-        fib_columns = {row["name"] for row in conn.execute("PRAGMA table_info(fib_alerts)").fetchall()}
-        for column, definition in {
+        _ensure_columns(conn, "fib_alerts", {
             "sweep_time": "TEXT",
             "sweep_low": "REAL",
             "sweep_close": "REAL",
             "swept_levels": "TEXT NOT NULL DEFAULT ''",
             "telegram_message_id": "TEXT NOT NULL DEFAULT ''",
             "telegram_chat_id": "TEXT NOT NULL DEFAULT ''",
-        }.items():
-            if column not in fib_columns:
-                conn.execute(f"ALTER TABLE fib_alerts ADD COLUMN {column} {definition}")
+        })
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS orderbook_watchlist (symbol TEXT PRIMARY KEY, company TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)
