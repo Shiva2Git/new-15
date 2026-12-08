@@ -297,6 +297,43 @@ def init_db():
             )
         """)
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pattern_scheduler_runs (
+                run_key TEXT PRIMARY KEY,
+                timeframe TEXT NOT NULL,
+                trade_date TEXT NOT NULL,
+                candle_close TEXT NOT NULL,
+                status TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                started_at TEXT NOT NULL,
+                finished_at TEXT,
+                updated_at TEXT NOT NULL,
+                scanned_count INTEGER NOT NULL DEFAULT 0,
+                matches_count INTEGER NOT NULL DEFAULT 0,
+                alerts_sent INTEGER NOT NULL DEFAULT 0,
+                message TEXT NOT NULL DEFAULT '',
+                matches_json TEXT NOT NULL DEFAULT '[]',
+                errors_json TEXT NOT NULL DEFAULT '[]'
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_pattern_scheduler_runs_time
+            ON pattern_scheduler_runs(trade_date, started_at)
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pattern_scheduler_alerts (
+                alert_key TEXT PRIMARY KEY,
+                timeframe TEXT NOT NULL,
+                trade_date TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                signal_time TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
 def save_scan(rows, scanned_count, source, status="success", message="", trade_date=None):
     now_dt = datetime.now(IST)
     now = now_dt.isoformat(timespec="seconds")
@@ -1193,3 +1230,120 @@ def get_gapup_5m_pattern_alerts(trade_date=None):
             (str(day),),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def claim_pattern_scheduler_run(run_key, timeframe, trade_date, candle_close, max_attempts=3, retry_after_seconds=60, stale_after_minutes=20):
+    from datetime import datetime
+    now_dt = datetime.now(IST)
+    now = now_dt.isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT status, attempts, updated_at FROM pattern_scheduler_runs WHERE run_key=?",
+            (str(run_key),)
+        ).fetchone()
+        attempts = int(existing["attempts"]) if existing else 0
+        if existing:
+            if existing["status"] in {"success", "partial"}:
+                return False
+            try:
+                age = (now_dt - datetime.fromisoformat(existing["updated_at"])).total_seconds()
+            except (TypeError, ValueError):
+                age = retry_after_seconds
+            if existing["status"] == "running" and age < stale_after_minutes * 60:
+                return False
+            if existing["status"] == "failed" and age < retry_after_seconds:
+                return False
+            if attempts >= max_attempts:
+                return False
+        attempts += 1
+        conn.execute("""
+            INSERT INTO pattern_scheduler_runs
+            (run_key,timeframe,trade_date,candle_close,status,attempts,started_at,finished_at,updated_at)
+            VALUES(?,?,?,?, 'running', ?, ?, NULL, ?)
+            ON CONFLICT(run_key) DO UPDATE SET
+                status='running', attempts=excluded.attempts,
+                started_at=excluded.started_at, finished_at=NULL, updated_at=excluded.updated_at,
+                message='', errors_json='[]'
+        """, (str(run_key), str(timeframe), str(trade_date), str(candle_close), attempts, now, now))
+        return True
+
+
+def finish_pattern_scheduler_run(run_key, status, scanned_count=0, matches=None, alerts_sent=0, message="", errors=None):
+    import json
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    matches = list(matches or [])
+    errors = [str(error)[:500] for error in (errors or [])[:50]]
+    with connection() as conn:
+        conn.execute("""
+            UPDATE pattern_scheduler_runs
+            SET status=?, finished_at=?, updated_at=?, scanned_count=?, matches_count=?,
+                alerts_sent=?, message=?, matches_json=?, errors_json=?
+            WHERE run_key=?
+        """, (
+            str(status), now, now, int(scanned_count), len(matches), int(alerts_sent),
+            str(message)[:1000],
+            json.dumps(matches, ensure_ascii=False, default=str, separators=(",", ":")),
+            json.dumps(errors, ensure_ascii=False),
+            str(run_key),
+        ))
+
+
+def claim_pattern_scheduler_alert(alert_key, timeframe, trade_date, symbol, signal_time, retry_after_seconds=30, stale_after_minutes=10):
+    now_dt = datetime.now(IST)
+    now = now_dt.isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT status, updated_at FROM pattern_scheduler_alerts WHERE alert_key=?",
+            (str(alert_key),)
+        ).fetchone()
+        if existing and existing["status"] == "sent":
+            return False
+        if existing:
+            try:
+                age = (now_dt - datetime.fromisoformat(existing["updated_at"])).total_seconds()
+            except (TypeError, ValueError):
+                age = retry_after_seconds
+            if existing["status"] == "sending" and age < stale_after_minutes * 60:
+                return False
+            if existing["status"] == "failed" and age < retry_after_seconds:
+                return False
+        conn.execute("""
+            INSERT INTO pattern_scheduler_alerts
+            (alert_key,timeframe,trade_date,symbol,signal_time,status,error,created_at,updated_at)
+            VALUES(?,?,?,?,?,'sending','',?,?)
+            ON CONFLICT(alert_key) DO UPDATE SET
+                status='sending', error='', updated_at=excluded.updated_at
+        """, (str(alert_key), str(timeframe), str(trade_date), str(symbol), str(signal_time), now, now))
+        return True
+
+
+def finish_pattern_scheduler_alert(alert_key, status, error=""):
+    now = datetime.now(IST).isoformat(timespec="seconds")
+    with connection() as conn:
+        conn.execute("""
+            UPDATE pattern_scheduler_alerts
+            SET status=?, error=?, updated_at=?
+            WHERE alert_key=?
+        """, (str(status), str(error)[:1000], now, str(alert_key)))
+
+
+def get_pattern_scheduler_runs(limit=20):
+    import json
+    init_db()
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM pattern_scheduler_runs ORDER BY started_at DESC LIMIT ?",
+            (max(1, min(int(limit), 200)),)
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        for source, target in (("matches_json", "matches"), ("errors_json", "errors")):
+            try:
+                item[target] = json.loads(item.pop(source) or "[]")
+            except (TypeError, ValueError):
+                item[target] = []
+        result.append(item)
+    return result
