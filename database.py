@@ -1389,6 +1389,7 @@ def claim_pattern_breakout_daily_alert(
     stale_after_minutes=10,
 ):
     """Reserve one breakout BUY alert per stock per trading day, across timeframes."""
+    init_db()
     now_dt = datetime.now(IST)
     now = now_dt.isoformat(timespec="seconds")
     trade_date = str(trade_date)
@@ -1432,6 +1433,7 @@ def claim_pattern_breakout_daily_alert(
 
 
 def finish_pattern_breakout_daily_alert(trade_date, symbol, status, error=""):
+    init_db()
     now = datetime.now(IST).isoformat(timespec="seconds")
     with connection() as conn:
         conn.execute(
@@ -1446,6 +1448,7 @@ def finish_pattern_breakout_daily_alert(trade_date, symbol, status, error=""):
 
 def get_pattern_breakout_daily_alerted_symbols(trade_date):
     """Return symbols already sent or currently reserved for a BUY alert that day."""
+    init_db()
     with connection() as conn:
         rows = conn.execute(
             """
