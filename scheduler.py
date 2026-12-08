@@ -1,12 +1,28 @@
 import logging
+import threading
+from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from database import init_db, run_storage_maintenance
+from database import (
+    claim_pattern_scheduler_alert,
+    claim_pattern_scheduler_run,
+    finish_pattern_scheduler_alert,
+    finish_pattern_scheduler_run,
+    get_pattern_scheduler_runs,
+    init_db,
+    run_storage_maintenance,
+)
+from global_settings import get_global_settings
+from scanner import scan_nifty_patterns
+from telegram_alerts import send_pattern_alert
 
 IST = ZoneInfo("Asia/Kolkata")
+POLL_SECONDS = 15
+CANDLE_GRACE_SECONDS = 45
 _scheduler = None
+_start_lock = threading.Lock()
 logger = logging.getLogger(__name__)
 
 
@@ -17,21 +33,191 @@ def scheduled_storage_maintenance():
         logger.exception("Storage maintenance failed")
 
 
+def _session_close_times(trade_date, timeframe):
+    if timeframe == "5m":
+        start = datetime.combine(trade_date, time(9, 20), tzinfo=IST)
+        end = datetime.combine(trade_date, time(15, 30), tzinfo=IST)
+        values = []
+        current = start
+        while current <= end:
+            values.append(current)
+            current += timedelta(minutes=5)
+        return values
+    if timeframe == "15m":
+        start = datetime.combine(trade_date, time(9, 30), tzinfo=IST)
+        end = datetime.combine(trade_date, time(15, 30), tzinfo=IST)
+        values = []
+        current = start
+        while current <= end:
+            values.append(current)
+            current += timedelta(minutes=15)
+        return values
+    if timeframe == "1h":
+        return [
+            datetime.combine(trade_date, time(hour, minute), tzinfo=IST)
+            for hour, minute in ((10, 15), (11, 15), (12, 15), (13, 15), (14, 15), (15, 30))
+        ]
+    if timeframe == "1d":
+        return [datetime.combine(trade_date, time(15, 30), tzinfo=IST)]
+    raise ValueError("Unsupported scheduler timeframe.")
+
+
+def get_latest_due_candle(now=None, timeframe=None):
+    now = now or datetime.now(IST)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=IST)
+    else:
+        now = now.astimezone(IST)
+    if timeframe not in {"5m", "15m", "1h", "1d"} or now.weekday() >= 5:
+        return None
+
+    grace = timedelta(seconds=CANDLE_GRACE_SECONDS)
+    due = [
+        close_at for close_at in _session_close_times(now.date(), timeframe)
+        if now >= close_at + grace
+    ]
+    if not due:
+        return None
+
+    close_at = due[-1]
+    catch_up_window = {
+        "5m": timedelta(minutes=10),
+        "15m": timedelta(minutes=30),
+        "1h": timedelta(hours=2),
+        "1d": timedelta(days=1),
+    }[timeframe]
+    if now - close_at > catch_up_window:
+        return None
+    return close_at
+
+
+def _run_automatic_scan(timeframe, trade_date, candle_close):
+    close_label = candle_close.strftime("%H:%M")
+    run_key = f"{trade_date.isoformat()}|{timeframe}|{close_label}"
+    if not claim_pattern_scheduler_run(
+        run_key=run_key,
+        timeframe=timeframe,
+        trade_date=trade_date.isoformat(),
+        candle_close=candle_close.isoformat(timespec="minutes"),
+    ):
+        return
+
+    errors = []
+    alerts_sent = 0
+    alert_failures = False
+    try:
+        result = scan_nifty_patterns(trade_date=trade_date, timeframe=timeframe)
+        matches = result.get("matches", [])
+        errors.extend(result.get("errors", []))
+
+        for match in matches:
+            signal_time = str(match.get("signal_time", ""))
+            symbol = str(match.get("symbol", "")).strip().upper()
+            alert_key = f"{timeframe}|{trade_date.isoformat()}|{symbol}|{signal_time}"
+            if not claim_pattern_scheduler_alert(
+                alert_key=alert_key,
+                timeframe=timeframe,
+                trade_date=trade_date.isoformat(),
+                symbol=symbol,
+                signal_time=signal_time,
+            ):
+                continue
+            try:
+                send_pattern_alert(match)
+                finish_pattern_scheduler_alert(alert_key, "sent")
+                alerts_sent += 1
+            except Exception as exc:
+                alert_failures = True
+                errors.append(f"Telegram {symbol}: {exc}")
+                finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
+                logger.exception("Automatic Telegram alert failed for %s", symbol)
+
+        status = "failed" if alert_failures else ("partial" if errors else "success")
+        message = (
+            f"Automatic {timeframe} scan completed at {datetime.now(IST):%H:%M:%S} IST. "
+            f"{len(matches)} pattern match(es), {alerts_sent} Telegram alert(s)."
+        )
+        finish_pattern_scheduler_run(
+            run_key=run_key,
+            status=status,
+            scanned_count=result.get("scanned", 0),
+            matches=matches,
+            alerts_sent=alerts_sent,
+            message=message,
+            errors=errors,
+        )
+        logger.info("%s", message)
+    except Exception as exc:
+        errors.append(str(exc))
+        finish_pattern_scheduler_run(
+            run_key=run_key,
+            status="failed",
+            scanned_count=0,
+            matches=[],
+            alerts_sent=alerts_sent,
+            message=f"Automatic {timeframe} scan failed: {exc}",
+            errors=errors,
+        )
+        logger.exception("Automatic %s pattern scan failed", timeframe)
+
+
+def scheduler_tick():
+    try:
+        settings = get_global_settings()
+        if not settings.get("scheduler_enabled", True):
+            return
+        timeframe = settings["timeframe"]
+        now = datetime.now(IST)
+        candle_close = get_latest_due_candle(now=now, timeframe=timeframe)
+        if candle_close is None:
+            return
+        _run_automatic_scan(timeframe, now.date(), candle_close)
+    except Exception:
+        logger.exception("Automatic pattern scheduler tick failed")
+
+
 def start_scheduler():
     global _scheduler
-    if _scheduler and _scheduler.running:
-        return _scheduler
-    init_db()
-    _scheduler = BackgroundScheduler(timezone=IST, daemon=True)
-    common = {"replace_existing": True, "max_instances": 1, "coalesce": True, "misfire_grace_time": 60}
-    _scheduler.add_job(
-        scheduled_storage_maintenance,
-        "cron",
-        day_of_week="mon-fri",
-        hour=15,
-        minute=35,
-        id="daily_storage_maintenance",
-        **common,
-    )
-    _scheduler.start()
+    with _start_lock:
+        if _scheduler is None:
+            _scheduler = BackgroundScheduler(
+                timezone=IST,
+                daemon=True,
+                job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 30},
+            )
+        if _scheduler.get_job("daily_storage_maintenance") is None:
+            _scheduler.add_job(
+                scheduled_storage_maintenance,
+                "cron",
+                day_of_week="mon-fri",
+                hour=15,
+                minute=35,
+                id="daily_storage_maintenance",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=60,
+            )
+        if _scheduler.get_job("global_timeframe_pattern_scheduler") is None:
+            _scheduler.add_job(
+                scheduler_tick,
+                "interval",
+                seconds=POLL_SECONDS,
+                id="global_timeframe_pattern_scheduler",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=30,
+            )
+        if not _scheduler.running:
+            _scheduler.start()
+            logger.info("Global timeframe pattern scheduler started.")
     return _scheduler
+
+
+def get_scheduler_status():
+    return {
+        "running": bool(_scheduler and _scheduler.running),
+        "poll_seconds": POLL_SECONDS,
+        "latest_runs": get_pattern_scheduler_runs(limit=10),
+    }
