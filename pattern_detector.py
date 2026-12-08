@@ -148,7 +148,8 @@ def detect_bullish_breakout_combinations(candles: Any, max_consolidation: int = 
             **candle,
             "body": abs(candle["close"] - candle["open"]),
             "bullish": candle["close"] > candle["open"],
-            "volume": int(raw.get("volume", raw.get("Volume", 0)) or 0),
+            "volume": int(raw.get("volume", 0))
+                       if pd.notna(raw.get("volume", 0)) else 0,
         })
 
     found: dict[int, dict[str, Any]] = {}
