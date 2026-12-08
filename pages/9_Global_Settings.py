@@ -8,6 +8,7 @@ st.caption("Choose the candle timeframe used by the scanner. The same three-cand
 
 settings = get_global_settings()
 timeframe_labels = {
+    "5m": "5 minutes",
     "15m": "15 minutes",
     "1h": "1 hour",
     "1d": "1 day",
@@ -16,8 +17,8 @@ with st.form("pattern_settings"):
     st.subheader("Scanner timeframe")
     selected_timeframe = st.selectbox(
         "Select timeframe",
-        options=["15m", "1h", "1d"],
-        index=["15m", "1h", "1d"].index(settings["timeframe"]),
+        options=["5m", "15m", "1h", "1d"],
+        index=["5m", "15m", "1h", "1d"].index(settings["timeframe"]),
         format_func=lambda value: timeframe_labels[value],
         help="The dashboard will scan only the selected timeframe. Changing this setting does not combine signals from other timeframes.",
     )
