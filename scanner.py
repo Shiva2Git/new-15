@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
-from pattern_detector import detect_bullish_impulse_pause
+from pattern_detector import detect_bullish_breakout_combinations, detect_bullish_impulse_pause
 
 IST = ZoneInfo("Asia/Kolkata")
 UNIVERSE_FILE = Path(__file__).resolve().parent / "nifty.csv"
@@ -107,7 +107,7 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
     metadata = {item["ticker"]: item for item in universe}
     start = trade_date.isoformat()
     end = (trade_date + timedelta(days=1)).isoformat()
-    matches, scanned, errors = [], 0, []
+    matches, breakout_matches, scanned, errors = [], [], 0, []
     rejection_counts = {}
 
     for offset in range(0, len(tickers), 20):
@@ -139,6 +139,39 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
                 if len(candles) < 3:
                     continue
                 item = metadata[ticker]
+
+                # Additional stateful-style breakout combinations are reconstructed
+                # from the completed candles for this session on each scheduler scan.
+                # This keeps setup context across 1-5 pause candles without needing
+                # to redownload any other timeframe or lose state on app restarts.
+                for breakout in detect_bullish_breakout_combinations(candles, max_consolidation=5):
+                    signal_timestamp = pd.Timestamp(breakout["signal_time"])
+                    if signal_timestamp.date() != trade_date:
+                        continue
+                    breakout_price = float(breakout["price"])
+                    breakout_volume = int(breakout.get("volume", 0) or 0)
+                    if not (MIN_PRICE <= breakout_price <= MAX_PRICE) or breakout_volume <= MIN_VOLUME:
+                        continue
+                    breakout_matches.append({
+                        "symbol": item["symbol"],
+                        "company": item["company"],
+                        "trade_date": trade_date.isoformat(),
+                        "timeframe": timeframe,
+                        "timeframe_label": config["label"],
+                        "signal_time": breakout["signal_time"],
+                        "price": breakout_price,
+                        "volume": breakout_volume,
+                        "reference_price": float(breakout["reference_price"]),
+                        "reference_time": breakout["reference_time"],
+                        "combination": int(breakout["combination"]),
+                        "impulse_count": int(breakout["impulse_count"]),
+                        "consolidation_count": int(breakout["consolidation_count"]),
+                        "pattern": breakout["pattern"],
+                        "impulse_candles": breakout["impulse_candles"],
+                        "consolidation_candles": breakout["consolidation_candles"],
+                        "breakout_candle": breakout["breakout_candle"],
+                    })
+
                 three = candles.tail(3)
                 third = three.iloc[-1]
                 close = float(third["Close"])
@@ -171,8 +204,10 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
                 logger.exception("Could not evaluate %s", ticker)
                 errors.append(f"{ticker}: {exc}")
     matches.sort(key=lambda row: row["volume"], reverse=True)
+    breakout_matches.sort(key=lambda row: row["volume"], reverse=True)
     return {
         "matches": matches,
+        "breakout_matches": breakout_matches,
         "scanned": scanned,
         "universe_count": len(tickers),
         "timeframe": timeframe,
