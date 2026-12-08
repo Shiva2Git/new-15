@@ -6,15 +6,24 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from database import get_pattern_scheduler_runs
 from global_settings import get_global_settings
 from scanner import TIMEFRAME_CONFIG, scan_nifty_patterns
+from scheduler import start_scheduler
 from telegram_alerts import send_pattern_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
 st.set_page_config(page_title="NSE Bullish Pattern Scanner", page_icon="📈", layout="wide")
 
+try:
+    scheduler_running = start_scheduler().running
+except Exception:
+    scheduler_running = False
+    logging.exception("Could not start automatic pattern scheduler")
+
 settings = get_global_settings()
+automatic_runs = get_pattern_scheduler_runs(limit=10)
 timeframe = settings["timeframe"]
 config = TIMEFRAME_CONFIG[timeframe]
 timeframe_label = config["label"]
@@ -38,6 +47,20 @@ st.markdown(f"""
 with st.sidebar:
     st.markdown("### Active scanner settings")
     st.write(f"**Timeframe:** {timeframe_label}")
+    if settings.get("scheduler_enabled", True) and scheduler_running:
+        st.success(f"Automatic scheduler ON · {timeframe_label}")
+    elif settings.get("scheduler_enabled", True):
+        st.error("Automatic scheduler could not start")
+    else:
+        st.warning("Automatic scheduler OFF in Global Settings")
+    if automatic_runs:
+        latest_auto_run = automatic_runs[0]
+        st.caption(f"Last automatic scan: {latest_auto_run.get('started_at', 'Unknown')}")
+        st.caption(
+            f"Status: {latest_auto_run.get('status', 'unknown')} · "
+            f"Matches: {latest_auto_run.get('matches_count', 0)} · "
+            f"Telegram alerts: {latest_auto_run.get('alerts_sent', 0)}"
+        )
     st.write("• Candle 1: must be bullish")
     st.write("• Candles 2 and 3: can be bullish or bearish")
     st.write("• Each of Candles 2 and 3 must have a smaller body than Candle 1")
@@ -46,6 +69,34 @@ with st.sidebar:
     st.divider()
     st.caption("Change the timeframe in Global Settings.")
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
+
+with st.expander("Automatic scheduler · recent scans", expanded=False):
+    if automatic_runs:
+        auto_frame = pd.DataFrame([{
+            "Started (IST)": row.get("started_at", ""),
+            "Timeframe": row.get("timeframe", ""),
+            "Candle close": row.get("candle_close", ""),
+            "Status": row.get("status", ""),
+            "Stocks scanned": row.get("scanned_count", 0),
+            "Matches": row.get("matches_count", 0),
+            "Telegram alerts": row.get("alerts_sent", 0),
+        } for row in automatic_runs])
+        st.dataframe(auto_frame, use_container_width=True, hide_index=True)
+        latest = automatic_runs[0]
+        if latest.get("matches"):
+            st.caption("Latest automatic scan matches")
+            st.dataframe(pd.DataFrame([{
+                "Symbol": item.get("symbol", ""),
+                "Company": item.get("company", ""),
+                "Price": item.get("price", 0),
+                "Volume": item.get("volume", 0),
+                "Signal time": item.get("signal_time", ""),
+            } for item in latest["matches"]]), use_container_width=True, hide_index=True)
+        if latest.get("errors"):
+            for error in latest["errors"][:10]:
+                st.warning(error)
+    else:
+        st.caption("The scheduler is waiting for the next completed candle in the selected timeframe.")
 
 st.subheader(f"Scan a trading date · {timeframe_label}")
 minimum_date = now.date() - timedelta(days=config["max_history_days"])
@@ -110,17 +161,37 @@ if result and result_timeframe == timeframe:
             f"{timeframe}_pattern_matches_{st.session_state.get('pattern_scan_date')}.csv", "text/csv"
         )
         if st.button("📨 Send matching alerts to Telegram", type="secondary"):
+            from database import claim_pattern_scheduler_alert, finish_pattern_scheduler_alert
             sent = 0
+            skipped = 0
             failures = []
             with st.spinner("Sending pattern alerts…"):
                 for match in result["matches"]:
+                    symbol = str(match["symbol"]).strip().upper()
+                    match_timeframe = str(match.get("timeframe", timeframe))
+                    trade_date = str(match.get("trade_date", st.session_state.get("pattern_scan_date", "")))
+                    signal_time = str(match.get("signal_time", ""))
+                    alert_key = f"{match_timeframe}|{trade_date}|{symbol}|{signal_time}"
+                    if not claim_pattern_scheduler_alert(
+                        alert_key=alert_key,
+                        timeframe=match_timeframe,
+                        trade_date=trade_date,
+                        symbol=symbol,
+                        signal_time=signal_time,
+                    ):
+                        skipped += 1
+                        continue
                     try:
                         send_pattern_alert(match)
+                        finish_pattern_scheduler_alert(alert_key, "sent")
                         sent += 1
                     except Exception as exc:
-                        failures.append(f"{match['symbol']}: {exc}")
+                        finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
+                        failures.append(f"{symbol}: {exc}")
             if sent:
                 st.success(f"Sent {sent} Telegram alerts.")
+            if skipped:
+                st.info(f"Skipped {skipped} alert(s) already sent or currently being sent by the automatic scheduler.")
             for failure in failures[:10]:
                 st.warning(failure)
         labels = [f"{x['symbol']} · ₹{x['price']:.2f}" for x in result["matches"]]
