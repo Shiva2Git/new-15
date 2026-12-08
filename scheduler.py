@@ -269,12 +269,16 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
             except Exception as exc:
                 # Telegram may have accepted the message before a network/process failure.
                 # Mark uncertain and block another BUY alert for this stock today.
-                finish_daily_buy_alert(
-                    trade_date.isoformat(),
-                    symbol,
-                    "uncertain",
-                    f"Delivery could not be verified; duplicate blocked for today: {exc}",
-                )
+                try:
+                    finish_daily_buy_alert(
+                        trade_date.isoformat(),
+                        symbol,
+                        "uncertain",
+                        f"Delivery could not be verified; duplicate blocked for today: {exc}",
+                    )
+                except Exception:
+                    # The original 'sending' reservation also blocks another alert.
+                    logger.exception("Could not update uncertain BUY delivery state for %s", symbol)
                 alert_failures = True
                 errors.append(f"Breakout Telegram {symbol}: delivery uncertain; suppressed for today.")
                 logger.exception("Automatic breakout Telegram delivery uncertain for %s", symbol)
