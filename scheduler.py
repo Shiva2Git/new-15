@@ -6,11 +6,16 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 import yfinance as yf
 
+from cloud_state import (
+    acquire_scheduler_lock,
+    claim_daily_buy_alert,
+    finish_daily_buy_alert,
+    is_configured as persistent_database_configured,
+    scheduler_lock_is_healthy,
+)
 from database import (
     claim_pattern_scheduler_alert,
-    claim_pattern_breakout_daily_alert,
     claim_pattern_scheduler_run,
-    finish_pattern_breakout_daily_alert,
     finish_pattern_scheduler_alert,
     finish_pattern_scheduler_run,
     get_pattern_scheduler_runs,
@@ -27,6 +32,7 @@ CANDLE_GRACE_SECONDS = 45
 _PROCESS_STARTED_AT = datetime.now(IST)
 _scheduler = None
 _start_lock = threading.Lock()
+_scheduler_owner_elsewhere = False
 _market_probe_cache = {}
 MARKET_PROBE_RETRY_SECONDS = 180
 logger = logging.getLogger(__name__)
@@ -245,42 +251,32 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
             symbol = str(match.get("symbol", "")).strip().upper()
             alert_key = f"BREAKOUT|{timeframe}|{trade_date.isoformat()}|{symbol}|{signal_time}"
 
-            # Reserve this stock for today's one permitted breakout BUY alert.
-            # The reservation is unique by trade_date + symbol, not timeframe.
-            if not claim_pattern_breakout_daily_alert(
+            # Persistent PostgreSQL key is trade_date + symbol, shared across timeframes.
+            if not claim_daily_buy_alert(
                 trade_date=trade_date.isoformat(),
                 symbol=symbol,
                 timeframe=timeframe,
                 signal_time=signal_time,
                 alert_key=alert_key,
             ):
-                continue
-
-            if not claim_pattern_scheduler_alert(
-                alert_key=alert_key,
-                timeframe=timeframe,
-                trade_date=trade_date.isoformat(),
-                symbol=symbol,
-                signal_time=signal_time,
-            ):
-                # This exact event was already claimed/sent by an earlier run.
-                finish_pattern_breakout_daily_alert(
-                    trade_date.isoformat(), symbol, "sent",
-                    "This breakout event was already claimed by the scheduler.",
-                )
                 continue
 
             try:
                 send_pattern_breakout_buy_alert(match)
-                finish_pattern_scheduler_alert(alert_key, "sent")
-                finish_pattern_breakout_daily_alert(trade_date.isoformat(), symbol, "sent")
+                finish_daily_buy_alert(trade_date.isoformat(), symbol, "sent")
                 alerts_sent += 1
             except Exception as exc:
+                # Telegram may have accepted the message before a network/process failure.
+                # Mark uncertain and block another BUY alert for this stock today.
+                finish_daily_buy_alert(
+                    trade_date.isoformat(),
+                    symbol,
+                    "uncertain",
+                    f"Delivery could not be verified; duplicate blocked for today: {exc}",
+                )
                 alert_failures = True
-                errors.append(f"Breakout Telegram {symbol}: {exc}")
-                finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
-                finish_pattern_breakout_daily_alert(trade_date.isoformat(), symbol, "failed", str(exc))
-                logger.exception("Automatic breakout Telegram alert failed for %s", symbol)
+                errors.append(f"Breakout Telegram {symbol}: delivery uncertain; suppressed for today.")
+                logger.exception("Automatic breakout Telegram delivery uncertain for %s", symbol)
 
         all_matches = matches + breakout_matches
         status = "failed" if alert_failures else ("partial" if errors else "success")
@@ -315,6 +311,9 @@ def _run_automatic_scan(timeframe, trade_date, candle_close):
 
 def scheduler_tick():
     try:
+        if not scheduler_lock_is_healthy() and not acquire_scheduler_lock():
+            logger.warning("This process does not own the persistent scheduler lock; scan skipped.")
+            return
         settings = get_global_settings()
         if not settings.get("scheduler_enabled", True):
             return
@@ -335,9 +334,30 @@ def scheduler_tick():
 
 
 def start_scheduler():
-    global _scheduler
+    global _scheduler, _scheduler_owner_elsewhere
     init_db()
     with _start_lock:
+        if not persistent_database_configured():
+            logger.error(
+                "Automatic scheduler disabled: set DATABASE_URL to a persistent PostgreSQL database in Streamlit secrets."
+            )
+            _scheduler_owner_elsewhere = False
+            return None
+
+        if _scheduler is not None and _scheduler.running:
+            if scheduler_lock_is_healthy():
+                _scheduler_owner_elsewhere = False
+                return _scheduler
+            if not acquire_scheduler_lock():
+                _scheduler_owner_elsewhere = True
+                return None
+
+        if not acquire_scheduler_lock():
+            _scheduler_owner_elsewhere = True
+            logger.info("Another Streamlit process owns the scheduler; this process will not start another.")
+            return None
+
+        _scheduler_owner_elsewhere = False
         if _scheduler is None:
             _scheduler = BackgroundScheduler(
                 timezone=IST,
@@ -372,6 +392,10 @@ def start_scheduler():
             _scheduler.start()
             logger.info("Global timeframe pattern scheduler started.")
     return _scheduler
+
+
+def scheduler_owned_elsewhere():
+    return bool(_scheduler_owner_elsewhere)
 
 
 def get_scheduler_status():
