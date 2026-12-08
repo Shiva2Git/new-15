@@ -10,7 +10,7 @@ from database import get_pattern_scheduler_runs
 from global_settings import get_global_settings
 from scanner import TIMEFRAME_CONFIG, scan_nifty_patterns
 from scheduler import start_scheduler
-from telegram_alerts import send_pattern_alert
+from telegram_alerts import send_pattern_alert, send_pattern_breakout_buy_alert
 
 IST = ZoneInfo("Asia/Kolkata")
 logging.basicConfig(level=logging.INFO)
@@ -40,7 +40,7 @@ st.markdown(f"""
 </style>
 <div class="hero">
 <h1>📈 NSE Bullish Pattern Scanner</h1>
-<p>Selected timeframe: {timeframe_label} · Candle 1 bullish, followed by two smaller-body candles of either colour · NSE EQ stocks</p>
+<p>Selected timeframe: {timeframe_label} · Existing three-candle pattern plus 1–3 bullish impulse candles, 1–5 consolidation candles and a confirmed close breakout · NSE EQ stocks</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -66,6 +66,8 @@ with st.sidebar:
     st.write("• Each of Candles 2 and 3 must have a smaller body than Candle 1")
     st.write("• Price: ₹150–₹3,000")
     st.write("• Third-candle volume: greater than 20,000")
+    st.write("• Extra BUY setup: 1–3 bullish candles, then 1–5 smaller-body consolidation candles")
+    st.write("• BUY trigger: a completed candle closes above the first bullish candle close")
     st.divider()
     st.caption("Change the timeframe in Global Settings.")
     st.caption(f"India time: {now:%d %b %Y, %I:%M:%S %p}")
@@ -137,6 +139,57 @@ if result and result_timeframe == timeframe:
     metrics[0].metric("Stocks scanned", f"{result['scanned']:,}")
     metrics[1].metric("Pattern matches", len(result["matches"]))
     metrics[2].metric("Timeframe", timeframe_label)
+
+    breakout_matches = result.get("breakout_matches", [])
+    if breakout_matches:
+        st.divider()
+        st.subheader("Bullish breakout BUY alerts · 1–5 consolidation candles")
+        breakout_frame = pd.DataFrame([{
+            "Symbol": item.get("symbol", ""),
+            "Company": item.get("company", ""),
+            "Combination": f"{item.get('combination', 0)} bullish candle(s)",
+            "Consolidation candles": item.get("consolidation_count", 0),
+            "First bullish close": item.get("reference_price", 0),
+            "Breakout close": item.get("price", 0),
+            "Breakout volume": item.get("volume", 0),
+            "Signal time": pd.Timestamp(item.get("signal_time")).strftime("%d %b %Y %H:%M"),
+        } for item in breakout_matches])
+        st.dataframe(breakout_frame, use_container_width=True, hide_index=True)
+        if st.button("📨 Send breakout BUY alerts to Telegram", type="secondary"):
+            from database import claim_pattern_scheduler_alert, finish_pattern_scheduler_alert
+            sent = 0
+            skipped = 0
+            failures = []
+            with st.spinner("Sending breakout BUY alerts…"):
+                for match in breakout_matches:
+                    symbol = str(match.get("symbol", "")).strip().upper()
+                    match_timeframe = str(match.get("timeframe", timeframe))
+                    trade_date = str(match.get("trade_date", st.session_state.get("pattern_scan_date", "")))
+                    signal_time = str(match.get("signal_time", ""))
+                    alert_key = f"BREAKOUT|{match_timeframe}|{trade_date}|{symbol}|{signal_time}"
+                    if not claim_pattern_scheduler_alert(
+                        alert_key=alert_key,
+                        timeframe=match_timeframe,
+                        trade_date=trade_date,
+                        symbol=symbol,
+                        signal_time=signal_time,
+                    ):
+                        skipped += 1
+                        continue
+                    try:
+                        send_pattern_breakout_buy_alert(match)
+                        finish_pattern_scheduler_alert(alert_key, "sent")
+                        sent += 1
+                    except Exception as exc:
+                        finish_pattern_scheduler_alert(alert_key, "failed", str(exc))
+                        failures.append(f"{symbol}: {exc}")
+            if sent:
+                st.success(f"Sent {sent} breakout BUY alert(s).")
+            if skipped:
+                st.info(f"Skipped {skipped} alert(s) already sent or currently being sent.")
+            for failure in failures[:10]:
+                st.warning(failure)
+
     rejection_counts = result.get("rejection_counts", {})
     with st.expander("Rejected patterns · why setups failed"):
         rejection_labels = {
@@ -231,7 +284,10 @@ if result and result_timeframe == timeframe:
         with st.expander("Pattern candle measurements"):
             st.json({"candles": selected["metrics"]})
     else:
-        st.info("No matching three-candle patterns were found.")
+        if not breakout_matches:
+            st.info("No matching three-candle patterns or breakout BUY setups were found.")
+        else:
+            st.info("No existing three-candle pattern matches. Breakout BUY setups are listed above.")
     if result.get("errors"):
         with st.expander(f"Download warnings ({len(result['errors'])})"):
             for error in result["errors"][:30]:
