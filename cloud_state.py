@@ -26,8 +26,11 @@ def configure_from_streamlit_secrets(secrets: Any) -> bool:
     except Exception:
         value = None
 
-    _DATABASE_URL = str(value or "").strip()
-    _SCHEMA_READY = False
+    new_database_url = str(value or "").strip()
+    if new_database_url != _DATABASE_URL:
+        release_scheduler_lock()
+        _DATABASE_URL = new_database_url
+        _SCHEMA_READY = False
     return bool(_DATABASE_URL)
 
 
