@@ -4,7 +4,7 @@ from global_settings import get_global_settings, save_global_settings
 
 st.set_page_config(page_title="Global Settings", page_icon="⚙️", layout="wide")
 st.title("⚙️ Global Settings")
-st.caption("Choose the candle timeframe used by the scanner. The same three-candle pattern is applied to the selected timeframe only.")
+st.caption("Choose one timeframe. The existing three-candle pattern and the added bullish breakout combinations use only this selected timeframe.")
 
 settings = get_global_settings()
 timeframe_labels = {
@@ -54,8 +54,10 @@ if submitted:
 st.divider()
 st.subheader("Fixed stock filters")
 st.write("**Stock price:** ₹150–₹3,000")
-st.write("**Third candle volume:** greater than 20,000")
+st.write("**Existing pattern:** third candle volume greater than 20,000")
+st.write("**Breakout BUY setup:** breakout candle volume greater than 20,000")
 st.write("**Universe:** nifty.csv, EQ series only")
 st.write("**Pattern:** Candle 1 bullish; Candles 2 and 3 may be bullish or bearish, and each must have a smaller real body than Candle 1.")
-st.caption("Only completed candles are evaluated. The automatic scheduler follows the timeframe selected above and sends Telegram alerts for new matches.")
+st.write("**Additional breakout combinations:** 1, 2, or 3 consecutive bullish impulse candles, followed by 1–5 smaller-body consolidation candles. A completed candle must close above the first bullish candle close to trigger a BUY alert.")
+st.caption("Only completed candles are evaluated. The automatic scheduler follows the timeframe selected above and sends Telegram alerts for new matches and confirmed breakouts.")
 st.caption("The in-app scheduler runs while the Streamlit app process is awake. A sleeping or restarted hosting process cannot run background scans until the app wakes again.")
