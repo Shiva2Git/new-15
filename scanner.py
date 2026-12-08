@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
-from database import get_pattern_breakout_daily_alerted_symbols
+from cloud_state import get_daily_buy_alerted_symbols
 from pattern_detector import detect_bullish_breakout_combinations, detect_bullish_impulse_pause
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -109,7 +109,7 @@ def _scan_nifty_patterns_impl(trade_date=None, progress_callback=None, timeframe
     if trade_date < oldest:
         raise ValueError(f"{config['label']} history is limited. Choose {oldest.isoformat()} or later.")
 
-    already_alerted_symbols = get_pattern_breakout_daily_alerted_symbols(trade_date.isoformat())
+    already_alerted_symbols = get_daily_buy_alerted_symbols(trade_date.isoformat())
     universe = load_stock_universe(exclude_symbols=already_alerted_symbols)
     tickers = [item["ticker"] for item in universe]
     metadata = {item["ticker"]: item for item in universe}
