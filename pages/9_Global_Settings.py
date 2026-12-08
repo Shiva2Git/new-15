@@ -29,6 +29,11 @@ with st.form("pattern_settings"):
     st.subheader("Candles 2 and 3 · small pause candles")
     pause_body = st.slider("Maximum body / full candle range", 0.05, 0.70, settings["pause_max_body_to_range"], 0.01)
     pause_wick = st.slider("Maximum size of each wick / full range", 0.01, 0.50, settings["pause_max_each_wick_to_range"], 0.01)
+    scheduler_enabled = st.checkbox(
+        "Enable automatic scheduler",
+        value=settings["scheduler_enabled"],
+        help="Automatically scan after each completed candle using the timeframe selected above, and send Telegram alerts for new matches.",
+    )
     submitted = st.form_submit_button("💾 Save global settings", type="primary", use_container_width=True)
 
 if submitted:
@@ -39,6 +44,7 @@ if submitted:
             impulse_max_each_wick_to_range=impulse_wick,
             pause_max_body_to_range=pause_body,
             pause_max_each_wick_to_range=pause_wick,
+            scheduler_enabled=scheduler_enabled,
         )
         st.success(f"Settings saved. Scanner timeframe: {timeframe_labels[selected_timeframe]}.")
         st.rerun()
@@ -51,4 +57,5 @@ st.write("**Stock price:** ₹150–₹3,000")
 st.write("**Third candle volume:** greater than 20,000")
 st.write("**Universe:** nifty.csv, EQ series only")
 st.write("**Pattern:** Candle 1 bullish; Candles 2 and 3 may be bullish or bearish, and each must have a smaller real body than Candle 1.")
-st.caption("Only completed candles are evaluated. The dashboard, chart and Telegram alert use the timeframe selected above.")
+st.caption("Only completed candles are evaluated. The automatic scheduler follows the timeframe selected above and sends Telegram alerts for new matches.")
+st.caption("The in-app scheduler runs while the Streamlit app process is awake. A sleeping or restarted hosting process cannot run background scans until the app wakes again.")
