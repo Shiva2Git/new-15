@@ -50,7 +50,7 @@ Automatic and manual Telegram alerts are research notifications only. The app do
 Community Cloud does not guarantee persistence for files written into the app container. To preserve one-BUY-alert-per-stock-per-day protection across restarts, configure an external PostgreSQL database.
 
 1. Create a PostgreSQL database with a provider you trust (for example, a managed PostgreSQL service).
-2. Copy its connection URL. Use the provider's TLS/SSL connection string.
+2. Copy its connection URL. Use the provider's TLS/SSL connection string. Because scheduler ownership uses a PostgreSQL session advisory lock, use a direct or session-pooled connection URL; do not use a transaction-pooling URL that changes the database session between statements.
 3. In Streamlit Community Cloud, open the app settings, then **Secrets**, and add:
 
 ```toml
