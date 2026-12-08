@@ -344,7 +344,7 @@ def send_pattern_alert(match):
 
     url, chat_id, token = _telegram_api("sendMessage")
     timeframe = str(match.get("timeframe", "15m")).lower()
-    timeframe_names = {"15m": "15-MINUTE", "1h": "1-HOUR", "1d": "DAILY"}
+    timeframe_names = {"5m": "5-MINUTE", "15m": "15-MINUTE", "1h": "1-HOUR", "1d": "DAILY"}
     timeframe_label = timeframe_names.get(timeframe, timeframe.upper())
     symbol = html.escape(str(match.get("symbol", "")))
     company = html.escape(str(match.get("company", "")))
