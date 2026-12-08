@@ -1449,7 +1449,7 @@ def claim_pattern_breakout_daily_alert(
         # A sent or in-progress alert permanently locks this stock for today.
         # Do not expire "sending": Telegram may have accepted the message just
         # before the Streamlit process restarted or lost its connection.
-        if existing and existing["status"] in {"sent", "sending"}:
+        if existing and existing["status"] in {"sent", "sending", "uncertain"}:
             return False
 
         if existing and existing["status"] == "failed":
