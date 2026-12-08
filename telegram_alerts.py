@@ -372,3 +372,38 @@ def send_pattern_alert(match):
         url, token,
         json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"},
     )
+
+
+def send_pattern_breakout_buy_alert(match):
+    import html
+
+    url, chat_id, token = _telegram_api("sendMessage")
+    timeframe = str(match.get("timeframe", "15m")).lower()
+    timeframe_names = {
+        "5m": "5-MINUTE",
+        "15m": "15-MINUTE",
+        "1h": "1-HOUR",
+        "1d": "DAILY",
+    }
+    timeframe_label = timeframe_names.get(timeframe, timeframe.upper())
+    symbol = html.escape(str(match.get("symbol", "")))
+    company = html.escape(str(match.get("company", "")))
+    combination = int(match.get("combination", match.get("impulse_count", 1)))
+    consolidation_count = int(match.get("consolidation_count", 0))
+    message = (
+        f"🚀 <b>{timeframe_label} BULLISH BREAKOUT BUY ALERT</b>\n\n"
+        f"📌 <b>Stock:</b> <code>{symbol}</code> · {company}\n"
+        f"🧩 <b>Combination:</b> <code>{combination}</code> · "
+        f"{combination} bullish impulse candle(s)\n"
+        f"📦 <b>Consolidation:</b> <code>{consolidation_count}</code> candle(s)\n"
+        f"📍 <b>First bullish candle close:</b> <code>₹{float(match['reference_price']):.2f}</code>\n"
+        f"🚀 <b>Breakout candle close:</b> <code>₹{float(match['price']):.2f}</code>\n"
+        f"📊 <b>Breakout candle volume:</b> <code>{int(match.get('volume', 0)):,}</code>\n"
+        f"🕒 <b>Breakout confirmed:</b> <code>{html.escape(str(match.get('signal_time', '')))}</code> IST\n\n"
+        "✅ Completed candle closed above the first bullish candle's close after 1–5 smaller-body consolidation candles.\n"
+        "⚠️ Research alert only. No broker order is placed; verify live price, liquidity and risk manually."
+    )
+    return _post_telegram(
+        url, token,
+        json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"},
+    )
