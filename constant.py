@@ -5,7 +5,6 @@ import re
 
 import streamlit as st
 
-
 def _root_secret(key):
     try:
         value = st.secrets.get(key)
@@ -14,7 +13,6 @@ def _root_secret(key):
     except Exception:
         pass
     return None
-
 
 def get_secret(section, key, env_name=None, default=None):
     env_value = os.getenv(env_name) if env_name else None
@@ -29,13 +27,11 @@ def get_secret(section, key, env_name=None, default=None):
         pass
     return default
 
-
 def _first_value(*values):
     for value in values:
         if value is not None and str(value).strip():
             return str(value).strip()
     return None
-
 
 def _decode_telegram_token(value, explicitly_base64=False):
     if not value:
@@ -66,52 +62,6 @@ def _decode_telegram_token(value, explicitly_base64=False):
             "or [telegram].bot_token_base64 in Streamlit Secrets."
         )
     return candidate
-
-
-def _angelone_value(root_key, env_key, section_key, section="angelone"):
-    return _first_value(
-        _root_secret(root_key),
-        os.getenv(root_key),
-        os.getenv(env_key),
-        get_secret(section, section_key),
-    )
-
-
-def get_angelone_credentials(required=False):
-    # Support both NEW-15's [angelone] section and the proven Kite root-level keys.
-    credentials = {
-        "api_key": _first_value(
-            _angelone_value("DATA_APP_KEY", "ANGELONE_API_KEY", "api_key"),
-            _root_secret("ANGELONE_API_KEY"),
-            os.getenv("ANGELONE_API_KEY"),
-        ),
-        "client_code": _first_value(
-            _angelone_value("DATA_USER_ID", "ANGELONE_CLIENT_CODE", "client_code"),
-            _root_secret("ANGELONE_CLIENT_CODE"),
-            os.getenv("ANGELONE_CLIENT_CODE"),
-        ),
-        "pin": _first_value(
-            _angelone_value("DATA_LOGIN_PIN", "ANGELONE_PIN", "pin"),
-            _root_secret("ANGELONE_PIN"),
-            os.getenv("ANGELONE_PIN"),
-        ),
-        "totp_secret": _first_value(
-            _angelone_value("DATA_OTP_SEED", "ANGELONE_TOTP_SECRET", "totp_secret"),
-            _root_secret("ANGELONE_TOTP_SECRET"),
-            os.getenv("ANGELONE_TOTP_SECRET"),
-        ),
-    }
-    missing = [key for key, value in credentials.items() if not value]
-    if required and missing:
-        raise RuntimeError(
-            "Angel One credentials are missing. NEW-15 now accepts the same root-level "
-            "Streamlit Secrets used by Kite: DATA_APP_KEY, DATA_USER_ID, DATA_LOGIN_PIN, "
-            "DATA_OTP_SEED. It also accepts ANGELONE_API_KEY, ANGELONE_CLIENT_CODE, "
-            "ANGELONE_PIN, ANGELONE_TOTP_SECRET or the [angelone] section. Missing: "
-            + ", ".join(missing)
-        )
-    return credentials
-
 
 def get_telegram_credentials(required=False):
     nested_encoded = _first_value(
@@ -150,18 +100,3 @@ def get_telegram_credentials(required=False):
         )
     return credentials
 
-
-def get_telegram_configuration_error():
-    try:
-        credentials = get_telegram_credentials(required=True)
-        return None if credentials["bot_token"] and credentials["chat_id"] else "Telegram token or chat ID is empty."
-    except RuntimeError as exc:
-        return str(exc)
-
-
-def angelone_configured():
-    return not any(not value for value in get_angelone_credentials().values())
-
-
-def telegram_configured():
-    return get_telegram_configuration_error() is None
