@@ -12,7 +12,7 @@ A Streamlit research scanner for NSE EQ stocks. The selected timeframe is contro
 - Candle 2 and Candle 3 may each be bullish or bearish; their colours do not need to be different.
 - Each of Candles 2 and 3 must have a real body smaller than Candle 1's real body.
 - Applies a price filter of ₹150–₹3,000 and requires the third candle's volume to be greater than 20,000.
-- The dashboard displays matches, candle directions, OHLCV details, CSV export and recent automatic scheduler activity.
+- The dashboard displays one combined current-matches table for existing pattern matches and breakout BUY setups, plus the selected stock's candlestick chart and CSV export.
 
 ## Automatic scheduler
 
