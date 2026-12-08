@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
+from database import get_pattern_breakout_daily_alerted_symbols
 from pattern_detector import detect_bullish_breakout_combinations, detect_bullish_impulse_pause
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -23,7 +24,7 @@ MAX_HISTORY_DAYS = 59
 logger = logging.getLogger(__name__)
 
 
-def load_stock_universe():
+def load_stock_universe(exclude_symbols=None):
     if not UNIVERSE_FILE.exists():
         raise FileNotFoundError(f"Required stock universe file not found: {UNIVERSE_FILE}")
     frame = pd.read_csv(UNIVERSE_FILE)
@@ -35,6 +36,9 @@ def load_stock_universe():
     frame = frame[frame["SERIES"] == "EQ"].copy()
     frame["symbol"] = frame["SYMBOL"].astype(str).str.strip().str.upper()
     frame = frame[frame["symbol"] != ""]
+    excluded = {str(symbol).strip().upper() for symbol in (exclude_symbols or set())}
+    if excluded:
+        frame = frame[~frame["symbol"].isin(excluded)]
     name_col = next((c for c in ("NAME OF COMPANY", "COMPANY NAME") if c in frame.columns), None)
     frame["company"] = frame[name_col].fillna("").astype(str) if name_col else ""
     frame["ticker"] = frame["symbol"] + ".NS"
@@ -103,7 +107,8 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
     if trade_date < oldest:
         raise ValueError(f"{config['label']} history is limited. Choose {oldest.isoformat()} or later.")
 
-    universe = load_stock_universe()
+    already_alerted_symbols = get_pattern_breakout_daily_alerted_symbols(trade_date.isoformat())
+    universe = load_stock_universe(exclude_symbols=already_alerted_symbols)
     tickers = [item["ticker"] for item in universe]
     metadata = {item["ticker"]: item for item in universe}
     start_date = trade_date - timedelta(days=45) if timeframe == "1d" else trade_date
@@ -213,6 +218,7 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
         "breakout_matches": breakout_matches,
         "scanned": scanned,
         "universe_count": len(tickers),
+        "excluded_after_buy_alert": len(already_alerted_symbols),
         "timeframe": timeframe,
         "timeframe_label": config["label"],
         "errors": errors,
