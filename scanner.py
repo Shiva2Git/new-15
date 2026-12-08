@@ -1,4 +1,5 @@
 import logging
+import threading
 from datetime import date, datetime, timedelta, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -22,6 +23,7 @@ TIMEFRAME_CONFIG = {
 }
 MAX_HISTORY_DAYS = 59
 logger = logging.getLogger(__name__)
+_SCAN_LOCK = threading.Lock()
 
 
 def load_stock_universe(exclude_symbols=None):
@@ -91,7 +93,7 @@ def get_completed_candles(frame, trade_date, timeframe, now=None):
     return day.sort_index()
 
 
-def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"):
+def _scan_nifty_patterns_impl(trade_date=None, progress_callback=None, timeframe="15m"):
     if timeframe not in TIMEFRAME_CONFIG:
         raise ValueError("Unsupported timeframe. Choose 5m, 15m, 1h, or 1d.")
     config = TIMEFRAME_CONFIG[timeframe]
@@ -224,6 +226,25 @@ def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"
         "errors": errors,
         "rejection_counts": rejection_counts,
     }
+
+
+
+
+def scan_nifty_patterns(trade_date=None, progress_callback=None, timeframe="15m"):
+    """Run at most one full-universe scan in this Python process at a time."""
+    if not _SCAN_LOCK.acquire(blocking=False):
+        raise RuntimeError(
+            "A stock-universe scan is already running. Wait for it to finish before starting another scan."
+        )
+    try:
+        return _scan_nifty_patterns_impl(
+            trade_date=trade_date,
+            progress_callback=progress_callback,
+            timeframe=timeframe,
+        )
+    finally:
+        _SCAN_LOCK.release()
+
 
 
 def fetch_pattern_chart(symbol, trade_date, timeframe="15m"):
